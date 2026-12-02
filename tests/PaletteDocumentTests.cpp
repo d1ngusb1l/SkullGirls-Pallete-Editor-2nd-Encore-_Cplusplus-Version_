@@ -55,7 +55,7 @@ int main() {
         corrupt=plain; corrupt[16]=0; corrupt[17]=corrupt[18]=corrupt[19]=0;
         Reject([&]{DecodePal(corrupt);},"Zero color-count legacy file accepted.");
         corrupt=plain; corrupt.push_back(1); Reject([&]{DecodePal(corrupt);},"Unknown legacy suffix silently ignored.");
-        auto bad=json; bad["version"]=6; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
+        auto bad=json; bad["version"]=7; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
         bad=json; bad["colors"][1]=-1; Reject([&]{Decode(bad);},"Negative packed color accepted.");
         bad=json; bad["colors"][1]=4294967296ULL; Reject([&]{Decode(bad);},"Overflowing packed color accepted.");
         bad=json; bad["effects"]["rainbow"]["speed"]=1.5; Reject([&]{Decode(bad);},"Fractional timing accepted.");
@@ -198,6 +198,27 @@ int main() {
             Require(DecodePal(EncodePal(single)).transformations[0].moveId==entry.id,"Roster move did not round-trip through .pal.");
         }
         Require(roster.size()==18,"Move catalogue does not cover all 18 characters.");
+        // V6 super-shadow trail effect.
+        auto trail=d; trail.superShadow=SuperShadow{"Space",0,2,90,-180};
+        const auto trailJson=Encode(trail);
+        Require(trailJson["version"]==6 && Encode(DecodePal(EncodePal(trail)))==trailJson,"Super-shadow effect did not round-trip.");
+        Require(DecodePal(EncodePal(trail)).superShadow==trail.superShadow,"Super-shadow settings changed on round trip.");
+        Require(DecodeLegacyPrefix(EncodePal(trail)).colors==d.colors,"Super-shadow effect changed the legacy prefix.");
+        Require(!DecodePal(EncodePal(trail,true)).superShadow,"Colors-only export retained the super-shadow effect.");
+        auto hueOnly=d; hueOnly.superShadow=SuperShadow{"",1,0,0,120};
+        Require(Encode(DecodePal(EncodePal(hueOnly)))["effects"]["superShadow"]["texture"].is_null(),"Hue-only super shadow did not save a null texture.");
+        Require(Encode(d)["version"]==3,"Documents without a super-shadow effect changed schema version.");
+        auto badTrail=trailJson; badTrail["version"]=5; Reject([&]{Decode(badTrail);},"Super-shadow effect silently downgraded to V5.");
+        badTrail=trailJson; badTrail["effects"].erase("superShadow"); Reject([&]{Decode(badTrail);},"V6 without a super-shadow effect accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["texture"]="NotATexture"; Reject([&]{Decode(badTrail);},"Unknown super-shadow texture accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["texture"]=""; Reject([&]{Decode(badTrail);},"Empty super-shadow texture string accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["blend"]=2; Reject([&]{Decode(badTrail);},"Super-shadow blend out of range accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["tintBand"]=3; Reject([&]{Decode(badTrail);},"Super-shadow tint on an absent group accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["hueDegrees"]=360; Reject([&]{Decode(badTrail);},"Super-shadow hue out of range accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["hueSpeed"]=721; Reject([&]{Decode(badTrail);},"Super-shadow hue speed out of range accepted.");
+        badTrail=trailJson; badTrail["effects"]["superShadow"]["offset"]=1; Reject([&]{Decode(badTrail);},"Unknown super-shadow field accepted.");
+        auto emptyTrail=d; emptyTrail.superShadow=SuperShadow{"",1,0,0,0}; Reject([&]{Encode(emptyTrail);},"Empty super-shadow effect accepted.");
+        auto tintNoTexture=d; tintNoTexture.superShadow=SuperShadow{"",1,1,30,0}; Reject([&]{Encode(tintNoTexture);},"Super-shadow tint without texture accepted.");
         auto folder=std::filesystem::current_path()/"document-test-files";
         std::filesystem::create_directories(folder);
         auto path=folder/L"palette-unicode-\u03A9.pal";

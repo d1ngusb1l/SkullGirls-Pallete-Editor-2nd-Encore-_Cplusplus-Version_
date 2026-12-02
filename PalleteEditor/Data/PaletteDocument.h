@@ -21,6 +21,24 @@ struct Overlay { std::string texture; std::set<int> bands; int lighting=0,tintBa
 struct Rainbow { std::set<int> bands; int speed=4,interval=8; };
 struct ColorLinks { Links links; int shadeMask=255; };
 struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId; };
+// Effect drawn on the super-shadow afterimages only (never on the fighter itself).
+// texture: built-in overlay resource or empty; blend: 1 texture colors, 0 multiplied by the
+// shadow-color shading; tintBand: 0 off, else recolor the texture through that trail palette row;
+// hueDegrees/hueSpeed: whole-trail hue shift, optionally animated (degrees per second).
+struct SuperShadow { std::string texture; int blend=1,tintBand=0,hueDegrees=0,hueSpeed=0;
+    bool operator==(const SuperShadow&) const=default; };
+inline bool SuperShadowTexture(const std::string& name) {
+    for(auto value:{"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
+        "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"}) if(name==value) return true;
+    return false;
+}
+inline void ValidateSuperShadow(const SuperShadow& value) {
+    if(!value.texture.empty() && !SuperShadowTexture(value.texture)) throw std::runtime_error("Unsupported super-shadow texture.");
+    if(value.blend<0 || value.blend>1) throw std::runtime_error("Super-shadow blend is out of range.");
+    if(value.tintBand<0 || value.tintBand>255 || (value.tintBand && value.texture.empty())) throw std::runtime_error("Super-shadow tint requires a texture and a valid group.");
+    if(value.hueDegrees<0 || value.hueDegrees>359 || value.hueSpeed<-720 || value.hueSpeed>720) throw std::runtime_error("Super-shadow hue is out of range.");
+    if(value.texture.empty() && !value.hueDegrees && !value.hueSpeed) throw std::runtime_error("Super-shadow effect needs a texture or a hue shift.");
+}
 struct Document {
     std::string character;
     std::vector<uint32_t> colors;
@@ -31,6 +49,7 @@ struct Document {
     std::optional<Rainbow> rainbow;
     std::optional<ColorLinks> colorLinks;
     std::vector<Transformation> transformations;
+    std::optional<SuperShadow> superShadow;
     bool legacy=false;
     int legacyHueSpeed=0,legacyHueInterval=0;
 };
@@ -92,7 +111,7 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,5,"palette version");
+    const int version=Integer(j.at("version"),1,6,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -172,7 +191,18 @@ inline Document Decode(const Json& j) {
             value.enabled=e.at("enabled").get<bool>(); d.transformations.push_back(value);
         }
     }
+    if(effects.contains("superShadow")) {
+        if(version<6) throw std::runtime_error("Super-shadow effects require palette schema version 6.");
+        const auto& e=effects.at("superShadow");
+        if(!e.is_object() || e.size()!=5) throw std::runtime_error("Invalid super-shadow effect.");
+        SuperShadow value;
+        if(!e.at("texture").is_null()) { value.texture=e.at("texture").get<std::string>(); if(value.texture.empty()) throw std::runtime_error("Invalid super-shadow texture."); }
+        value.blend=Integer(e.at("blend"),0,1,"super-shadow blend"); value.tintBand=Integer(e.at("tintBand"),0,255,"super-shadow tint group");
+        value.hueDegrees=Integer(e.at("hueDegrees"),0,359,"super-shadow hue"); value.hueSpeed=Integer(e.at("hueSpeed"),-720,720,"super-shadow hue speed");
+        ValidateSuperShadow(value); d.superShadow=value;
+    } else if(version==6) throw std::runtime_error("Palette schema version 6 requires a super-shadow effect.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
+    if(d.superShadow && d.superShadow->tintBand) band(d.superShadow->tintBand);
     if(d.overlay) { for(int value:d.overlay->bands) band(value); if(d.overlay->tintBand) band(d.overlay->tintBand); }
     if(d.secondOverlay) { for(int value:d.secondOverlay->bands) band(value); if(d.secondOverlay->tintBand) band(d.secondOverlay->tintBand); }
     if(d.rainbow) for(int value:d.rainbow->bands) band(value);
@@ -198,7 +228,12 @@ inline Json Encode(const Document& d) {
         if(rule.hypeLevel>=0){resources=true;effects["transformations"].back()["predicate"]={{"provider","beowulf-hype"},{"level",rule.hypeLevel}};}
         if(!rule.moveId.empty()){moves=true;effects["transformations"].back()["predicate"]={{"provider","character-move"},{"move",rule.moveId}};}
     }
-    Json j={{"format","skullgirls-palette"},{"version",moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    if(d.superShadow) {
+        const auto& s=*d.superShadow;
+        effects["superShadow"]={{"texture",s.texture.empty()?Json(nullptr):Json(s.texture)},{"blend",s.blend},{"tintBand",s.tintBand},
+            {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
+    }
+    Json j={{"format","skullgirls-palette"},{"version",d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }

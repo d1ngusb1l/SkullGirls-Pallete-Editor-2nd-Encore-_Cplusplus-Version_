@@ -42,6 +42,12 @@ If live colors change elsewhere, Apply is blocked until Reload match. A staged g
 
 The detached sprite preview follows the selected target/group across editor tabs and keeps its animation/frame and local-color state independent of the editor layout. Highlighting preserves selected sprite pixels exactly and dims other sprite regions, leaving the neutral background unchanged. No highlight tint is added.
 
+### Super shadow trail
+
+**Advanced → Super shadow trail** puts an effect on the super-shadow afterimages only; the fighter itself keeps its normal look. Choose a trail texture (or none for a hue-only effect), whether the texture keeps its own colors or is multiplied with the Shadow 1/Shadow 2 shading, optionally recolor the texture through a shadow-color row, and set a hue shift and cycle speed. **Apply trail effect** applies it to the selected character's current palette; **Remove trail effect** clears it. To preview outside a super, enable **Display super shadow**.
+
+The effect is saved in the `.pal` (schema 6) and restored by Load and Auto-load. Each trail is matched to its fighter by that fighter's two shadow colors, so give the two players different shadow colors if they use different trail effects; when two fighters share both colors and want different effects, neither trail is changed. The effect is drawn by the editor DLL. The standalone editor keeps it through Load and Save but cannot show it.
+
 ### Original-mod Autoload compatibility
 
 The original DLL stored `AutoLoadPals` in `Documents/Skullgirls/PalEditConfig.json`. The DLL now imports those assignments automatically, including on an existing installation of this fork. It also recognizes a local `PaletteEditorConfig.json`. Legacy `CharName`, zero-based `PalNumber`, and `PathToPal` are preserved; absent `Enabled` means enabled. Current DLL assignments, including disabled entries, win character/palette conflicts. Existing relative palette files beside a legacy JSON are resolved there.

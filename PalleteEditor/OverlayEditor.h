@@ -51,6 +51,9 @@ inline std::string status;
 struct Original { DWORD actor, palette, address; int slot; Bytes header; };
 inline std::map<DWORD, Original> originals;
 inline std::map<DWORD,nlohmann::json> overlayAssignments,rainbowAssignments;
+// Super-shadow trail effects are editor-rendered (no native data), keyed by the palette's
+// shadow-color pointer entry: Word(palette+0xc)+4*paletteNumber.
+inline std::map<DWORD,PaletteData::SuperShadow> superShadowAssignments;
 inline std::map<std::string, Bytes> templates;
 inline std::set<std::string> resolvedOverlayTextures;
 inline std::set<int> selected;
@@ -111,9 +114,9 @@ inline void Shutdown() {
         if(refreshUntil) { Branch(0x84); refreshUntil=0; }
     } catch (...) { try { if(refreshUntil) Branch(0x84); } catch (...) {} }
     refreshUntil=0; resolvedOverlayTextures.clear();
-    ClearColorAssignments(); originals.clear(); overlayAssignments.clear(); rainbowAssignments.clear(); templates.clear(); process=nullptr;
+    ClearColorAssignments(); originals.clear(); overlayAssignments.clear(); rainbowAssignments.clear(); superShadowAssignments.clear(); templates.clear(); process=nullptr;
 }
-inline void ForgetMatch() { ClearColorAssignments(); originals.clear(); overlayAssignments.clear(); rainbowAssignments.clear(); templates.clear(); selectionKey.clear(); }
+inline void ForgetMatch() { ClearColorAssignments(); originals.clear(); overlayAssignments.clear(); rainbowAssignments.clear(); superShadowAssignments.clear(); templates.clear(); selectionKey.clear(); }
 inline void PausedWrite(DWORD address, const Bytes& bytes) {
     EffectUpdateGuard updateGuard(process);
     try {
