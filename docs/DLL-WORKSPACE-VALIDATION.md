@@ -14,11 +14,14 @@ Palette-wide colors/effects remain in Advanced and assignments remain in Auto-lo
 
 The Sprite preview includes a **Prepare combined sprite asset** button. Select
 `characters-foits.gfs` (or its retail variant) in the installed game's `data01`
-folder. The helper script is placed beside the DLL by the build/package scripts;
-Python 3 must be available on PATH, or selected with **Choose Python executable**. It reads local `data01` archives only and
-generates `sprite-preview.bin` plus a provenance/limitations file,
-`sprite-preview.json`, in the game's working directory. Releases include the
-helper, not the generated asset or extracted game artwork.
+folder. The DLL builds the asset natively on a worker thread
+(`DllEditor/PalleteEditor/UI/SpritePreviewPreparation.h`); Python is not
+required, and the pane offers **Cancel preparation** while it runs. It reads
+local `data01` archives only, streaming art channels by offset rather than
+loading whole art banks into the 32-bit game process, and generates
+`sprite-preview.bin` plus a provenance/limitations file, `sprite-preview.json`,
+in the game's working directory. Releases include neither the generated asset
+nor extracted game artwork.
 
 The generator currently supports the 18 playable character FOITs observed in
 the local installation, version 9, art banks 4 and 6 from `characters-art-pt`
@@ -58,9 +61,14 @@ device reset, and shutdown. Variable frame dimensions do not reset user zoom.
 Overlays, native lighting, rainbow, redirects, transformations, super visuals,
 and additional non-body art layers are explicitly **not previewed**.
 
-Run manually from a developer checkout with:
+Run manually from a developer checkout with the native command-line front end
+(`tools/PrepareSpritePreview/PrepareSpritePreview.vcxproj`):
 
-`python scripts/prepare-dll-preview.py GAME_DIRECTORY OUTPUT_DIRECTORY`
+`build/tools/prepare-sprite-preview.exe GAME_DIRECTORY OUTPUT_DIRECTORY`
+
+`scripts/prepare-dll-preview.py` remains the reference implementation. For the
+same input both must write a byte-identical `sprite-preview.bin` and
+`sprite-preview.json`; compare their SHA-256 after any format change.
 
 In the game UI, use the button and select the installed `characters-foits.gfs`
 instead. The helper reports progress/errors in the pane. Do not copy or replace
@@ -159,7 +167,7 @@ Validation performed:
 - Verified the installed compact layout in Training: Fit resized the fallback pose; filtered by `cr`, selected Crouching [22], and stepped from frame 1 (sprite 2, 1 tick) to frame 2 (sprite 35, 2 ticks). Zoom stayed at 0.35x and the skull highlight remained on the skull. Scrolling the pane exposed the full canvas at this window size.
 - The in-game preparation button/Python picker, exact pose equivalence, all-character GPU coverage, device reset and the benched Autoload scenario were not independently retested in this continuation. Extra artwork layers and shader effects remain explicitly unpreviewed. Existing live rendering/Autoload implementation was not modified.
 
-Native tests: tests/SpritePreviewGeometryTests.vcxproj and tests/SpritePreviewAssetTests.vcxproj. Run the asset executable with the directory containing sprite-preview.bin as its argument. Generated images/assets remain ignored build/ artifacts.
+Native tests: tests/SpritePreviewGeometryTests.vcxproj and tests/SpritePreviewAssetTests.vcxproj. Run the asset executable with the directory containing sprite-preview.bin as its argument. tests/SpritePreviewPreparationTests.vcxproj covers the native preparation; pass a game directory to also check cancellation against real archives. Generated images/assets remain ignored build/ artifacts.
 
 ## Classic color workflow follow-up
 
