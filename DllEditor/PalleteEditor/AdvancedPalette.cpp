@@ -539,7 +539,7 @@ void DrawLineEffects(const Character& c) {
         ImGui::EndCombo();
     }
     if(!draft.texture.empty())ImGui::SliderInt("Texture strength",&draft.textureStrength,1,100,"%d%%");
-    ImGui::SliderInt("Rainbow",&draft.rainbow,0,100,"%d%%");
+    ImGui::SliderInt("Rainbow color",&draft.rainbow,0,100,"%d%%");
     ImGui::BeginDisabled(!draft.rainbow);
     ImGui::SliderInt("Rainbow speed",&draft.rainbowSpeed,-720,720,"%d deg/s");
     ImGui::SliderInt("Rainbow spread",&draft.rainbowSpread,0,200);
@@ -602,8 +602,9 @@ void Draw() {
             }
         });
         ImGui::BeginDisabled(LiveOverlays::Busy());
-        DrawSuperShadow(c);
-        DrawLineEffects(c);
+        // Own ID scopes: their labels (e.g. "Rainbow") must not collide with other Advanced panels.
+        ImGui::PushID("SuperShadowTrail");DrawSuperShadow(c);ImGui::PopID();
+        ImGui::PushID("LineEffects");DrawLineEffects(c);ImGui::PopID();
         ImGui::EndDisabled();
         // The shared controls may change alpha; keep the DLL color editor in sync.
         auto& dst=PlayableCharactersManager::GetCurrentCharacter();
