@@ -4,7 +4,7 @@ This version builds on the `dll_version` editor at commit `0b09e4c`, retaining i
 
 ## Install and use
 
-Close the game before replacing the DLL. Extract **d3d9.dll**, **groups.json**, **overlay-textures.json**, and the **overlay-shader** folder beside the isolated runner's `SkullGirls.exe`. Keep a backup of any existing `d3d9.dll`. Restart the game after a DLL update. Press **F1** or **Insert** to show or hide the editor.
+Close the game before replacing the DLL. Extract **d3d9.dll**, **groups.json**, **overlay-textures.json**, and the **overlay-shader** and **line-shader** folders beside the isolated runner's `SkullGirls.exe`. Keep a backup of any existing `d3d9.dll`. Restart the game after a DLL update. Press **F1** or **Insert** to show or hide the editor.
 
 - The persistent target bar shows team, character, palette number and the active Autoload file. Use the numeric field, Previous/Next, or the retained slider. Palette and Advanced share this target; pending overlay changes offer Apply, Discard or Cancel before switching.
 - **Palette** shows searchable named groups with swatches, Color Studio, Effects, Copy and Paste in aligned columns. A different-size paste explicitly offers **Paste matching**. **Undo paste** restores the entire paste in one action, provided those colors have not subsequently changed.
@@ -18,7 +18,7 @@ Settings are stored in **PaletteEditorDLLConfig.json** in the game working direc
 
 ## Build and validation
 
-Run `scripts/build-dll.ps1` from the repository root with Visual Studio 2022's C++ tools installed. Output is `build/dll/d3d9.dll` plus its required JSON files. Before packaging, generate `build/overlay-shader/prototype.bin` using `scripts/build-overlay-preview.ps1` and the tested game shader source. `-Package` includes the generated shader and its hash in the DLL archive in `dist/`.
+Run `scripts/build-dll.ps1` from the repository root with Visual Studio 2022's C++ tools installed. Output is `build/dll/d3d9.dll` plus its required JSON files. Before packaging, generate `build/overlay-shader/prototype.bin` using `scripts/build-overlay-preview.ps1` and the tested game shader source. Also generate `build/line-shader/` with `scripts/build-line-shader.ps1`. `-Package` includes the generated shaders, checked against their tested hashes, in the DLL archive in `dist/`.
 
 `-Validation` enables an opt-in render-thread probe. In the isolated Training runner, create `dll-smoke.request` in the game working directory. The probe writes `dll-smoke-result.json`, verifies combined effect save/load and legacy compatibility, and restores the baseline. Validation builds cannot be packaged. See [remaining work](../docs/DLL-NEXT-STEPS.md) for the test inventory.
 
@@ -47,6 +47,12 @@ The detached sprite preview follows the selected target/group across editor tabs
 **Advanced → Super shadow trail** puts an effect on the super-shadow afterimages only; the fighter itself keeps its normal look. Choose a trail texture (or none for a hue-only effect), whether the texture keeps its own colors or is multiplied with the Shadow 1/Shadow 2 shading, optionally recolor the texture through a shadow-color row, and set a hue shift and cycle speed. **Apply trail effect** applies it to the selected character's current palette; **Remove trail effect** clears it. To preview outside a super, enable **Display super shadow**.
 
 The effect is saved in the `.pal` (schema 6) and restored by Load and Auto-load. Each trail is matched to its fighter by that fighter's two shadow colors, so give the two players different shadow colors if they use different trail effects; when two fighters share both colors and want different effects, neither trail is changed. The effect is drawn by the editor DLL. The standalone editor keeps it through Load and Save but cannot show it.
+
+### Line effects
+
+**Advanced → Line effects** changes the fighter's line art: blend a built-in texture into the lines, color them with a cycling rainbow (speed and how much the hue varies across the fighter), fade or remove the lines and outline (**Line opacity**), and add a brightness pulse. Pure black lines only pulse when a texture or rainbow color is present. **Apply line effects** applies them to the selected character's current palette; **Remove line effects** clears them.
+
+Line effects are saved in the `.pal` (schema 7) and restored by Load and Auto-load. They need the `line-shader` folder installed beside the DLL; the panel names any missing or rejected shader file. Each fighter is matched by its palette colors, so two fighters on identical palettes share one setting. They cover the lit and unlit fighter shaders, including two-texture overlays. Other shader variants and the super-shadow trail keep normal lines.
 
 ### Original-mod Autoload compatibility
 

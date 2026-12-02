@@ -21,6 +21,21 @@ try {
         $shaderDirectory=Join-Path $output 'overlay-shader'
         New-Item -ItemType Directory -Force -Path $shaderDirectory|Out-Null
         Copy-Item -LiteralPath $shader -Destination $shaderDirectory
+        # Line-effect shaders from scripts/build-line-shader.ps1 (tested builds).
+        $lineShaders=[ordered]@{
+            'lines.bin'='3DC8FDD422435671CD1D64039767CD260C532243A0382C8D87D57D6B5FA77562';
+            'lines-dual.bin'='BEA9616FE16F9DE912A606266F078175EB984B241490A2E73DA8DA07562A23BB';
+            'lines-nolight.bin'='8DD7F1DBE1F57071AF57633A498802B5496373D8886A7BF220394598356C41E5'
+        }
+        $lineDirectory=Join-Path $output 'line-shader'
+        New-Item -ItemType Directory -Force -Path $lineDirectory|Out-Null
+        foreach($name in $lineShaders.Keys) {
+            $file=Join-Path $repoRoot "build/line-shader/$name"
+            if(!(Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file).Hash -ne $lineShaders[$name]) {
+                throw 'Build the tested line shaders with scripts/build-line-shader.ps1 before packaging.'
+            }
+            Copy-Item -LiteralPath $file -Destination $lineDirectory
+        }
     }
     if($Package){
         if($Version -notmatch '^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$'){throw 'Invalid package version.'}
@@ -30,7 +45,7 @@ try {
         Copy-Item -LiteralPath 'docs/PAL-FORMAT.md' -Destination $output
         $manifest=[ordered]@{version=$Version;sourceCommit=(& git rev-parse HEAD).Trim();workingTreeDirty=[bool](& git status --porcelain);gameBuild=26588330;dllSha256=(Get-FileHash "$output/d3d9.dll").Hash;overlayShaderSha256=$shaderHash}
         $manifest|ConvertTo-Json|Set-Content "$output/build-manifest.json"
-        $files=@('d3d9.dll','groups.json','overlay-textures.json','README.md','PAL-FORMAT.md','build-manifest.json','overlay-shader')|ForEach-Object {Join-Path $output $_}
+        $files=@('d3d9.dll','groups.json','overlay-textures.json','README.md','PAL-FORMAT.md','build-manifest.json','overlay-shader','line-shader')|ForEach-Object {Join-Path $output $_}
         Compress-Archive -LiteralPath $files -DestinationPath "dist/PaletteEditor-DLL-$Version.zip" -Force
     }
 }finally{Pop-Location}

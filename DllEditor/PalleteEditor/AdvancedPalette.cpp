@@ -30,6 +30,7 @@ struct GroupColorGroup {
 
 #include "DirectXWrapper/LiveOverlays.h"
 #include "DirectXWrapper/TrailShadowEffects.h"
+#include "DirectXWrapper/LineEffects.h"
 #ifdef SGPE_DLL_VALIDATION
 void CancelOverlayDrawPreview();
 #endif
@@ -85,6 +86,42 @@ void PushTrailEffects(DWORD root) {
         }catch(...) {input[slot]=TrailShadowEffects::SlotInput{};}
     }
     TrailShadowEffects::Update(input);
+}
+// Every frame: each slot's palette colors (line-effect ownership) and applied line effect, keyed
+// like OverlayEditor::LineEffectsKey. The color set is rebuilt only when the colors change.
+void PushLineEffects(DWORD root) {
+    using namespace OverlayEditor;
+    struct Cache {std::vector<unsigned char> raw;std::shared_ptr<const ::LineEffects::ColorSet> colors;};
+    static std::array<Cache,6> cache;
+    std::array<::LineEffects::SlotInput,6> input{};
+    for(int slot=0;slot<6;slot++) {
+        try {
+            const DWORD actor=Word(root+0x5e8+4*slot);
+            if(!actor)continue;
+            const DWORD palette=Word(actor+0x328);
+            if(!palette)continue;
+            const int number=Read(actor+0x330,1)[0];
+            const DWORD count=Word(palette+0x4);
+            const DWORD colors=Word(Word(palette+0x8)+4*number);
+            if(!colors || count<2 || count>4096)continue;
+            auto raw=Read(colors,4*count);
+            auto& entry=cache[slot];
+            if(raw!=entry.raw || !entry.colors) {
+                auto set=std::make_shared<::LineEffects::ColorSet>();
+                for(size_t i=1;i<count;i++) {
+                    uint32_t c;memcpy(&c,raw.data()+4*i,4);
+                    set->insert(c&0xffffff);
+                    set->insert((c&0x00ff00)|((c&0xff)<<16)|((c>>16)&0xff));
+                }
+                entry.raw=std::move(raw);entry.colors=std::move(set);
+            }
+            auto& value=input[slot];
+            value.present=true;value.colors=entry.colors;
+            const auto found=lineEffectAssignments.find(Word(palette+0x38)+4*number);
+            if(found!=lineEffectAssignments.end())value.effect=found->second;
+        }catch(...) {input[slot]=::LineEffects::SlotInput{};}
+    }
+    ::LineEffects::Update(input);
 }
 }
 #ifdef SGPE_DLL_VALIDATION
@@ -212,6 +249,7 @@ void ForgetMatch() {
 #endif
     LiveOverlays::Clear();
     TrailShadowEffects::Clear();
+    ::LineEffects::Clear();
     for(auto& [address,entry]:nativeDualOverlays)
         retiredDualOverlays.insert_or_assign(address,std::move(entry));
     nativeDualOverlays.clear();
@@ -270,6 +308,7 @@ void Tick() {
             Sync();
         }
         PushTrailEffects(root);
+        PushLineEffects(root);
         auto now=GetTickCount64();if(now<nextCheck)return;nextCheck=now+250;
 #ifdef SGPE_DLL_VALIDATION
         if(!LiveOverlays::Busy() && TickOverlayProbe())return;
@@ -477,6 +516,73 @@ void DrawSuperShadow(const Character& c) {
     } else ImGui::TextDisabled("No trail effect on this palette.");
     if(changed && applied)ImGui::TextDisabled("Unapplied changes.");
 }
+// Line effects: texture, rainbow, opacity and pulse on the fighter's line art. Staged until Apply.
+void DrawLineEffects(const Character& c) {
+    if(!ImGui::CollapsingHeader("Line effects"))return;
+    static std::pair<int,int> key{-1,-1};
+    static std::optional<PaletteData::LineEffects> seen;
+    static PaletteData::LineEffects draft{"",0,100,90,50,100,0,10};
+    const auto applied=OverlayEditor::AppliedLineEffects(c);
+    if(key!=DraftKey(c) || applied!=seen) {
+        key=DraftKey(c);seen=applied;
+        draft=applied?*applied:PaletteData::LineEffects{"",0,100,90,50,100,0,10};
+    }
+    ImGui::TextWrapped("Changes the fighter's line art: a texture or cycling rainbow color in the lines, "
+        "faded or removed lines, and a brightness pulse. Black lines only pulse with a texture or rainbow color.");
+    static const char* names[]={"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
+        "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"};
+    if(ImGui::BeginCombo("Line texture",draft.texture.empty()?"None":draft.texture.c_str())) {
+        if(ImGui::Selectable("None",draft.texture.empty())){draft.texture.clear();draft.textureStrength=0;}
+        for(auto* name:names)if(ImGui::Selectable(name,draft.texture==name)) {
+            draft.texture=name;if(!draft.textureStrength)draft.textureStrength=100;
+        }
+        ImGui::EndCombo();
+    }
+    if(!draft.texture.empty())ImGui::SliderInt("Texture strength",&draft.textureStrength,1,100,"%d%%");
+    ImGui::SliderInt("Rainbow",&draft.rainbow,0,100,"%d%%");
+    ImGui::BeginDisabled(!draft.rainbow);
+    ImGui::SliderInt("Rainbow speed",&draft.rainbowSpeed,-720,720,"%d deg/s");
+    ImGui::SliderInt("Rainbow spread",&draft.rainbowSpread,0,200);
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("How quickly the hue changes across the fighter. 0 colors all lines the same.");
+    ImGui::EndDisabled();
+    ImGui::SliderInt("Line opacity",&draft.opacity,0,100,"%d%%");
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("100% is the game's normal lines. 0% removes lines and the outline.");
+    ImGui::SliderInt("Pulse",&draft.pulse,0,100,"%d%%");
+    ImGui::BeginDisabled(!draft.pulse);
+    float rate=draft.pulseRate/10.0f;
+    if(ImGui::SliderFloat("Pulse rate",&rate,0.1f,10.0f,"%.1f Hz"))draft.pulseRate=std::clamp(static_cast<int>(rate*10.0f+0.5f),1,100);
+    ImGui::EndDisabled();
+    const bool noOp=draft.texture.empty() && !draft.rainbow && draft.opacity==100 && !draft.pulse;
+    const bool changed=!applied || *applied!=draft;
+    ImGui::BeginDisabled(!changed || noOp);
+    if(ImGui::Button("Apply line effects")) {
+        try {OverlayEditor::SetLineEffects(c,draft);Status="Line effects applied.";}
+        catch(const std::exception& e){Status=std::string("Line effects not applied: ")+e.what();}
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!applied);
+    if(ImGui::Button("Remove line effects")) {
+        try {OverlayEditor::SetLineEffects(c,std::nullopt);Status="Line effects removed.";}
+        catch(const std::exception& e){Status=e.what();}
+    }
+    ImGui::EndDisabled();
+    if(noOp)ImGui::TextDisabled("Choose a texture, rainbow, opacity below 100% or a pulse.");
+    if(applied) {
+        std::string summary="Applied:";
+        if(!applied->texture.empty())summary+=" "+applied->texture+" "+std::to_string(applied->textureStrength)+"%,";
+        if(applied->rainbow)summary+=" rainbow "+std::to_string(applied->rainbow)+"%,";
+        if(applied->opacity!=100)summary+=" opacity "+std::to_string(applied->opacity)+"%,";
+        if(applied->pulse)summary+=" pulse "+std::to_string(applied->pulse)+"%,";
+        summary.pop_back();
+        ImGui::TextWrapped("%s",summary.c_str());
+        const auto shaderError=::LineEffects::ShaderError();
+        if(!shaderError.empty())ImGui::TextWrapped("Line effects cannot be drawn: %s",shaderError.c_str());
+        const auto textureError=::LineEffects::TextureError(applied->texture);
+        if(!textureError.empty())ImGui::TextWrapped("Texture could not be loaded: %s",textureError.c_str());
+    } else ImGui::TextDisabled("No line effects on this palette.");
+    if(changed && applied)ImGui::TextDisabled("Unapplied changes.");
+}
 }
 void Draw() {
     if(!Status.empty())ImGui::TextWrapped("%s",Status.c_str());
@@ -497,6 +603,7 @@ void Draw() {
         });
         ImGui::BeginDisabled(LiveOverlays::Busy());
         DrawSuperShadow(c);
+        DrawLineEffects(c);
         ImGui::EndDisabled();
         // The shared controls may change alpha; keep the DLL color editor in sync.
         auto& dst=PlayableCharactersManager::GetCurrentCharacter();

@@ -32,6 +32,22 @@ inline bool SuperShadowTexture(const std::string& name) {
         "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"}) if(name==value) return true;
     return false;
 }
+// Effect on the fighter's line art (drawn by the editor's line shaders). Percentages are 0-100.
+// texture: built-in overlay resource or empty, blended into the line color by textureStrength;
+// rainbow: hue-wheel line color strength, cycling at rainbowSpeed (deg/s) and varying across the
+// sprite by rainbowSpread (hundredths of a degree per world unit); opacity: 100 = native lines,
+// 0 = no lines or outline; pulse: brightness pulse amount at pulseRate (tenths of a hertz).
+struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbowSpeed=0,rainbowSpread=0,opacity=100,pulse=0,pulseRate=10;
+    bool operator==(const LineEffects&) const=default; };
+inline void ValidateLineEffects(const LineEffects& value) {
+    if(!value.texture.empty() && !SuperShadowTexture(value.texture)) throw std::runtime_error("Unsupported line texture.");
+    if(value.texture.empty()!=(value.textureStrength==0)) throw std::runtime_error("A line texture needs a nonzero strength, and a strength needs a texture.");
+    for(int percent:{value.textureStrength,value.rainbow,value.opacity,value.pulse})
+        if(percent<0 || percent>100) throw std::runtime_error("Line effect percentages must be 0-100.");
+    if(value.rainbowSpeed<-720 || value.rainbowSpeed>720 || value.rainbowSpread<0 || value.rainbowSpread>200 || value.pulseRate<1 || value.pulseRate>100)
+        throw std::runtime_error("Line effect speed, spread or rate is out of range.");
+    if(value.texture.empty() && !value.rainbow && value.opacity==100 && !value.pulse) throw std::runtime_error("Line effect changes nothing.");
+}
 inline void ValidateSuperShadow(const SuperShadow& value) {
     if(!value.texture.empty() && !SuperShadowTexture(value.texture)) throw std::runtime_error("Unsupported super-shadow texture.");
     if(value.blend<0 || value.blend>1) throw std::runtime_error("Super-shadow blend is out of range.");
@@ -50,6 +66,7 @@ struct Document {
     std::optional<ColorLinks> colorLinks;
     std::vector<Transformation> transformations;
     std::optional<SuperShadow> superShadow;
+    std::optional<LineEffects> lineEffects;
     bool legacy=false;
     int legacyHueSpeed=0,legacyHueInterval=0;
 };
@@ -111,7 +128,7 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,6,"palette version");
+    const int version=Integer(j.at("version"),1,7,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -201,6 +218,21 @@ inline Document Decode(const Json& j) {
         value.hueDegrees=Integer(e.at("hueDegrees"),0,359,"super-shadow hue"); value.hueSpeed=Integer(e.at("hueSpeed"),-720,720,"super-shadow hue speed");
         ValidateSuperShadow(value); d.superShadow=value;
     } else if(version==6) throw std::runtime_error("Palette schema version 6 requires a super-shadow effect.");
+    if(effects.contains("lineEffects")) {
+        if(version<7) throw std::runtime_error("Line effects require palette schema version 7.");
+        const auto& e=effects.at("lineEffects");
+        if(!e.is_object() || e.size()!=8) throw std::runtime_error("Invalid line effects.");
+        LineEffects value;
+        if(!e.at("texture").is_null()) { value.texture=e.at("texture").get<std::string>(); if(value.texture.empty()) throw std::runtime_error("Invalid line texture."); }
+        value.textureStrength=Integer(e.at("textureStrength"),0,100,"line texture strength");
+        value.rainbow=Integer(e.at("rainbow"),0,100,"line rainbow strength");
+        value.rainbowSpeed=Integer(e.at("rainbowSpeed"),-720,720,"line rainbow speed");
+        value.rainbowSpread=Integer(e.at("rainbowSpread"),0,200,"line rainbow spread");
+        value.opacity=Integer(e.at("opacity"),0,100,"line opacity");
+        value.pulse=Integer(e.at("pulse"),0,100,"line pulse");
+        value.pulseRate=Integer(e.at("pulseRate"),1,100,"line pulse rate");
+        ValidateLineEffects(value); d.lineEffects=value;
+    } else if(version==7) throw std::runtime_error("Palette schema version 7 requires line effects.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
     if(d.superShadow && d.superShadow->tintBand) band(d.superShadow->tintBand);
     if(d.overlay) { for(int value:d.overlay->bands) band(value); if(d.overlay->tintBand) band(d.overlay->tintBand); }
@@ -233,7 +265,13 @@ inline Json Encode(const Document& d) {
         effects["superShadow"]={{"texture",s.texture.empty()?Json(nullptr):Json(s.texture)},{"blend",s.blend},{"tintBand",s.tintBand},
             {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
     }
-    Json j={{"format","skullgirls-palette"},{"version",d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    if(d.lineEffects) {
+        const auto& l=*d.lineEffects;
+        effects["lineEffects"]={{"texture",l.texture.empty()?Json(nullptr):Json(l.texture)},{"textureStrength",l.textureStrength},
+            {"rainbow",l.rainbow},{"rainbowSpeed",l.rainbowSpeed},{"rainbowSpread",l.rainbowSpread},{"opacity",l.opacity},
+            {"pulse",l.pulse},{"pulseRate",l.pulseRate}};
+    }
+    Json j={{"format","skullgirls-palette"},{"version",d.lineEffects?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }
