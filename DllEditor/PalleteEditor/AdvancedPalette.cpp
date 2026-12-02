@@ -29,6 +29,7 @@ struct GroupColorGroup {
 #include "MoveContextHost.inl"
 
 #include "DirectXWrapper/LiveOverlays.h"
+#include "DirectXWrapper/TrailShadowEffects.h"
 #ifdef SGPE_DLL_VALIDATION
 void CancelOverlayDrawPreview();
 #endif
@@ -61,6 +62,29 @@ Character Current() {
 void Sync() {
     int slot=PlayableCharactersManager::GetCurrentCharacterIndex();
     if(slot>=0) PlayableCharactersManager::LoadCharacter(slot);
+}
+// Every frame: each slot's live shadow colors (trail ownership) and its applied trail effect,
+// keyed like OverlayEditor::SuperShadowKey so palette switches take effect immediately.
+void PushTrailEffects(DWORD root) {
+    using namespace OverlayEditor;
+    std::array<TrailShadowEffects::SlotInput,6> input{};
+    for(int slot=0;slot<6;slot++) {
+        try {
+            const DWORD actor=Word(root+0x5e8+4*slot);
+            if(!actor)continue;
+            const DWORD palette=Word(actor+0x328);
+            if(!palette)continue;
+            const int number=Read(actor+0x330,1)[0];
+            const DWORD entry=Word(palette+0xc)+4*number;
+            const DWORD shadow=Word(entry);
+            if(!shadow)continue;
+            auto& value=input[slot];
+            value.shadow1=Word(shadow);value.shadow2=Word(shadow+4);value.present=true;
+            const auto found=superShadowAssignments.find(entry);
+            if(found!=superShadowAssignments.end())value.effect=found->second;
+        }catch(...) {input[slot]=TrailShadowEffects::SlotInput{};}
+    }
+    TrailShadowEffects::Update(input);
 }
 }
 #ifdef SGPE_DLL_VALIDATION
@@ -187,6 +211,7 @@ void ForgetMatch() {
     CancelOverlayDrawPreview();
 #endif
     LiveOverlays::Clear();
+    TrailShadowEffects::Clear();
     for(auto& [address,entry]:nativeDualOverlays)
         retiredDualOverlays.insert_or_assign(address,std::move(entry));
     nativeDualOverlays.clear();
@@ -244,6 +269,7 @@ void Tick() {
             PaletteChanged();
             Sync();
         }
+        PushTrailEffects(root);
         auto now=GetTickCount64();if(now<nextCheck)return;nextCheck=now+250;
 #ifdef SGPE_DLL_VALIDATION
         if(!LiveOverlays::Busy() && TickOverlayProbe())return;
@@ -389,6 +415,69 @@ std::string GroupEffects(const ColorGroup& group) {
         return result.empty()?"No applied effects":result;
     }catch(...) {return "Native band controls in Advanced";}
 }
+namespace {
+// Super-shadow trail: an effect on the afterimages only. Edits are staged until Apply.
+void DrawSuperShadow(const Character& c) {
+    if(!ImGui::CollapsingHeader("Super shadow trail"))return;
+    static std::pair<int,int> key{-1,-1};
+    static PaletteData::SuperShadow draft{"Space",1,0,0,0};
+    static int groupCount=0;
+    static std::optional<PaletteData::SuperShadow> seen;
+    const auto applied=OverlayEditor::AppliedSuperShadow(c);
+    // Reload the draft for a new target, or when Load/Auto-load changed the applied effect.
+    if(key!=DraftKey(c) || applied!=seen) {
+        key=DraftKey(c);seen=applied;
+        draft=applied?*applied:PaletteData::SuperShadow{"Space",1,0,0,0};
+        groupCount=static_cast<int>(OverlayEditor::CapturePalette(c).groupSizes.size());
+    }
+    ImGui::TextWrapped("Draws on the super-shadow afterimages only; the fighter keeps its normal look. "
+        "To preview outside a super, enable Display super shadow.");
+    static const char* names[]={"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
+        "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"};
+    const char* preview=draft.texture.empty()?"None (hue only)":draft.texture.c_str();
+    if(ImGui::BeginCombo("Trail texture",preview)) {
+        if(ImGui::Selectable("None (hue only)",draft.texture.empty())){draft.texture.clear();draft.tintBand=0;}
+        for(auto* name:names)if(ImGui::Selectable(name,draft.texture==name))draft.texture=name;
+        ImGui::EndCombo();
+    }
+    ImGui::BeginDisabled(draft.texture.empty());
+    ImGui::RadioButton("Texture colors",&draft.blend,1);ImGui::SameLine();
+    ImGui::RadioButton("Multiply with shadow colors",&draft.blend,0);
+    bool tint=draft.tintBand!=0;
+    if(ImGui::Checkbox("Recolor texture with shadow colors",&tint))draft.tintBand=tint?std::min(1,groupCount-1):0;
+    if(tint && groupCount>1) {
+        ImGui::SliderInt("Shadow color row",&draft.tintBand,1,groupCount-1);
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Each row spans part of the Shadow 1 to Shadow 2 range. Try rows until the texture covers both colors.");
+    }
+    ImGui::EndDisabled();
+    ImGui::SliderInt("Hue shift",&draft.hueDegrees,0,359,"%d deg");
+    ImGui::SliderInt("Hue cycle speed",&draft.hueSpeed,-720,720,"%d deg/s");
+    const bool changed=!applied || *applied!=draft;
+    ImGui::BeginDisabled(!changed);
+    if(ImGui::Button("Apply trail effect")) {
+        try {OverlayEditor::SetSuperShadow(c,draft);Status="Super-shadow trail effect applied.";}
+        catch(const std::exception& e){Status=std::string("Trail effect not applied: ")+e.what();}
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!applied);
+    if(ImGui::Button("Remove trail effect")) {
+        try {OverlayEditor::SetSuperShadow(c,std::nullopt);Status="Super-shadow trail effect removed.";}
+        catch(const std::exception& e){Status=e.what();}
+    }
+    ImGui::EndDisabled();
+    if(applied) {
+        std::string summary="Applied: "+(applied->texture.empty()?std::string("hue only"):applied->texture);
+        if(!applied->texture.empty())summary+=applied->blend?", texture colors":", multiplied";
+        if(applied->tintBand)summary+=", recolored (row "+std::to_string(applied->tintBand)+")";
+        if(applied->hueDegrees || applied->hueSpeed)summary+=", hue "+std::to_string(applied->hueDegrees)+" deg at "+std::to_string(applied->hueSpeed)+" deg/s";
+        ImGui::TextWrapped("%s",summary.c_str());
+        const auto error=TrailShadowEffects::TextureError(applied->texture);
+        if(!error.empty())ImGui::TextWrapped("Texture could not be loaded: %s",error.c_str());
+    } else ImGui::TextDisabled("No trail effect on this palette.");
+    if(changed && applied)ImGui::TextDisabled("Unapplied changes.");
+}
+}
 void Draw() {
     if(!Status.empty())ImGui::TextWrapped("%s",Status.c_str());
     try {
@@ -406,6 +495,9 @@ void Draw() {
                 Status="Overlay applied.";
             }
         });
+        ImGui::BeginDisabled(LiveOverlays::Busy());
+        DrawSuperShadow(c);
+        ImGui::EndDisabled();
         // The shared controls may change alpha; keep the DLL color editor in sync.
         auto& dst=PlayableCharactersManager::GetCurrentCharacter();
         if(!c.Character_Colors.empty())dst.Character_Colors.assign(c.Character_Colors.begin(),c.Character_Colors.end());
