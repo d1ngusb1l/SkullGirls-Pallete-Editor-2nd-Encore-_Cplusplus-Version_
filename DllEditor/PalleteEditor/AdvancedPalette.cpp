@@ -117,8 +117,25 @@ void PushLineEffects(DWORD root) {
             }
             auto& value=input[slot];
             value.present=true;value.colors=entry.colors;
-            const auto found=lineEffectAssignments.find(Word(palette+0x38)+4*number);
+            const DWORD key=Word(palette+0x38)+4*number;
+            const auto found=lineEffectAssignments.find(key);
             if(found!=lineEffectAssignments.end())value.effect=found->second;
+            // Rule-linked effects: refresh rule geometry (first link, shades) every 250 ms.
+            static std::array<std::pair<ULONGLONG,std::vector<::LineEffects::RuleInput>>,6> ruleCache{};
+            const auto ruleLines=ruleLineAssignments.find(key);
+            if(ruleLines==ruleLineAssignments.end()){ruleCache[slot]={};}
+            else {
+                auto& cached=ruleCache[slot];
+                if(GetTickCount64()>=cached.first) {
+                    cached.first=GetTickCount64()+250;cached.second.clear();
+                    for(const auto& rule:CapturePalette(Model(slot)).transformations) {
+                        const auto effect=ruleLines->second.find(rule.id);
+                        if(effect==ruleLines->second.end() || !rule.enabled || rule.previewMode==1 || rule.links.empty())continue;
+                        cached.second.push_back({rule.links.begin()->first,rule.links.begin()->second,rule.shadeMask,effect->second});
+                    }
+                }
+                value.rules=cached.second;
+            }
         }catch(...) {input[slot]=::LineEffects::SlotInput{};}
     }
     ::LineEffects::Update(input);
@@ -520,15 +537,42 @@ void DrawSuperShadow(const Character& c) {
 void DrawLineEffects(const Character& c) {
     if(!ImGui::CollapsingHeader("Line effects"))return;
     static std::pair<int,int> key{-1,-1};
+    static std::string target,seenTarget;   // empty: base effect; otherwise a transformation rule ID
     static std::optional<PaletteData::LineEffects> seen;
     static PaletteData::LineEffects draft{"",0,100,90,50,100,0,10};
-    const auto applied=OverlayEditor::AppliedLineEffects(c);
-    if(key!=DraftKey(c) || applied!=seen) {
-        key=DraftKey(c);seen=applied;
+    const auto rules=OverlayEditor::CapturePalette(c).transformations;
+    const auto ruleEffects=OverlayEditor::AppliedRuleLineEffects(c);
+    if(key!=DraftKey(c))target.clear();
+    if(!target.empty() && std::none_of(rules.begin(),rules.end(),[&](const auto& rule){return rule.id==target;}))target.clear();
+    auto appliedFor=[&](const std::string& id)->std::optional<PaletteData::LineEffects> {
+        if(id.empty())return OverlayEditor::AppliedLineEffects(c);
+        const auto found=ruleEffects.find(id);
+        return found==ruleEffects.end()?std::nullopt:std::optional<PaletteData::LineEffects>(found->second);
+    };
+    const auto applied=appliedFor(target);
+    if(key!=DraftKey(c) || applied!=seen || target!=seenTarget) {
+        key=DraftKey(c);seen=applied;seenTarget=target;
         draft=applied?*applied:PaletteData::LineEffects{"",0,100,90,50,100,0,10};
     }
     ImGui::TextWrapped("Changes the fighter's line art: a texture or cycling rainbow color in the lines, "
         "faded or removed lines, and a brightness pulse. Black lines only pulse with a texture or rainbow color.");
+    // Target: the always-on base effect, or an effect drawn only while a transformation rule is active.
+    auto ruleLabel=[&](const PaletteData::Transformation& rule) {
+        std::string label="While rule: "+rule.name;
+        if(!rule.enabled)label+=" (disabled)";
+        if(ruleEffects.count(rule.id))label+=" *";
+        return label+"##"+rule.id;
+    };
+    std::string preview=OverlayEditor::AppliedLineEffects(c)?"Always (base effect) *":"Always (base effect)";
+    for(const auto& rule:rules)if(rule.id==target)preview=ruleLabel(rule);
+    if(ImGui::BeginCombo("Applies",preview.substr(0,preview.find("##")).c_str())) {
+        if(ImGui::Selectable(OverlayEditor::AppliedLineEffects(c)?"Always (base effect) *##base":"Always (base effect)##base",target.empty()))target.clear();
+        for(const auto& rule:rules)if(ImGui::Selectable(ruleLabel(rule).c_str(),rule.id==target))target=rule.id;
+        ImGui::EndCombo();
+    }
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("A rule's line effect replaces the base effect while the game has that rule active "
+        "(its trigger, move or Hype level). The first active rule in the list wins. * marks targets with an applied effect.");
+    if(rules.empty())ImGui::TextDisabled("Add transformation rules to link line effects to triggers.");
     static const char* names[]={"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
         "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"};
     if(ImGui::BeginCombo("Line texture",draft.texture.empty()?"None":draft.texture.c_str())) {
@@ -556,14 +600,20 @@ void DrawLineEffects(const Character& c) {
     const bool changed=!applied || *applied!=draft;
     ImGui::BeginDisabled(!changed || noOp);
     if(ImGui::Button("Apply line effects")) {
-        try {OverlayEditor::SetLineEffects(c,draft);Status="Line effects applied.";}
+        try {
+            if(target.empty())OverlayEditor::SetLineEffects(c,draft);else OverlayEditor::SetRuleLineEffects(c,target,draft);
+            Status=target.empty()?"Line effects applied.":"Rule line effects applied.";
+        }
         catch(const std::exception& e){Status=std::string("Line effects not applied: ")+e.what();}
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!applied);
     if(ImGui::Button("Remove line effects")) {
-        try {OverlayEditor::SetLineEffects(c,std::nullopt);Status="Line effects removed.";}
+        try {
+            if(target.empty())OverlayEditor::SetLineEffects(c,std::nullopt);else OverlayEditor::SetRuleLineEffects(c,target,std::nullopt);
+            Status=target.empty()?"Line effects removed.":"Rule line effects removed.";
+        }
         catch(const std::exception& e){Status=e.what();}
     }
     ImGui::EndDisabled();
@@ -580,7 +630,7 @@ void DrawLineEffects(const Character& c) {
         if(!shaderError.empty())ImGui::TextWrapped("Line effects cannot be drawn: %s",shaderError.c_str());
         const auto textureError=::LineEffects::TextureError(applied->texture);
         if(!textureError.empty())ImGui::TextWrapped("Texture could not be loaded: %s",textureError.c_str());
-    } else ImGui::TextDisabled("No line effects on this palette.");
+    } else ImGui::TextDisabled(target.empty()?"No base line effect on this palette.":"No line effect for this rule.");
     if(changed && applied)ImGui::TextDisabled("Unapplied changes.");
 }
 }

@@ -78,12 +78,24 @@ A pulse scales brightness, so it has no visible effect on pure black lines witho
 - Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting.
 - Built, not yet tested live: the unlit variant and the two-texture combination.
 - Not covered: BigCharacters, 8Bit and Alt variants (not seen so far; the probe reports any shader it does not handle), and the trail's hard-coded black lines (a SuperShadow replacement).
+## Rule-linked line effects
+
+A line effect can follow a transformation rule's activation. Re-implementing every trigger type in the editor is unnecessary, because the game already evaluates the conditions and writes the result to the fighter's **group-data texture** (s2, 16 × 256). The validation build's `feature-watch.request.json` (`{"seconds":30,"slot":0}`) records every row change in the fighter's palette (s1) and group-data (s2) textures.
+
+Live, December 1, 2026: P1 had an ATTACK rule linking groups 1, 12 and 15 to group 2 with all shades. During a 30-second watch of idle and attack cycles, only s2 rows 1, 12 and 15 changed, together, 33 times on and 33 times off. Active rows held `00ff0200` in each even column (red 255 = redirect, green 2 = destination); inactive rows held zero. The palette texture never changed.
+
+So a rule is active for a fighter when its source group's row has red ≥ 128 and green = destination at column `2 × shade` for one of its selected shades. This follows the game's own evaluation for tags, moves, Hype levels, legacy triggers and forced preview. Disabled rules and forced-normal rules have no records and never match.
+
+Limits: detection uses the rule's first link. A static color link with the same source, destination and shade would read as active. Partial shade masks rely on the observed column layout and are not yet verified live.
+
 ## Production feature
 
 **Advanced → Line effects** (DllEditor README) saves as `effects.lineEffects` in schema 7 (PAL-FORMAT.md). The design follows the super-shadow trail feature:
 
 - `PaletteData::LineEffects` stores integer percentages and rates (see PAL-FORMAT). The texture repeat is fixed at 256 world units, the same as overlays.
 - `OverlayEditor::lineEffectAssignments` holds applied effects, keyed by the palette's line-color entry (`Word(palette+0x38)+4*paletteNumber`). CapturePalette/ApplyPalette read and write it, so Save, Load, Autoload and the standalone editor preserve it. ApplyPalette rolls it back on failure; match teardown clears it.
-- `AdvancedPalette::Tick` sends every slot's palette colors and effect to `LineEffects` each frame. It rebuilds a slot's color set only when the colors change.
+- `AdvancedPalette::Tick` sends every slot's palette colors and effect to `LineEffects` each frame. It rebuilds a slot's color set only when the colors change. For palettes with rule effects, it also sends each enabled rule's first link, shade mask and effect, refreshed every 250 ms.
+- `OverlayEditor::ruleLineAssignments` holds rule effects by rule ID under the same key, and CapturePalette/ApplyPalette carry them on `Transformation::lineEffects`.
+- The renderer reads the owning fighter's group-data rows once per frame and uses the first active rule's effect, otherwise the base effect.
 - `DirectXWrapper/LineEffects.inl` wraps the innermost DrawPrimitive. It recognizes the native lit, two-texture prototype and native unlit shaders by identity. It matches the bound palette texture to a slot with the probe's endpoint rule and skips a texture claimed by several slots with different effects. It swaps in the matching `line-shader/*.bin` and sets c35–c36 and s6 under a state block. Missing or rejected shader files are reported in the panel. GPU resources are released on device reset.
 - Packaging: `build-dll.ps1 -Package/-RequireOverlayShader` and `prepare-release.ps1` copy `line-shader/` and check each file against its tested SHA-256.

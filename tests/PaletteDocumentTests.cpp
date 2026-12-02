@@ -242,6 +242,22 @@ int main() {
         badLines=linesJson; badLines["effects"]["lineEffects"]["pulseRate"]=0; Reject([&]{Decode(badLines);},"Line pulse rate out of range accepted.");
         badLines=linesJson; badLines["effects"]["lineEffects"]["offset"]=1; Reject([&]{Decode(badLines);},"Unknown line effect field accepted.");
         auto noOp=d; noOp.lineEffects=LineEffects{}; Reject([&]{Encode(noOp);},"Line effect that changes nothing accepted.");
+        // V7 rule-linked line effects.
+        auto ruleLines=d; ruleLines.transformations[0].lineEffects=LineEffects{"",0,100,240,80,100,40,20};
+        const auto ruleLinesJson=Encode(ruleLines);
+        Require(ruleLinesJson["version"]==7 && !ruleLinesJson["effects"].contains("lineEffects"),"Rule-only line effects did not select V7 without a base effect.");
+        Require(DecodePal(EncodePal(ruleLines)).transformations[0].lineEffects==ruleLines.transformations[0].lineEffects,"Rule line effects did not round-trip.");
+        Require(!DecodePal(EncodePal(ruleLines,true)).transformations.size(),"Colors-only export retained rules with line effects.");
+        auto ruleAndBase=ruleLines; ruleAndBase.lineEffects=LineEffects{"",0,0,0,0,50,0,10};
+        const auto ruleAndBaseDecoded=DecodePal(EncodePal(ruleAndBase));
+        Require(ruleAndBaseDecoded.lineEffects==ruleAndBase.lineEffects && ruleAndBaseDecoded.transformations[0].lineEffects==ruleAndBase.transformations[0].lineEffects,"Base and rule line effects did not coexist.");
+        Require(!DecodePal(EncodePal(d)).transformations[0].lineEffects,"Rule without line effects gained one.");
+        auto badRule=ruleLinesJson; badRule["version"]=6; Reject([&]{Decode(badRule);},"Rule line effects silently downgraded to V6.");
+        badRule=ruleLinesJson; badRule["version"]=3; Reject([&]{Decode(badRule);},"Rule line effects silently downgraded to V3.");
+        badRule=ruleLinesJson; badRule["effects"]["transformations"][0]["lineEffects"]["opacity"]=101; Reject([&]{Decode(badRule);},"Invalid rule line effect accepted.");
+        badRule=ruleLinesJson; badRule["effects"]["transformations"][0]["lineEffects"]["rainbow"]=0; badRule["effects"]["transformations"][0]["lineEffects"]["pulse"]=0;
+        Reject([&]{Decode(badRule);},"Rule line effect that changes nothing accepted.");
+        badRule=ruleLinesJson; badRule["effects"]["transformations"][0].erase("lineEffects"); Reject([&]{Decode(badRule);},"V7 without any line effects accepted.");
         auto folder=std::filesystem::current_path()/"document-test-files";
         std::filesystem::create_directories(folder);
         auto path=folder/L"palette-unicode-\u03A9.pal";
