@@ -3,8 +3,8 @@
 // The native line blend uses one flat gLineColor. This swaps the lit shader for a variant built by
 // scripts/build-line-shader.ps1 that adds a line texture (s6), rainbow lines, line opacity and a
 // brightness pulse (c35-c36). It wraps the innermost draw, so it composes with the two-texture
-// overlay replacement: the native shader maps to lines.bin and the overlay prototype to
-// lines-dual.bin. Device state is restored after each draw.
+// overlay replacement: the native lit shader maps to lines.bin, the overlay prototype to
+// lines-dual.bin and the native unlit shader (PaletteGradientNoLight) to lines-nolight.bin. Device state is restored after each draw.
 //
 // Request: line-effects.request.json in the runner working directory, for example
 //   {"seconds":20,"slot":0,"texture":"Space","textureStrength":1,"rainbow":0,"rainbowSpeed":90,
@@ -18,16 +18,17 @@
 namespace RendererTrace::LineEffectsValidation {
 using Microsoft::WRL::ComPtr;
 
-constexpr UINT kNativeSize=10812, kDualSize=11556;
+constexpr UINT kNativeSize=10812, kDualSize=11556, kUnlitSize=7592;
 constexpr const char* kNative="4f2d54bdda78e7fd";
 constexpr const char* kDual="f50754ec8baa626f";
+constexpr const char* kUnlit="f2ea7116985d8e29";
 
 inline ULONGLONG deadline=0, startTick=0;
-inline ComPtr<IDirect3DPixelShader9> linesShader, dualShader;
+inline ComPtr<IDirect3DPixelShader9> linesShader, dualShader, unlitShader;
 inline ComPtr<IDirect3DTexture9> lineTexture;
 inline float textureStrength=0, rainbow=0, rainbowSpeed=0, rainbowScale=0, opacity=1, pulse=0, pulseSpeed=0, textureScale=256;
 inline int targetSlot=-1;
-inline unsigned nativeDraws=0, dualDraws=0, skippedOtherSlot=0;
+inline unsigned nativeDraws=0, dualDraws=0, unlitDraws=0, skippedOtherSlot=0;
 inline std::map<std::string,unsigned> otherCharacterShaders;   // identity -> draws with a character palette bound
 inline std::map<IDirect3DPixelShader9*,std::string> identities;
 struct SlotColors {bool valid=false;std::set<uint32_t> rgb;};
@@ -38,7 +39,7 @@ inline std::map<IDirect3DBaseTexture9*,Owner> owners;
 inline std::map<std::string,unsigned> ownersSeen;
 
 inline void Reset() {
-    deadline=0;linesShader.Reset();dualShader.Reset();lineTexture.Reset();
+    deadline=0;linesShader.Reset();dualShader.Reset();unlitShader.Reset();lineTexture.Reset();
     owners.clear();identities.clear();targetSlot=-1;
 }
 
@@ -114,7 +115,7 @@ inline ComPtr<IDirect3DPixelShader9> LoadShader(IDirect3DDevice9* device,const c
 inline Json Summary(bool finished) {
     Json others=Json::object();for(auto& [id,count]:otherCharacterShaders)others[id]=count;
     Json seen=Json::object();for(auto& [id,mask]:ownersSeen)seen[id]=mask;
-    return Json{{"finished",finished},{"slot",targetSlot},{"nativeDrawsModified",nativeDraws},{"dualOverlayDrawsModified",dualDraws},
+    return Json{{"finished",finished},{"slot",targetSlot},{"nativeDrawsModified",nativeDraws},{"dualOverlayDrawsModified",dualDraws},{"unlitDrawsModified",unlitDraws},
         {"skippedOtherSlot",skippedOtherSlot},{"paletteOwners",seen},{"otherCharacterShaders",others}};
 }
 
@@ -155,9 +156,10 @@ inline void Tick(IDirect3DDevice9* device) {
         if(targetSlot<-1 || targetSlot>5)throw std::runtime_error("slot must be 0-5.");
         linesShader=LoadShader(device,"line-shader/lines.bin");
         dualShader=LoadShader(device,"line-shader/lines-dual.bin");
+        unlitShader=LoadShader(device,"line-shader/lines-nolight.bin");
         if(data.contains("texture"))lineTexture=OverlayDrawValidation::LoadOverlayTexture(device,data.at("texture").get<std::string>());
         ReadSlots();slotsTick=GetTickCount64();
-        nativeDraws=dualDraws=skippedOtherSlot=0;otherCharacterShaders.clear();ownersSeen.clear();
+        nativeDraws=dualDraws=unlitDraws=skippedOtherSlot=0;otherCharacterShaders.clear();ownersSeen.clear();
         startTick=GetTickCount64();deadline=startTick+static_cast<ULONGLONG>(seconds)*1000;
         PaletteData::AtomicWriteText("line-effects-result.json",Json{{"started",true},{"seconds",seconds}}.dump(2));
     }catch(const std::exception& e){
@@ -185,10 +187,11 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     D3DSURFACE_DESC desc{};
     if(FAILED(static_cast<IDirect3DTexture9*>(palette.Get())->GetLevelDesc(0,&desc)) || desc.Width!=16 || desc.Height!=256)return draw();
     IDirect3DPixelShader9* replacement=nullptr;
-    bool dual=false;
+    unsigned* counter=&nativeDraws;
     const auto id=ShaderIdentity(shader.Get(),size);
     if(size==kNativeSize && id==kNative)replacement=linesShader.Get();
-    else if(size==kDualSize && id==kDual){replacement=dualShader.Get();dual=true;}
+    else if(size==kDualSize && id==kDual){replacement=dualShader.Get();counter=&dualDraws;}
+    else if(size==kUnlitSize && id==kUnlit){replacement=unlitShader.Get();counter=&unlitDraws;}
     else {
         if(id!="bd9652e9a6b70540")++otherCharacterShaders[id];   // trail draws are expected
         return draw();
@@ -212,7 +215,7 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(!ok){state->Apply();return draw();}
     const auto result=draw();
     state->Apply();
-    if(SUCCEEDED(result))++(dual?dualDraws:nativeDraws);
+    if(SUCCEEDED(result))++*counter;
     return result;
 }
 }

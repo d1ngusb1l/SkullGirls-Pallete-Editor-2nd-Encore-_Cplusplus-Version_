@@ -31,8 +31,10 @@ Consequences:
 | `stock.bin` | Unmodified PaletteGradient (layout check) | 540 |
 | `lines.bin` | PaletteGradient + line effects | 572 |
 | `lines-dual.bin` | Two-texture overlay prototype + line effects | 614 |
+| `stock-nolight.bin` | Unmodified PaletteGradientNoLight (layout check) | 350 |
+| `lines-nolight.bin` | PaletteGradientNoLight + line effects | 382 |
 
-The script pins every constant and sampler the native program uses to the register observed in the live shader. A constant-table comparison confirmed that all three outputs match the native layout. `lines-dual` drops `gChowderPaletteIndex`, exactly as the shipped overlay prototype does. Line effects add:
+The script pins every constant and sampler each native program uses to the register observed in the live shader: lit `4f2d54bdda78e7fd` (c0–c34) and unlit `f2ea7116985d8e29` (c0–c15, no lighting). A constant-table comparison confirmed that every output matches its native layout. `lines-dual` drops `gChowderPaletteIndex`, exactly as the shipped overlay prototype does. Line effects add:
 
 | Register | Fields |
 | --- | --- |
@@ -54,8 +56,26 @@ All fields except `seconds` are optional. `rainbowSpeed` is degrees per second a
 
 Code: `DllEditor/PalleteEditor/DirectXWrapper/LineEffectsValidation.h` (validation builds only).
 
+## Live results
+
+December 1, 2026, isolated runner, offline Training, slot 0 (P1). Each run lasted 12 seconds. Palette ownership resolved both players' palette textures (`b8fd140` → slot 0, `b8fd5e0` → slot 3), and every P2 draw was skipped.
+
+| Request | Lit draws modified | Observed |
+| --- | --- | --- |
+| `"texture":"Space","textureStrength":1` | 673 | Space texture in P1's lines |
+| `"rainbow":1,"rainbowSpeed":180,"rainbowScale":1` | 717 | Rainbow lines cycling and varying across the sprite |
+| `"opacity":0.3` | 925 | Lines and outline faded |
+| `"rainbow":1,"rainbowSpeed":60,"rainbowScale":0.5,"pulse":0.6,"pulseSpeed":1.5` | 1,221 | Rainbow lines with a brightness pulse |
+
+The user confirmed all four. The device accepted `lines.bin` and `lines-dual.bin`. The two-texture combination (`lines-dual`) was not exercised: no two-texture overlay was active.
+
+During runs 3 and 4 the probe also saw 54 and 125 P1 draws with the **unlit** shader `f2ea7116985d8e29` (PaletteGradientNoLight). Its constant table has no lighting constants and places `gLineColor` at c13. Those draws kept native lines. `lines-nolight.bin` now covers this shader, and the probe maps it automatically (`unlitDrawsModified` in the result). This mapping is not yet tested live.
+
+A pulse scales brightness, so it has no visible effect on pure black lines without texture or rainbow color.
+
 ## Status
 
-- The shaders are built and their layout is verified. The device must still accept them. Live results are pending.
-- Only the lit PaletteGradient (and its two-texture variant) is covered. Other variants and the trail are not.
-- Not yet a production feature: no saved format, UI or per-palette storage.
+- Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting.
+- Built, not yet tested live: the unlit variant and the two-texture combination.
+- Not covered: BigCharacters, 8Bit and Alt variants (not seen so far; the probe reports any shader it does not handle), and the trail's hard-coded black lines (a SuperShadow replacement).
+- Not yet a production feature: no saved format, UI or per-palette storage. The production path would follow the trail feature: a `lineEffects` effect (schema 7), per-palette editor state, and a renderer that ships the compiled variants beside the DLL like `overlay-shader/`.

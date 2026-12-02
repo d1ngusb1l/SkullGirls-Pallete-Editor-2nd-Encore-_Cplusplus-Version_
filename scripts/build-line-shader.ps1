@@ -2,12 +2,13 @@ param(
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][string]$Fxc
 )
-# Builds line-effect variants of the lit character shader (TiledSprite PaletteGradient).
-#   line-shader/lines.bin       stock PaletteGradient + line effects
-#   line-shader/lines-dual.bin  two-texture overlay prototype + line effects
-# Every constant/sampler the native program uses is pinned to the register observed in the
-# live shader (4f2d54bdda78e7fd), so the game's own constant uploads keep working. Line effects
-# add c35-c36 and sampler s6; the two-texture variant also keeps s4-s5.
+# Builds line-effect variants of the character shaders (TiledSprite).
+#   line-shader/lines.bin          lit PaletteGradient + line effects
+#   line-shader/lines-dual.bin     two-texture overlay prototype + line effects
+#   line-shader/lines-nolight.bin  PaletteGradientNoLight + line effects
+# Every constant/sampler a native program uses is pinned to the register observed in the live
+# shader (lit 4f2d54bdda78e7fd, unlit f2ea7116985d8e29), so the game's own constant uploads keep
+# working. Line effects add c35-c36 and sampler s6; the two-texture variant also keeps s4-s5.
 $ErrorActionPreference='Stop'
 if((Get-FileHash -LiteralPath $Source).Hash -ne '33C6DC40F76EF1DA903EBEFF3D920848D19522C87535CD02E3C68C7D7DEC931B'){
     throw 'Expected the tested Windows TiledSprite pixel shader source.'
@@ -18,9 +19,17 @@ $native=[ordered]@{
     gPaletteFXMaskBands=26;gShaderFeatureColumns=27;gChowderAnchorMode=28;gChowderPaletteIndex=29;gChowderBlendMode=30;
     gChowderAnchorPosition=31;gLineColor=32;gHueShiftCos=33;gHueShiftSin=34
 }
+$unlit=[ordered]@{
+    gMirrored=0;gNormalMirrorFlipParams=1;gSpriteAlpha=2;gPaletteFXColor1Pct=3;gPaletteFXColor2Alpha=4;gPaletteFXColor3Pct=5;
+    gPaletteFXColor4Alpha=6;gPaletteFXMaskBands=7;gShaderFeatureColumns=8;gChowderAnchorMode=9;gChowderPaletteIndex=10;
+    gChowderBlendMode=11;gChowderAnchorPosition=12;gLineColor=13;gHueShiftCos=14;gHueShiftSin=15
+}
 $samplers=[ordered]@{gDiffuseTexture=0;gPaletteTexture=1;gShaderFeatureTexture=2;gChowderTexture=3}
+# Text that follows each entry point's final line blend.
+$litTail="`treturn _pixelOut;`n}`n`n// our new function, it's much faster!"
+$unlitTail="`treturn _pixelOut;`n}`n// --------- END NO LIGHTING VERSION -------------"
 
-function Set-Registers([string]$s) {
+function Set-Registers([string]$s,$native) {
     foreach($name in $native.Keys) {
         $pattern="(?m)^((?:uniform\s+)?(?:float|half)[1-4]?\s+$name(?:\[[^\]]*\])?)(?=\s*[;=])"
         if(-not [regex]::IsMatch($s,$pattern)){throw "Declaration for $name not found."}
@@ -55,7 +64,7 @@ float2 overlaySettings = tex2D(gOverlayBandMap, float2(0.5, indexV)).rg;
     return $s
 }
 
-function Add-LineEffects([string]$s) {
+function Add-LineEffects([string]$s,[string]$tail) {
     $anchor='// Line Color'
     if(-not $s.Contains($anchor)){throw 'Line color section not found.'}
     $s=$s.Replace($anchor,@"
@@ -83,25 +92,32 @@ $anchor
     # Only PaletteGradient's blend is followed by the PaletteGradientAlt marker comment.
     $old="`t// Apply black line, if any`n`t_pixelOut.a = max(_pixelOut.a, BlkLitNorm[0].x) * gSpriteAlpha;`n" +
         "`t_pixelOut.rgb = lerp(_pixelOut.rgb, gLineColor, BlkLitNorm[0].x); // lerp toward line color`n`t`n" +
-        "`treturn _pixelOut;`n}`n`n// our new function, it's much faster!"
+        $tail
     $new="`t// Apply line effects (editor): opacity scales the native line amount.`n" +
         "`thalf lineAmount = BlkLitNorm[0].x * gLineFX.z;`n" +
         "`t_pixelOut.a = max(_pixelOut.a, lineAmount) * gSpriteAlpha;`n" +
         "`t_pixelOut.rgb = lerp(_pixelOut.rgb, LineEffectColor(gLineColor, inWorldPos3D), lineAmount);`n`t`n" +
-        "`treturn _pixelOut;`n}`n`n// our new function, it's much faster!"
+        $tail
     $s=$s.Replace("`r`n","`n")
     $count=([regex]::Matches($s,[regex]::Escape($old))).Count
-    if($count -ne 1){throw "Expected one PaletteGradient line blend, found $count."}
+    if($count -ne 1){throw "Expected one matching line blend, found $count."}
     return $s.Replace($old,$new)
 }
 
 $out=Join-Path (Split-Path -Parent $PSScriptRoot) 'build/line-shader'
 New-Item -ItemType Directory -Force $out|Out-Null
-$base=Set-Registers (Get-Content -LiteralPath $Source -Raw)
-$variants=[ordered]@{lines=(Add-LineEffects $base);'lines-dual'=(Add-LineEffects (Add-TwoTextureOverlay $base));stock=$base}
+$text=Get-Content -LiteralPath $Source -Raw
+$base=Set-Registers $text $native
+$unlitBase=Set-Registers $text $unlit
+$variants=[ordered]@{
+    lines=@((Add-LineEffects $base $litTail),'PaletteGradient');
+    'lines-dual'=@((Add-LineEffects (Add-TwoTextureOverlay $base) $litTail),'PaletteGradient');
+    'lines-nolight'=@((Add-LineEffects $unlitBase $unlitTail),'PaletteGradientNoLight');
+    stock=@($base,'PaletteGradient');'stock-nolight'=@($unlitBase,'PaletteGradientNoLight')
+}
 foreach($name in $variants.Keys) {
-    Set-Content -LiteralPath "$out/$name.hlsl" -Value $variants[$name]
-    & $Fxc /nologo /T ps_3_0 /O3 /E PaletteGradient /Fo "$out/$name.bin" /Fc "$out/$name.asm" "$out/$name.hlsl"
+    Set-Content -LiteralPath "$out/$name.hlsl" -Value $variants[$name][0]
+    & $Fxc /nologo /T ps_3_0 /O3 /E $variants[$name][1] /Fo "$out/$name.bin" /Fc "$out/$name.asm" "$out/$name.hlsl"
     if($LASTEXITCODE){throw "Line shader compilation failed: $name"}
 }
 Get-ChildItem $out -Filter *.bin | Select-Object Name,Length
