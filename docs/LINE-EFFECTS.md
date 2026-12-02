@@ -78,4 +78,12 @@ A pulse scales brightness, so it has no visible effect on pure black lines witho
 - Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting.
 - Built, not yet tested live: the unlit variant and the two-texture combination.
 - Not covered: BigCharacters, 8Bit and Alt variants (not seen so far; the probe reports any shader it does not handle), and the trail's hard-coded black lines (a SuperShadow replacement).
-- Not yet a production feature: no saved format, UI or per-palette storage. The production path would follow the trail feature: a `lineEffects` effect (schema 7), per-palette editor state, and a renderer that ships the compiled variants beside the DLL like `overlay-shader/`.
+## Production feature
+
+**Advanced → Line effects** (DllEditor README) saves as `effects.lineEffects` in schema 7 (PAL-FORMAT.md). The design follows the super-shadow trail feature:
+
+- `PaletteData::LineEffects` stores integer percentages and rates (see PAL-FORMAT). The texture repeat is fixed at 256 world units, the same as overlays.
+- `OverlayEditor::lineEffectAssignments` holds applied effects, keyed by the palette's line-color entry (`Word(palette+0x38)+4*paletteNumber`). CapturePalette/ApplyPalette read and write it, so Save, Load, Autoload and the standalone editor preserve it. ApplyPalette rolls it back on failure; match teardown clears it.
+- `AdvancedPalette::Tick` sends every slot's palette colors and effect to `LineEffects` each frame. It rebuilds a slot's color set only when the colors change.
+- `DirectXWrapper/LineEffects.inl` wraps the innermost DrawPrimitive. It recognizes the native lit, two-texture prototype and native unlit shaders by identity. It matches the bound palette texture to a slot with the probe's endpoint rule and skips a texture claimed by several slots with different effects. It swaps in the matching `line-shader/*.bin` and sets c35–c36 and s6 under a state block. Missing or rejected shader files are reported in the panel. GPU resources are released on device reset.
+- Packaging: `build-dll.ps1 -Package/-RequireOverlayShader` and `prepare-release.ps1` copy `line-shader/` and check each file against its tested SHA-256.

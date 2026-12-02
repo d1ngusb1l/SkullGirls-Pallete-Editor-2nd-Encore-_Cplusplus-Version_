@@ -55,7 +55,7 @@ int main() {
         corrupt=plain; corrupt[16]=0; corrupt[17]=corrupt[18]=corrupt[19]=0;
         Reject([&]{DecodePal(corrupt);},"Zero color-count legacy file accepted.");
         corrupt=plain; corrupt.push_back(1); Reject([&]{DecodePal(corrupt);},"Unknown legacy suffix silently ignored.");
-        auto bad=json; bad["version"]=7; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
+        auto bad=json; bad["version"]=8; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
         bad=json; bad["colors"][1]=-1; Reject([&]{Decode(bad);},"Negative packed color accepted.");
         bad=json; bad["colors"][1]=4294967296ULL; Reject([&]{Decode(bad);},"Overflowing packed color accepted.");
         bad=json; bad["effects"]["rainbow"]["speed"]=1.5; Reject([&]{Decode(bad);},"Fractional timing accepted.");
@@ -219,6 +219,29 @@ int main() {
         badTrail=trailJson; badTrail["effects"]["superShadow"]["offset"]=1; Reject([&]{Decode(badTrail);},"Unknown super-shadow field accepted.");
         auto emptyTrail=d; emptyTrail.superShadow=SuperShadow{"",1,0,0,0}; Reject([&]{Encode(emptyTrail);},"Empty super-shadow effect accepted.");
         auto tintNoTexture=d; tintNoTexture.superShadow=SuperShadow{"",1,1,30,0}; Reject([&]{Encode(tintNoTexture);},"Super-shadow tint without texture accepted.");
+        // V7 line effects.
+        auto lines=d; lines.lineEffects=LineEffects{"Space",80,50,-90,100,60,30,15};
+        const auto linesJson=Encode(lines);
+        Require(linesJson["version"]==7 && Encode(DecodePal(EncodePal(lines)))==linesJson,"Line effects did not round-trip.");
+        Require(DecodePal(EncodePal(lines)).lineEffects==lines.lineEffects,"Line effect settings changed on round trip.");
+        Require(DecodeLegacyPrefix(EncodePal(lines)).lineColor==d.lineColor,"Line effects changed the legacy line color.");
+        Require(!DecodePal(EncodePal(lines,true)).lineEffects,"Colors-only export retained line effects.");
+        auto trailAndLines=trail; trailAndLines.lineEffects=LineEffects{"",0,100,180,50,100,0,10};
+        const auto trailAndLinesDecoded=DecodePal(EncodePal(trailAndLines));
+        Require(Encode(trailAndLines)["version"]==7 && trailAndLinesDecoded.superShadow==trailAndLines.superShadow && trailAndLinesDecoded.lineEffects==trailAndLines.lineEffects,"Line and trail effects did not coexist.");
+        Require(Encode(DecodePal(EncodePal(trail)))["version"]==6,"Trail-only documents changed schema version.");
+        auto fadeOnly=d; fadeOnly.lineEffects=LineEffects{"",0,0,0,0,0,0,10};
+        Require(DecodePal(EncodePal(fadeOnly)).lineEffects->opacity==0,"Line opacity 0 did not round-trip.");
+        auto badLines=linesJson; badLines["version"]=6; Reject([&]{Decode(badLines);},"Line effects silently downgraded to V6.");
+        badLines=linesJson; badLines["effects"].erase("lineEffects"); Reject([&]{Decode(badLines);},"V7 without line effects accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["texture"]="NotATexture"; Reject([&]{Decode(badLines);},"Unknown line texture accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["textureStrength"]=0; Reject([&]{Decode(badLines);},"Line texture with zero strength accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["texture"]=nullptr; Reject([&]{Decode(badLines);},"Line texture strength without texture accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["opacity"]=101; Reject([&]{Decode(badLines);},"Line opacity out of range accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["rainbowSpread"]=201; Reject([&]{Decode(badLines);},"Line rainbow spread out of range accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["pulseRate"]=0; Reject([&]{Decode(badLines);},"Line pulse rate out of range accepted.");
+        badLines=linesJson; badLines["effects"]["lineEffects"]["offset"]=1; Reject([&]{Decode(badLines);},"Unknown line effect field accepted.");
+        auto noOp=d; noOp.lineEffects=LineEffects{}; Reject([&]{Encode(noOp);},"Line effect that changes nothing accepted.");
         auto folder=std::filesystem::current_path()/"document-test-files";
         std::filesystem::create_directories(folder);
         auto path=folder/L"palette-unicode-\u03A9.pal";

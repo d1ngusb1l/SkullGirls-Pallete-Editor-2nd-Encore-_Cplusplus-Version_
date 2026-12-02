@@ -188,3 +188,32 @@ The effect applies only to the afterimages drawn by the game's SuperShadow
 shader; it is rendered by the DLL and never written to game memory. Runtime
 ownership (matching a trail to a fighter by its shadow colors) is not serialized.
 Evidence and limits: SUPER-SHADOW-TRAIL.md.
+
+## V7 line effects
+
+A document with line effects saves as schema **7** (whether or not it also has a
+super-shadow trail effect); documents without line effects keep V3–V6. V1–V6
+remain readable. The binary prefix, including the plain line color, is
+unchanged. The effect lives in `effects.lineEffects`:
+
+```json
+"lineEffects": {"texture": "Space", "textureStrength": 80, "rainbow": 0, "rainbowSpeed": 90,
+                "rainbowSpread": 50, "opacity": 100, "pulse": 0, "pulseRate": 10}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `texture` | One of the 12 built-in overlay resources, or `null`. |
+| `textureStrength` | 1–100 % with a texture, 0 without one. |
+| `rainbow` | 0–100 %: blend toward a hue-wheel line color. |
+| `rainbowSpeed` | −720–720 degrees per second. |
+| `rainbowSpread` | 0–200 hundredths of a degree per world unit (0 = uniform color). |
+| `opacity` | 0–100 % of the native line amount; 0 removes lines and the outline. |
+| `pulse` | 0–100 % brightness pulse. |
+| `pulseRate` | 1–100 tenths of a hertz. |
+
+All eight fields are required and no others are allowed. An effect that changes
+nothing (no texture, no rainbow, 100 % opacity, no pulse) is rejected. V1–V6 files
+carrying `lineEffects` and V7 files without it are rejected. **Export legacy
+colors only** drops the effect. It is drawn by the DLL's line shaders and never
+written to game memory. Evidence and limits: LINE-EFFECTS.md.
