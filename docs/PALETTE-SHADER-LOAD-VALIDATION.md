@@ -19,7 +19,7 @@ Transformation links remain serialized and written as [receiving band, donor ban
 
 ## Runtime checks
 
-Verified November 22, 2026, in fresh offline Filia-versus-Filia Training matches. The test DLL was installed only in .work/lobby-spectator/runtime-game; its previous DLL and optional texture catalog were backed up. No installed-game DLL was changed.
+Verified November 22, 2026, in fresh offline Filia-versus-Filia Training matches. The test DLL was installed only in runtime/runner; its previous DLL and optional texture catalog were backed up. No installed-game DLL was changed.
 
 - **File → Load Palette:** Fire assigned to Hair loaded with overlay-textures.json absent and the Chowder renderer cache initially empty. The resulting native cache entry had the Fire key 0x7C7E165D and a non-null GPU texture. The visual effect was observed.
 - **Autoload:** applying an assignment in the active match passed. After a full process restart, the saved Filia palette-2 assignment again applied Fire and created its render texture without a Fire-using fighter or the optional catalog.

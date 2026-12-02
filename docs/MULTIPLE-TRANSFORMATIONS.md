@@ -119,7 +119,7 @@ validation record for the exact installed hash and actual live results.
   Steam imports and legacy palette protocol markers all reported False.
 - Validation DLL SHA-256:
   `2FC9D278CBB0E266CDF010D3F72C8BFD2D69D16ABA290226CD85365265B24A5E`.
-- Installed that DLL into the isolated `.work/lobby-spectator/runtime-game`
+- Installed that DLL into the isolated `runtime/runner`
   only after verifying no SkullGirls process was running; installation hash
   matched the build. Previous DLL is backed up under ignored
   `build/multiple-transformations-backup/` by its SHA-256.
