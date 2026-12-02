@@ -38,6 +38,52 @@ struct Owner {ULONGLONG checked=0;unsigned mask=0;};
 inline std::map<IDirect3DBaseTexture9*,Owner> owners;
 inline std::map<std::string,unsigned> ownersSeen;
 
+// Feature watch (feature-watch.request.json {"seconds":30,"slot":0}): records every change of the
+// target fighter's palette (s1) and group-data (s2) texture rows on its character draws, to find
+// how a transformation rule's activation becomes visible at draw time. Result: feature-watch-result.json.
+inline ULONGLONG watchDeadline=0, watchStart=0;
+inline int watchSlot=0;
+struct WatchedTexture {std::string kind;std::vector<uint32_t> rows;unsigned draws=0;};
+inline std::map<IDirect3DBaseTexture9*,WatchedTexture> watched;
+inline Json watchEvents=Json::array();
+inline unsigned watchDropped=0;
+
+inline std::optional<std::vector<uint32_t>> ReadRows(IDirect3DBaseTexture9* base) {
+    if(!base || base->GetType()!=D3DRTYPE_TEXTURE)return std::nullopt;
+    auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
+    if(FAILED(texture->GetLevelDesc(0,&desc)) || desc.Width!=16 || desc.Height!=256 || desc.Format!=D3DFMT_A8R8G8B8 || desc.Pool!=D3DPOOL_MANAGED)return std::nullopt;
+    D3DLOCKED_RECT lock{};if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return std::nullopt;
+    std::vector<uint32_t> texels(16*256);
+    for(int row=0;row<256 && lock.pBits;row++)memcpy(&texels[row*16],static_cast<const unsigned char*>(lock.pBits)+row*lock.Pitch,64);
+    texture->UnlockRect(0);
+    return texels;
+}
+inline std::string HexWord(uint32_t v){char b[9];snprintf(b,sizeof(b),"%08x",v);return b;}
+inline void Watch(IDirect3DBaseTexture9* texture,const char* kind) {
+    auto rows=ReadRows(texture);
+    if(!rows)return;
+    auto& entry=watched[texture];
+    ++entry.draws;
+    if(entry.kind.empty())entry.kind=kind;
+    if(!entry.rows.empty()) {
+        for(int row=0;row<256;row++) {
+            if(std::equal(rows->begin()+row*16,rows->begin()+row*16+16,entry.rows.begin()+row*16))continue;
+            if(watchEvents.size()>=600){++watchDropped;continue;}
+            Json before=Json::array(),after=Json::array();
+            for(int x=0;x<16;x++){before.push_back(HexWord(entry.rows[row*16+x]));after.push_back(HexWord((*rows)[row*16+x]));}
+            watchEvents.push_back({{"ms",GetTickCount64()-watchStart},{"texture",Pointer(texture)},{"kind",kind},{"row",row},{"before",before},{"after",after}});
+        }
+    }
+    entry.rows=std::move(*rows);
+}
+inline void FinishWatch() {
+    Json textures=Json::object();
+    for(auto& [texture,entry]:watched)textures[Pointer(texture)]={{"kind",entry.kind},{"draws",entry.draws}};
+    PaletteData::AtomicWriteText("feature-watch-result.json",Json{{"finished",true},{"slot",watchSlot},{"textures",textures},
+        {"changes",watchEvents},{"changesDropped",watchDropped}}.dump(1));
+    watchDeadline=0;watched.clear();watchEvents=Json::array();watchDropped=0;
+}
+
 inline void Reset() {
     deadline=0;linesShader.Reset();dualShader.Reset();unlitShader.Reset();lineTexture.Reset();
     owners.clear();identities.clear();targetSlot=-1;
@@ -120,6 +166,27 @@ inline Json Summary(bool finished) {
 }
 
 inline void Tick(IDirect3DDevice9* device) {
+    if(watchDeadline) {
+        if(GetTickCount64()-slotsTick>=500){ReadSlots();slotsTick=GetTickCount64();}
+        if(GetTickCount64()>=watchDeadline)FinishWatch();
+    }
+    if(!watchDeadline && std::filesystem::exists("feature-watch.request.json")) {
+        try {
+            Json data;
+            {std::ifstream input("feature-watch.request.json");input>>data;}
+            std::filesystem::remove("feature-watch.request.json");
+            const int seconds=data.value("seconds",30);
+            watchSlot=data.value("slot",0);
+            if(seconds<1 || seconds>120 || watchSlot<0 || watchSlot>5)throw std::runtime_error("seconds 1-120 and slot 0-5 required.");
+            ReadSlots();slotsTick=GetTickCount64();
+            watched.clear();watchEvents=Json::array();watchDropped=0;
+            watchStart=GetTickCount64();watchDeadline=watchStart+static_cast<ULONGLONG>(seconds)*1000;
+            PaletteData::AtomicWriteText("feature-watch-result.json",Json{{"started",true},{"seconds",seconds}}.dump(2));
+        }catch(const std::exception& e){
+            std::error_code ignored;std::filesystem::remove("feature-watch.request.json",ignored);
+            PaletteData::AtomicWriteText("feature-watch-result.json",Json{{"error",e.what()}}.dump(2));
+        }
+    }
     if(deadline) {
         if(GetTickCount64()-slotsTick>=500){ReadSlots();slotsTick=GetTickCount64();}
         if(GetTickCount64()>=deadline) {
@@ -179,16 +246,24 @@ inline std::string ShaderIdentity(IDirect3DPixelShader9* shader,UINT size) {
 
 template<class Draw>
 HRESULT Run(IDirect3DDevice9* device,Draw draw) {
-    if(!deadline)return draw();
+    if(!deadline && !watchDeadline)return draw();
     ComPtr<IDirect3DPixelShader9> shader;UINT size=0;
     if(FAILED(device->GetPixelShader(shader.GetAddressOf())) || !shader || FAILED(shader->GetFunction(nullptr,&size)))return draw();
     ComPtr<IDirect3DBaseTexture9> palette;
     if(FAILED(device->GetTexture(1,palette.GetAddressOf())) || !palette || palette->GetType()!=D3DRTYPE_TEXTURE)return draw();
     D3DSURFACE_DESC desc{};
     if(FAILED(static_cast<IDirect3DTexture9*>(palette.Get())->GetLevelDesc(0,&desc)) || desc.Width!=16 || desc.Height!=256)return draw();
+    const auto id=ShaderIdentity(shader.Get(),size);
+    // Ownership is sticky during a watch: an active rule may rewrite rows the endpoint match relies on.
+    if(watchDeadline && (id==kNative || id==kDual || id==kUnlit) &&
+       (watched.count(palette.Get()) || (Owner(palette.Get())&(1u<<watchSlot)))) {
+        Watch(palette.Get(),"palette");
+        ComPtr<IDirect3DBaseTexture9> feature;
+        if(SUCCEEDED(device->GetTexture(2,feature.GetAddressOf())) && feature)Watch(feature.Get(),"feature");
+    }
+    if(!deadline)return draw();
     IDirect3DPixelShader9* replacement=nullptr;
     unsigned* counter=&nativeDraws;
-    const auto id=ShaderIdentity(shader.Get(),size);
     if(size==kNativeSize && id==kNative)replacement=linesShader.Get();
     else if(size==kDualSize && id==kDual){replacement=dualShader.Get();counter=&dualDraws;}
     else if(size==kUnlitSize && id==kUnlit){replacement=unlitShader.Get();counter=&unlitDraws;}
