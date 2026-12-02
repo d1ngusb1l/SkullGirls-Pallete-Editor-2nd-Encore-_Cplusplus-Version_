@@ -10,7 +10,12 @@
 //
 // Ownership: a palette texture (16x256) belongs to the slot whose colors contain both endpoint
 // colors of at least 90% of its non-empty rows. A texture matching several slots is only used
-// when all of them request the same effect.
+// when all of them request the same effects.
+//
+// Rule-linked effects: the game evaluates transformation triggers itself and writes the result
+// into the fighter's group-data texture (s2): while a rule is active, its source group's row holds
+// red=255 and green=destination in column 2*shade for each selected shade (observed live). The
+// first listed rule found active replaces the base effect; rows are read once per frame.
 #include <map>
 #include <vector>
 #include "LineEffects.h"
@@ -27,8 +32,11 @@ constexpr Variant kVariants[]={
 };
 inline std::array<SlotInput,6> slots;
 inline bool anyEffect=false;
-struct Owner {ULONGLONG checked=0;std::optional<PaletteData::LineEffects> effect;};
+struct Owner {ULONGLONG checked=0;int slot=-1;};
 inline std::map<IDirect3DBaseTexture9*,Owner> owners;             // identity only; rechecked every 500 ms
+struct FeatureRows {uint64_t frame=0;std::vector<uint32_t> texels;};
+inline std::map<IDirect3DBaseTexture9*,FeatureRows> featureRows;  // identity only; read once per frame
+inline uint64_t frame=0;
 inline std::map<IDirect3DPixelShader9*,int> variantOf;            // -1 = not a line target
 inline std::map<int,ComPtr<IDirect3DPixelShader9>> replacements;
 inline std::string shaderError;
@@ -81,17 +89,17 @@ inline IDirect3DTexture9* Texture(IDirect3DDevice9* device,const std::string& na
     return texture.Get();
 }
 
-inline std::optional<PaletteData::LineEffects> ResolveOwner(IDirect3DBaseTexture9* base) {
+inline int ResolveOwner(IDirect3DBaseTexture9* base) {
     auto& owner=owners[base];
     const auto now=GetTickCount64();
-    if(owner.checked && now-owner.checked<500)return owner.effect;
-    owner.checked=now;owner.effect.reset();
-    if(!base || base->GetType()!=D3DRTYPE_TEXTURE)return std::nullopt;
+    if(owner.checked && now-owner.checked<500)return owner.slot;
+    owner.checked=now;owner.slot=-1;
+    if(!base || base->GetType()!=D3DRTYPE_TEXTURE)return -1;
     auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
     if(FAILED(texture->GetLevelDesc(0,&desc)) || desc.Width!=16 || desc.Height!=256 ||
-       desc.Format!=D3DFMT_A8R8G8B8 || desc.Pool!=D3DPOOL_MANAGED)return std::nullopt;
+       desc.Format!=D3DFMT_A8R8G8B8 || desc.Pool!=D3DPOOL_MANAGED)return -1;
     D3DLOCKED_RECT lock{};
-    if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return std::nullopt;
+    if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return -1;
     std::vector<std::pair<uint32_t,uint32_t>> rows;
     for(int row=1;row<256 && lock.pBits;row++) {
         const auto* p=reinterpret_cast<const DWORD*>(static_cast<const unsigned char*>(lock.pBits)+row*lock.Pitch);
@@ -99,19 +107,60 @@ inline std::optional<PaletteData::LineEffects> ResolveOwner(IDirect3DBaseTexture
         rows.emplace_back(p[0]&0xffffff,p[15]&0xffffff);
     }
     texture->UnlockRect(0);
-    if(rows.size()<4)return std::nullopt;
-    bool matched=false,conflict=false;
-    std::optional<PaletteData::LineEffects> effect;
-    for(const auto& slot:slots) {
+    if(rows.size()<4)return -1;
+    int match=-1;
+    for(int i=0;i<static_cast<int>(slots.size());i++) {
+        const auto& slot=slots[i];
         if(!slot.present || !slot.colors)continue;
         size_t hits=0;
         for(const auto& [a,b]:rows)if(slot.colors->count(a) && slot.colors->count(b))++hits;
         if(hits*10<rows.size()*9)continue;
-        if(!matched){effect=slot.effect;matched=true;}
-        else if(effect!=slot.effect)conflict=true;
+        if(match<0){match=i;continue;}
+        const auto& first=slots[match];
+        if(first.effect!=slot.effect || first.rules!=slot.rules)return -1;   // ambiguous with different effects
     }
-    if(!conflict)owner.effect=effect;
-    return owner.effect;
+    owner.slot=match;
+    return match;
+}
+
+inline const std::vector<uint32_t>* ReadFeatureRows(IDirect3DBaseTexture9* base) {
+    if(!base || base->GetType()!=D3DRTYPE_TEXTURE)return nullptr;
+    auto& entry=featureRows[base];
+    if(entry.frame==frame && !entry.texels.empty())return &entry.texels;
+    entry.frame=frame;entry.texels.clear();
+    auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
+    if(FAILED(texture->GetLevelDesc(0,&desc)) || desc.Width!=16 || desc.Height!=256 ||
+       desc.Format!=D3DFMT_A8R8G8B8 || desc.Pool!=D3DPOOL_MANAGED)return nullptr;
+    D3DLOCKED_RECT lock{};
+    if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return nullptr;
+    if(lock.pBits && lock.Pitch>=64) {
+        entry.texels.resize(16*256);
+        for(int row=0;row<256;row++)
+            memcpy(&entry.texels[row*16],static_cast<const unsigned char*>(lock.pBits)+row*lock.Pitch,64);
+    }
+    texture->UnlockRect(0);
+    return entry.texels.empty()?nullptr:&entry.texels;
+}
+
+inline bool RuleActive(const std::vector<uint32_t>& texels,const RuleInput& rule) {
+    if(rule.source<1 || rule.source>255)return false;
+    for(int shade=0;shade<8;shade++) {
+        if(!(rule.shadeMask&(1<<shade)))continue;
+        const uint32_t texel=texels[rule.source*16+2*shade];
+        if(((texel>>16)&0xff)>=0x80 && static_cast<int>((texel>>8)&0xff)==rule.destination)return true;
+    }
+    return false;
+}
+
+inline std::optional<PaletteData::LineEffects> EffectFor(IDirect3DDevice9* device,int slot) {
+    const auto& input=slots[slot];
+    if(!input.rules.empty()) {
+        ComPtr<IDirect3DBaseTexture9> feature;
+        if(SUCCEEDED(device->GetTexture(2,feature.GetAddressOf())) && feature)
+            if(const auto* texels=ReadFeatureRows(feature.Get()))
+                for(const auto& rule:input.rules)if(RuleActive(*texels,rule))return rule.effect;
+    }
+    return input.effect;
 }
 
 inline bool Bind(IDirect3DDevice9* device,IDirect3DPixelShader9* shader,const PaletteData::LineEffects& effect) {
@@ -140,22 +189,23 @@ void Update(const std::array<SlotInput,6>& input) {
     bool changed=false;
     for(size_t i=0;i<input.size();i++) {
         const auto& a=slots[i];const auto& b=input[i];
-        if(a.present!=b.present || a.colors!=b.colors || a.effect!=b.effect)changed=true;
+        if(a.present!=b.present || a.colors!=b.colors || a.effect!=b.effect || a.rules!=b.rules)changed=true;
     }
     slots=input;
+    ++frame;
     if(changed)owners.clear();
     anyEffect=false;
-    for(const auto& slot:slots)if(slot.present && slot.effect)anyEffect=true;
+    for(const auto& slot:slots)if(slot.present && (slot.effect || !slot.rules.empty()))anyEffect=true;
 }
 
 void Clear() {
     using namespace detail;
-    slots={};anyEffect=false;owners.clear();
+    slots={};anyEffect=false;owners.clear();featureRows.clear();
 }
 
 void ReleaseDevice() {
     using namespace detail;
-    owners.clear();variantOf.clear();replacements.clear();textures.clear();
+    owners.clear();featureRows.clear();variantOf.clear();replacements.clear();textures.clear();
 }
 
 std::string ShaderError() {return detail::shaderError;}
@@ -175,7 +225,9 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(variant<0)return draw();
     ComPtr<IDirect3DBaseTexture9> palette;
     if(FAILED(device->GetTexture(1,palette.GetAddressOf())) || !palette)return draw();
-    const auto effect=ResolveOwner(palette.Get());
+    const int slot=ResolveOwner(palette.Get());
+    if(slot<0)return draw();
+    const auto effect=EffectFor(device,slot);
     if(!effect)return draw();
     IDirect3DPixelShader9* replacement=Replacement(device,variant);
     if(!replacement)return draw();

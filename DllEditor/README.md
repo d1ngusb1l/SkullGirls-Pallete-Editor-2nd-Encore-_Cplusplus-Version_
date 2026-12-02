@@ -50,7 +50,7 @@ The effect is saved in the `.pal` (schema 6) and restored by Load and Auto-load.
 
 ### Line effects
 
-**Advanced → Line effects** changes the fighter's line art: blend a built-in texture into the lines, color them with a cycling rainbow (speed and how much the hue varies across the fighter), fade or remove the lines and outline (**Line opacity**), and add a brightness pulse. Pure black lines only pulse when a texture or rainbow color is present. **Apply line effects** applies them to the selected character's current palette; **Remove line effects** clears them.
+**Advanced → Line effects** changes the fighter's line art: blend a built-in texture into the lines, color them with a cycling rainbow (speed and how much the hue varies across the fighter), fade or remove the lines and outline (**Line opacity**), and add a brightness pulse. Pure black lines only pulse when a texture or rainbow color is present. **Apply line effects** applies them to the selected character's current palette; **Remove line effects** clears them. **Applies** chooses the target: **Always** (the base effect) or a transformation rule. A rule's line effect is drawn while the game has that rule active (its tag, move, Hype level or forced preview) and replaces the base effect; the first active rule in the list wins.
 
 Line effects are saved in the `.pal` (schema 7) and restored by Load and Auto-load. They need the `line-shader` folder installed beside the DLL; the panel names any missing or rejected shader file. Each fighter is matched by its palette colors, so two fighters on identical palettes share one setting. They cover the lit and unlit fighter shaders, including two-texture overlays. Other shader variants and the super-shadow trail keep normal lines.
 

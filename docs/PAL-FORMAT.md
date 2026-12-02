@@ -213,7 +213,12 @@ unchanged. The effect lives in `effects.lineEffects`:
 | `pulseRate` | 1–100 tenths of a hertz. |
 
 All eight fields are required and no others are allowed. An effect that changes
-nothing (no texture, no rainbow, 100 % opacity, no pulse) is rejected. V1–V6 files
-carrying `lineEffects` and V7 files without it are rejected. **Export legacy
+nothing (no texture, no rainbow, 100 % opacity, no pulse) is rejected.
+
+A transformation rule may also carry a `lineEffects` object with the same eight
+fields. It is drawn while that rule is active and replaces the base effect; the
+first active rule in list order wins. A V7 document needs a base effect or at least
+one rule effect. V1–V6 files carrying either and V7 files with neither are
+rejected. **Export legacy
 colors only** drops the effect. It is drawn by the DLL's line shaders and never
 written to game memory. Evidence and limits: LINE-EFFECTS.md.

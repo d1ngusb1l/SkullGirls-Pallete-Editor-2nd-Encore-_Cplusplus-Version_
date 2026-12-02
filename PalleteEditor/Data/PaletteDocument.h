@@ -20,7 +20,16 @@ using Links=std::map<int,int>;
 struct Overlay { std::string texture; std::set<int> bands; int lighting=0,tintBand=0; };
 struct Rainbow { std::set<int> bands; int speed=4,interval=8; };
 struct ColorLinks { Links links; int shadeMask=255; };
-struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId; };
+// Effect on the fighter's line art (drawn by the editor's line shaders). Percentages are 0-100.
+// texture: built-in overlay resource or empty, blended into the line color by textureStrength;
+// rainbow: hue-wheel line color strength, cycling at rainbowSpeed (deg/s) and varying across the
+// sprite by rainbowSpread (hundredths of a degree per world unit); opacity: 100 = native lines,
+// 0 = no lines or outline; pulse: brightness pulse amount at pulseRate (tenths of a hertz).
+struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbowSpeed=0,rainbowSpread=0,opacity=100,pulse=0,pulseRate=10;
+    bool operator==(const LineEffects&) const=default; };
+// lineEffects (schema 7): line effect drawn while this rule is active, replacing the palette's base one.
+struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId;
+    std::optional<LineEffects> lineEffects; };
 // Effect drawn on the super-shadow afterimages only (never on the fighter itself).
 // texture: built-in overlay resource or empty; blend: 1 texture colors, 0 multiplied by the
 // shadow-color shading; tintBand: 0 off, else recolor the texture through that trail palette row;
@@ -32,13 +41,6 @@ inline bool SuperShadowTexture(const std::string& name) {
         "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"}) if(name==value) return true;
     return false;
 }
-// Effect on the fighter's line art (drawn by the editor's line shaders). Percentages are 0-100.
-// texture: built-in overlay resource or empty, blended into the line color by textureStrength;
-// rainbow: hue-wheel line color strength, cycling at rainbowSpeed (deg/s) and varying across the
-// sprite by rainbowSpread (hundredths of a degree per world unit); opacity: 100 = native lines,
-// 0 = no lines or outline; pulse: brightness pulse amount at pulseRate (tenths of a hertz).
-struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbowSpeed=0,rainbowSpread=0,opacity=100,pulse=0,pulseRate=10;
-    bool operator==(const LineEffects&) const=default; };
 inline void ValidateLineEffects(const LineEffects& value) {
     if(!value.texture.empty() && !SuperShadowTexture(value.texture)) throw std::runtime_error("Unsupported line texture.");
     if(value.texture.empty()!=(value.textureStrength==0)) throw std::runtime_error("A line texture needs a nonzero strength, and a strength needs a texture.");
@@ -125,6 +127,24 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
         }
     }
 }
+inline LineEffects ReadLineEffects(const Json& e) {
+    if(!e.is_object() || e.size()!=8) throw std::runtime_error("Invalid line effects.");
+    LineEffects value;
+    if(!e.at("texture").is_null()) { value.texture=e.at("texture").get<std::string>(); if(value.texture.empty()) throw std::runtime_error("Invalid line texture."); }
+    value.textureStrength=Integer(e.at("textureStrength"),0,100,"line texture strength");
+    value.rainbow=Integer(e.at("rainbow"),0,100,"line rainbow strength");
+    value.rainbowSpeed=Integer(e.at("rainbowSpeed"),-720,720,"line rainbow speed");
+    value.rainbowSpread=Integer(e.at("rainbowSpread"),0,200,"line rainbow spread");
+    value.opacity=Integer(e.at("opacity"),0,100,"line opacity");
+    value.pulse=Integer(e.at("pulse"),0,100,"line pulse");
+    value.pulseRate=Integer(e.at("pulseRate"),1,100,"line pulse rate");
+    ValidateLineEffects(value); return value;
+}
+inline Json WriteLineEffects(const LineEffects& l) {
+    return Json{{"texture",l.texture.empty()?Json(nullptr):Json(l.texture)},{"textureStrength",l.textureStrength},
+        {"rainbow",l.rainbow},{"rainbowSpeed",l.rainbowSpeed},{"rainbowSpread",l.rainbowSpread},{"opacity",l.opacity},
+        {"pulse",l.pulse},{"pulseRate",l.pulseRate}};
+}
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
@@ -192,6 +212,10 @@ inline Document Decode(const Json& j) {
         }
         if(value.moveId.empty() && value.hypeLevel<0 && value.previewMode==0 && value.activationTag.empty() && (value.legacyTrigger.empty() || value.legacyTrigger=="preview-only"))
             throw std::runtime_error("Automatic transformation has no trigger.");
+        if(e.contains("lineEffects")) {
+            if(version<7) throw std::runtime_error("Rule line effects require palette schema version 7.");
+            value.lineEffects=ReadLineEffects(e.at("lineEffects"));
+        }
         return value;
     };
     if(version<3) {
@@ -220,19 +244,10 @@ inline Document Decode(const Json& j) {
     } else if(version==6) throw std::runtime_error("Palette schema version 6 requires a super-shadow effect.");
     if(effects.contains("lineEffects")) {
         if(version<7) throw std::runtime_error("Line effects require palette schema version 7.");
-        const auto& e=effects.at("lineEffects");
-        if(!e.is_object() || e.size()!=8) throw std::runtime_error("Invalid line effects.");
-        LineEffects value;
-        if(!e.at("texture").is_null()) { value.texture=e.at("texture").get<std::string>(); if(value.texture.empty()) throw std::runtime_error("Invalid line texture."); }
-        value.textureStrength=Integer(e.at("textureStrength"),0,100,"line texture strength");
-        value.rainbow=Integer(e.at("rainbow"),0,100,"line rainbow strength");
-        value.rainbowSpeed=Integer(e.at("rainbowSpeed"),-720,720,"line rainbow speed");
-        value.rainbowSpread=Integer(e.at("rainbowSpread"),0,200,"line rainbow spread");
-        value.opacity=Integer(e.at("opacity"),0,100,"line opacity");
-        value.pulse=Integer(e.at("pulse"),0,100,"line pulse");
-        value.pulseRate=Integer(e.at("pulseRate"),1,100,"line pulse rate");
-        ValidateLineEffects(value); d.lineEffects=value;
-    } else if(version==7) throw std::runtime_error("Palette schema version 7 requires line effects.");
+        d.lineEffects=ReadLineEffects(effects.at("lineEffects"));
+    }
+    if(version==7 && !d.lineEffects && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.lineEffects.has_value();}))
+        throw std::runtime_error("Palette schema version 7 requires line effects.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
     if(d.superShadow && d.superShadow->tintBand) band(d.superShadow->tintBand);
     if(d.overlay) { for(int value:d.overlay->bands) band(value); if(d.overlay->tintBand) band(d.overlay->tintBand); }
@@ -254,24 +269,20 @@ inline Json Encode(const Document& d) {
     if(d.rainbow) effects["rainbow"]={{"bands",d.rainbow->bands},{"speed",d.rainbow->speed},{"interval",d.rainbow->interval}};
     if(d.colorLinks) effects["colorLinks"]={{"links",d.colorLinks->links},{"shadeMask",d.colorLinks->shadeMask}};
     effects.erase("transformation"); effects["transformations"]=Json::array();
-    bool resources=false,moves=false;
+    bool resources=false,moves=false,lineRules=false;
     for(const auto& rule:d.transformations) { effects["transformations"].push_back({{"id",rule.id},{"name",rule.name},{"enabled",rule.enabled},
         {"links",rule.links},{"shadeMask",rule.shadeMask},{"previewMode",rule.previewMode},{"activationTag",rule.activationTag},{"legacyTrigger",rule.legacyTrigger}});
         if(rule.hypeLevel>=0){resources=true;effects["transformations"].back()["predicate"]={{"provider","beowulf-hype"},{"level",rule.hypeLevel}};}
         if(!rule.moveId.empty()){moves=true;effects["transformations"].back()["predicate"]={{"provider","character-move"},{"move",rule.moveId}};}
+        if(rule.lineEffects){lineRules=true;effects["transformations"].back()["lineEffects"]=WriteLineEffects(*rule.lineEffects);}
     }
     if(d.superShadow) {
         const auto& s=*d.superShadow;
         effects["superShadow"]={{"texture",s.texture.empty()?Json(nullptr):Json(s.texture)},{"blend",s.blend},{"tintBand",s.tintBand},
             {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
     }
-    if(d.lineEffects) {
-        const auto& l=*d.lineEffects;
-        effects["lineEffects"]={{"texture",l.texture.empty()?Json(nullptr):Json(l.texture)},{"textureStrength",l.textureStrength},
-            {"rainbow",l.rainbow},{"rainbowSpeed",l.rainbowSpeed},{"rainbowSpread",l.rainbowSpread},{"opacity",l.opacity},
-            {"pulse",l.pulse},{"pulseRate",l.pulseRate}};
-    }
-    Json j={{"format","skullgirls-palette"},{"version",d.lineEffects?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    if(d.lineEffects) effects["lineEffects"]=WriteLineEffects(*d.lineEffects);
+    Json j={{"format","skullgirls-palette"},{"version",d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }

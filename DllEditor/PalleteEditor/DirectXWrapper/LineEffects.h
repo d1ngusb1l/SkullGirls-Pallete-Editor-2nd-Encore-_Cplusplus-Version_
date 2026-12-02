@@ -5,15 +5,24 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 #include "../../../PalleteEditor/Data/PaletteDocument.h"
 
 // Line effects on the fighter's own draws. Implementation and draw hook: LineEffects.inl (D3D9 proxy only).
 namespace LineEffects {
 using ColorSet=std::set<uint32_t>;   // RGB of the slot's palette colors, in both red/blue byte orders
+// A transformation rule with its own line effect. The rule is active for a fighter when the game's
+// group-data texture redirects `source` to `destination` at one of the rule's shades.
+struct RuleInput {
+    int source=0,destination=0,shadeMask=0;
+    PaletteData::LineEffects effect;
+    bool operator==(const RuleInput&) const=default;
+};
 struct SlotInput {
     bool present=false;
     std::shared_ptr<const ColorSet> colors;   // replaced only when the slot's palette colors change
-    std::optional<PaletteData::LineEffects> effect;
+    std::optional<PaletteData::LineEffects> effect;   // base effect
+    std::vector<RuleInput> rules;                     // first active rule wins over the base
 };
 // Render thread: every slot's palette colors and applied line effect.
 void Update(const std::array<SlotInput,6>& input);
