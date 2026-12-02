@@ -75,9 +75,10 @@ A pulse scales brightness, so it has no visible effect on pure black lines witho
 
 ## Status
 
-- Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting.
-- Built, not yet tested live: the unlit variant and the two-texture combination.
+- Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting; the editor panel; rule-linked effects with Save/Load.
+- Built, not separately verified live: the unlit variant, the two-texture combination, Autoload, device reset and partial shade masks.
 - Not covered: BigCharacters, 8Bit and Alt variants (not seen so far; the probe reports any shader it does not handle), and the trail's hard-coded black lines (a SuperShadow replacement).
+
 ## Rule-linked line effects
 
 A line effect can follow a transformation rule's activation. Re-implementing every trigger type in the editor is unnecessary, because the game already evaluates the conditions and writes the result to the fighter's **group-data texture** (s2, 16 × 256). The validation build's `feature-watch.request.json` (`{"seconds":30,"slot":0}`) records every row change in the fighter's palette (s1) and group-data (s2) textures.
@@ -85,6 +86,8 @@ A line effect can follow a transformation rule's activation. Re-implementing eve
 Live, December 1, 2026: P1 had an ATTACK rule linking groups 1, 12 and 15 to group 2 with all shades. During a 30-second watch of idle and attack cycles, only s2 rows 1, 12 and 15 changed, together, 33 times on and 33 times off. Active rows held `00ff0200` in each even column (red 255 = redirect, green 2 = destination); inactive rows held zero. The palette texture never changed.
 
 So a rule is active for a fighter when its source group's row has red ≥ 128 and green = destination at column `2 × shade` for one of its selected shades. This follows the game's own evaluation for tags, moves, Hype levels, legacy triggers and forced preview. Disabled rules and forced-normal rules have no records and never match.
+
+Production check, December 1, 2026: P1 had an ATTACK rule with a rule line effect (rainbow 100%) and a base effect (opacity 40%). Idle showed faded lines, and attacks switched to rainbow lines in step with the rule's color change. Save, remove both, then Load restored both. The user confirmed every step.
 
 Limits: detection uses the rule's first link. A static color link with the same source, destination and shade would read as active. Partial shade masks rely on the observed column layout and are not yet verified live.
 
