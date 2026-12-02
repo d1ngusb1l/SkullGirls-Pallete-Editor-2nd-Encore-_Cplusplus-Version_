@@ -1,0 +1,61 @@
+# Line effects
+
+Investigation of effects on character line art beyond a flat line color. Build 26588330. Stacked on the super-shadow trail work (SUPER-SHADOW-TRAIL.md).
+
+## How lines are drawn
+
+Every character palette variant of `TiledSprite_fp.fx` ends with the same blend (PaletteGradient, PaletteGradientAlt, BigCharacters, 8Bit, NoLight):
+
+```hlsl
+_pixelOut.a   = max(_pixelOut.a, BlkLitNorm[0].x) * gSpriteAlpha;
+_pixelOut.rgb = lerp(_pixelOut.rgb, gLineColor, BlkLitNorm[0].x);
+```
+
+- `BlkLitNorm[0].x` is the line amount: the top three bits of the sprite's green channel (0–7 → 0–1), bilinearly blended between texels. It is anti-aliased and also forms the outer outline, which extends past the colored area. The `max` with alpha is what makes outline pixels opaque.
+- `gLineColor` (c32 in the lit shader `4f2d54bdda78e7fd`) is one RGB value per draw. It comes from the palette's line color.
+- The blend happens after lighting, PalFX tints, hue shift and overlays, so none of those reach the lines.
+- The trail shader (SuperShadow) multiplies color by `1 - blackLevel` instead, so its lines are always black and need a separate replacement.
+
+Consequences:
+
+- **Hue rotation of the line color does nothing for black lines.** A rainbow line has to generate its own color rather than rotate the palette's.
+- **Lines cannot inherit the group color underneath.** Pure line pixels usually carry no group color: the shader only carries color into blank texels from neighbors with *more* line. "Colored line art" taken from neighboring groups would need a neighborhood search across the 16 × 16 block atlas, which is fragile at block edges.
+- **The line amount is available per pixel,** so lines can be thinned or faded (opacity), including the outer outline.
+
+## Replacement shaders
+
+`scripts/build-line-shader.ps1 -Source <TiledSprite_fp.fx> -Fxc <fxc.exe>` takes the tested source (SHA-256 `33C6DC40…`, from the shader inventory) and writes `build/line-shader/`:
+
+| Output | Base | Instruction slots |
+| --- | --- | --- |
+| `stock.bin` | Unmodified PaletteGradient (layout check) | 540 |
+| `lines.bin` | PaletteGradient + line effects | 572 |
+| `lines-dual.bin` | Two-texture overlay prototype + line effects | 614 |
+
+The script pins every constant and sampler the native program uses to the register observed in the live shader. A constant-table comparison confirmed that all three outputs match the native layout. `lines-dual` drops `gChowderPaletteIndex`, exactly as the shipped overlay prototype does. Line effects add:
+
+| Register | Fields |
+| --- | --- |
+| c35 `gLineFX` | x texture strength, y rainbow strength, z line opacity (1 = native), w rainbow phase (radians) |
+| c36 `gLineFX2` | x rainbow spatial frequency (radians per world unit), y pulse amount, z pulse phase (radians), w texture repeat (world units) |
+| s6 `gLineTexture` | Line texture, sampled in world space like overlays |
+
+`LineEffectColor` starts from `gLineColor`, blends the texture by strength × texture alpha, blends a hue-wheel color (phase plus position-dependent offset) by rainbow strength, then scales brightness by `1 + pulse × sin(phase)`. Opacity multiplies the line amount before the native alpha/color blend, so 0 removes lines and the outline.
+
+## Validation probe
+
+Validation builds accept `line-effects.request.json` in the runner working directory (shaders in `line-shader/`):
+
+```json
+{"seconds":20,"slot":0,"texture":"Space","textureStrength":1,"rainbow":0,"rainbowSpeed":90,"rainbowScale":0.5,"opacity":1,"pulse":0,"pulseSpeed":1,"textureScale":256}
+```
+
+All fields except `seconds` are optional. `rainbowSpeed` is degrees per second and `rainbowScale` degrees per world unit. The probe wraps the innermost draw call. It swaps the native lit shader for `lines.bin`, or the two-texture overlay prototype for `lines-dual.bin`, so it composes with two-texture overlays. It sets c35–c36 and s6 and restores the device state afterwards. `slot` restricts it to draws whose palette texture belongs to that slot: at least 90% of non-empty rows must have both endpoint colors among the slot's palette colors, rechecked every 500 ms. The result file `line-effects-result.json` reports modified draw counts, palette ownership, and the identities of **other** character shaders seen with a palette bound (NoLight, BigCharacters, 8Bit and others), which still need their own variants.
+
+Code: `DllEditor/PalleteEditor/DirectXWrapper/LineEffectsValidation.h` (validation builds only).
+
+## Status
+
+- The shaders are built and their layout is verified. The device must still accept them. Live results are pending.
+- Only the lit PaletteGradient (and its two-texture variant) is covered. Other variants and the trail are not.
+- Not yet a production feature: no saved format, UI or per-palette storage.
