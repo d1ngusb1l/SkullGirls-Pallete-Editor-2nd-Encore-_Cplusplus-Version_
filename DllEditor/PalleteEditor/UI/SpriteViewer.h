@@ -14,6 +14,8 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <mutex>
+#include "SpritePreviewPreparation.h"
 
 namespace SpriteViewer {
 struct PixelLayer {
@@ -65,8 +67,12 @@ inline bool legacyFixedOnly=false;
 inline bool centerCanvas=true,fitCanvas=false;
 inline std::string error;
 inline std::string loadedCharacter,snapshotCharacter,preparationStatus;
-inline std::filesystem::path preparationPython;
-inline HANDLE preparationProcess=nullptr,preparationPipe=nullptr;
+// Native sprite-preview.bin preparation (SpritePreviewPreparation.h) on a worker.
+inline std::future<std::string> preparationWorker;
+inline std::atomic<bool> preparationCancel{false};
+inline std::mutex preparationMutex;
+inline std::string preparationProgress;
+inline bool PreparationRunning(){return preparationWorker.valid();}
 inline std::vector<ImU32> uploaded;
 inline std::set<int> uploadedBands;
 inline bool uploadedHighlight=false;
@@ -94,8 +100,8 @@ inline void CancelAnimationAndWait();
 inline void Shutdown() {
     CancelAnimationAndWait();
     ForgetMatch();device=nullptr;ResetAsset();
-    if(preparationPipe){CloseHandle(preparationPipe);preparationPipe=nullptr;}
-    if(preparationProcess){CloseHandle(preparationProcess);preparationProcess=nullptr;}
+    preparationCancel=true;
+    if(preparationWorker.valid())try{preparationWorker.get();}catch(...){}
 }
 
 class PreviewInput : public std::ifstream {
@@ -541,20 +547,20 @@ inline void DrawCanvas() {
 
 inline void Draw(int targetSlot,int targetPalette,const char* character,const std::vector<ImU32>& liveColors,ImU32 targetLineColor,const std::vector<int>& layout,const ColorGroup& group,const std::set<int>& bands,const std::vector<PaletteData::Transformation>& rules={}) {
     ImGui::TextWrapped("Isolated preview. Extra artwork layers and shader effects are not previewed.");
-    if(!error.empty() || preparationProcess)ImGui::SetNextItemOpen(true);
+    if(!error.empty() || PreparationRunning())ImGui::SetNextItemOpen(true);
     if(ImGui::CollapsingHeader("Prepare local sprite assets")) {
-        ImGui::BeginDisabled(preparationProcess!=nullptr);
+        ImGui::BeginDisabled(PreparationRunning());
         if(ImGui::Button("Prepare combined sprite asset")) {
             IGFD::FileDialogConfig config;config.path=".";
             ImGuiFileDialog::Instance()->OpenDialog("PrepareSpritePreview","Select local characters-foits.gfs",".gfs",config);
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Choose Python executable")) {
-            IGFD::FileDialogConfig config;config.path=".";
-            ImGuiFileDialog::Instance()->OpenDialog("ChoosePreviewPython","Select a working Python 3 executable",".exe",config);
-        }
         ImGui::EndDisabled();
-        if(!preparationPython.empty())ImGui::TextWrapped("Python: %s",preparationPython.filename().string().c_str());
+        if(PreparationRunning()) {
+            ImGui::SameLine();
+            ImGui::BeginDisabled(preparationCancel.load());
+            if(ImGui::Button("Cancel preparation"))preparationCancel=true;
+            ImGui::EndDisabled();
+        }
         if(!preparationStatus.empty())ImGui::TextWrapped("%s",preparationStatus.c_str());
     }
     liveLineColor=targetLineColor;
