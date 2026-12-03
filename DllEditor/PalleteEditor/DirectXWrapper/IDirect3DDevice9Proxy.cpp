@@ -2,10 +2,16 @@
 
 #include "RendererTrace.h"
 #include "OverlayDrawValidation.h"
+#include "TrailShadowEffects.inl"
+#include "LineEffects.inl"
 #ifdef SGPE_DLL_VALIDATION
+#include "TrailBindingValidation.h"
+#include "LineEffectsValidation.h"
 
 void CancelOverlayDrawPreview() {
     RendererTrace::OverlayDrawValidation::Reset();
+    RendererTrace::TrailBindingValidation::Reset();
+    RendererTrace::LineEffectsValidation::Reset();
 }
 #endif
 
@@ -134,6 +140,8 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
     CancelOverlayDrawPreview();
 #endif
     LiveOverlays::Cancel();
+    TrailShadowEffects::ReleaseDevice();
+    LineEffects::ReleaseDevice();
 	if (callbacks[PRERESET])
 		((D3D9DevicePreResetFunc)callbacks[PRERESET])();
 
@@ -150,6 +158,8 @@ HRESULT IDirect3DDevice9Proxy::Present(CONST RECT* pSourceRect, CONST RECT* pDes
 #ifdef SGPE_DLL_VALIDATION
 	RendererTrace::EndFrame(origIDirect3DDevice9);
 	try {RendererTrace::OverlayDrawValidation::Tick(origIDirect3DDevice9);} catch(...) {}
+	try {RendererTrace::TrailBindingValidation::Tick(origIDirect3DDevice9);} catch(...) {}
+	try {RendererTrace::LineEffectsValidation::Tick(origIDirect3DDevice9);} catch(...) {}
 #endif
 	try {LiveOverlays::Tick(origIDirect3DDevice9);} catch(...) {}
 	if (callbacks[POSTPRESENT])
@@ -430,7 +440,19 @@ float   IDirect3DDevice9Proxy::GetNPatchMode(void)
 HRESULT IDirect3DDevice9Proxy::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount)
 {
 	auto draw=[&]{return origIDirect3DDevice9->DrawPrimitive(PrimitiveType,StartVertex,PrimitiveCount);};
-	HRESULT result=RendererTrace::OverlayDrawValidation::Run(origIDirect3DDevice9,draw);
+	auto lines=[&]{return LineEffects::Run(origIDirect3DDevice9,draw);};
+#ifdef SGPE_DLL_VALIDATION
+	auto lineProbe=[&]{return RendererTrace::LineEffectsValidation::Run(origIDirect3DDevice9,lines);};
+	auto overlays=[&]{return RendererTrace::OverlayDrawValidation::Run(origIDirect3DDevice9,lineProbe);};
+#else
+	auto overlays=[&]{return RendererTrace::OverlayDrawValidation::Run(origIDirect3DDevice9,lines);};
+#endif
+	auto trails=[&]{return TrailShadowEffects::Run(origIDirect3DDevice9,overlays);};
+#ifdef SGPE_DLL_VALIDATION
+	HRESULT result=RendererTrace::TrailBindingValidation::Run(origIDirect3DDevice9,trails);
+#else
+	HRESULT result=trails();
+#endif
 #ifdef SGPE_DLL_VALIDATION
 	if(SUCCEEDED(result))RendererTrace::Draw(this,"DrawPrimitive",PrimitiveCount);
 #endif
