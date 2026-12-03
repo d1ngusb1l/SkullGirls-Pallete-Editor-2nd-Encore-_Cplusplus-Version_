@@ -214,10 +214,14 @@ Squigly's own entity and independent of the other; `0x63`/`0x64` are integer cha
 progress 0–40 with `0x65` = 40 as the threshold; progress persists between stance
 entries; the charged special clears its own flag and progress only.
 
-Open: the two hits while charged disagree (one kept, one cleared); a controlled
-repeat must separate hit-in-stance from hit-out-of-stance (and counter-hits). The
-mapping to the player's punch/kick wording needs the user's confirmation; only one
-mirror direction charged; tag, assist and round/match reset are untested.
+User-reported (in game): Dragon is the punch stance and Whip the kick stance. A charge
+is consumed by the charged move itself, so being counter-hit out of a charged move
+loses it; an ordinary hit while holding a charge does not. This explains the 28.5 s
+sample (charge and progress cleared) versus the 22.1 s one (kept). The trace shows
+only the hit animation at 28.5 s, so the charged-move start was not captured.
+
+Open: only one mirror direction charged; tag, assist and round/match reset are
+untested.
 
 ## Black Dahlia: ammunition
 
