@@ -58,6 +58,15 @@ try {
             $manifest.overlayShaderSha256=(Get-FileHash (Join-Path $shaderFolder 'prototype.bin')).Hash
             $members+='overlay-shader/prototype.bin'
             $paths+=$shaderFolder
+            $lineFolder=Join-Path $stage 'line-shader'
+            New-Item -ItemType Directory -Force -Path $lineFolder|Out-Null
+            $manifest.lineShaderSha256=[ordered]@{}
+            foreach($name in @('lines.bin','lines-dual.bin','lines-nolight.bin')) {
+                Copy-Item -LiteralPath "build/dll/line-shader/$name" -Destination $lineFolder
+                $manifest.lineShaderSha256[$name]=(Get-FileHash (Join-Path $lineFolder $name)).Hash
+                $members+="line-shader/$name"
+            }
+            $paths+=$lineFolder
         }
         $manifest | ConvertTo-Json | Set-Content -LiteralPath "$stage/build-manifest.json" -Encoding utf8
         Compress-Archive -LiteralPath $paths -DestinationPath (Join-Path $output $zipName) -Force

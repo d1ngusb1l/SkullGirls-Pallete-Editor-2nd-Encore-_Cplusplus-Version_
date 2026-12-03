@@ -7,6 +7,50 @@ inline void SyncPaletteModel(Character& c) {
     DWORD shadow=Word(Word(data.palette+0xc)+4*c.Current_Pallete_Num);
     c.SuperShadowColor1=(__int32)Word(shadow); c.SuperShadowColor2=(__int32)Word(shadow+4);
 }
+inline DWORD SuperShadowKey(const Character& c,const AppearanceContext& data) {
+    return Word(data.palette+0xc)+4*c.Current_Pallete_Num;
+}
+inline std::optional<PaletteData::SuperShadow> AppliedSuperShadow(const Character& c) {
+    auto found=superShadowAssignments.find(SuperShadowKey(c,AppearanceData(c)));
+    if(found==superShadowAssignments.end())return std::nullopt;
+    return found->second;
+}
+// Applies or removes only the trail effect; colors and native effects are untouched.
+inline void SetSuperShadow(const Character& c,const std::optional<PaletteData::SuperShadow>& value) {
+    auto data=AppearanceData(c);
+    if(value) {
+        PaletteData::ValidateSuperShadow(*value);
+        if(value->tintBand)CheckAppearanceBand(data,value->tintBand);
+        superShadowAssignments[SuperShadowKey(c,data)]=*value;
+    } else superShadowAssignments.erase(SuperShadowKey(c,data));
+}
+inline DWORD LineEffectsKey(const Character& c,const AppearanceContext& data) {
+    return Word(data.palette+0x38)+4*c.Current_Pallete_Num;
+}
+inline std::optional<PaletteData::LineEffects> AppliedLineEffects(const Character& c) {
+    auto found=lineEffectAssignments.find(LineEffectsKey(c,AppearanceData(c)));
+    if(found==lineEffectAssignments.end())return std::nullopt;
+    return found->second;
+}
+// Applies or removes only the line effect; colors and other effects are untouched.
+inline void SetLineEffects(const Character& c,const std::optional<PaletteData::LineEffects>& value) {
+    auto data=AppearanceData(c);
+    if(value) { PaletteData::ValidateLineEffects(*value); lineEffectAssignments[LineEffectsKey(c,data)]=*value; }
+    else lineEffectAssignments.erase(LineEffectsKey(c,data));
+}
+inline std::map<std::string,PaletteData::LineEffects> AppliedRuleLineEffects(const Character& c) {
+    auto found=ruleLineAssignments.find(LineEffectsKey(c,AppearanceData(c)));
+    return found==ruleLineAssignments.end()?std::map<std::string,PaletteData::LineEffects>{}:found->second;
+}
+// Line effect drawn while the rule with this ID is active; the rule's own settings are untouched.
+inline void SetRuleLineEffects(const Character& c,const std::string& id,const std::optional<PaletteData::LineEffects>& value) {
+    auto key=LineEffectsKey(c,AppearanceData(c));
+    if(value) { PaletteData::ValidateLineEffects(*value); ruleLineAssignments[key][id]=*value; return; }
+    auto found=ruleLineAssignments.find(key);
+    if(found==ruleLineAssignments.end())return;
+    found->second.erase(id);
+    if(found->second.empty())ruleLineAssignments.erase(found);
+}
 inline PaletteData::Document CapturePalette(const Character& c) {
     auto data=AppearanceData(c); PaletteData::Document d; d.character=c.Char_Name;
     auto bytes=Read(data.colors,4*data.colorCount); d.colors.resize(data.colorCount); memcpy(d.colors.data(),bytes.data(),bytes.size());
@@ -34,6 +78,13 @@ inline PaletteData::Document CapturePalette(const Character& c) {
         for(const auto& settings:a.transformations) d.transformations.push_back({settings.links,settings.shadeMask,
             (int)settings.mode,settings.activationTag,settings.moveId.empty() && settings.hypeLevel<0 && settings.activationTag.empty()?TransformTrigger(c):"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
     }
+    auto trail=superShadowAssignments.find(SuperShadowKey(c,data));
+    if(trail!=superShadowAssignments.end()) d.superShadow=trail->second;
+    auto lines=lineEffectAssignments.find(LineEffectsKey(c,data));
+    if(lines!=lineEffectAssignments.end()) d.lineEffects=lines->second;
+    auto ruleLines=ruleLineAssignments.find(LineEffectsKey(c,data));
+    if(ruleLines!=ruleLineAssignments.end())
+        for(auto& rule:d.transformations) { auto found=ruleLines->second.find(rule.id); if(found!=ruleLines->second.end()) rule.lineEffects=found->second; }
     PaletteData::Encode(d); return d;
 }
 inline TransformSettings DocumentTransformation(const Character& c,const AppearanceContext& data,const PaletteData::Transformation& value) {
@@ -72,6 +123,7 @@ inline void ValidatePalette(const Character& c,const PaletteData::Document& docu
         if(overlay.tintBand)CheckAppearanceBand(data,overlay.tintBand);
     }
     if(document.rainbow) for(int band:document.rainbow->bands) CheckAppearanceBand(data,band);
+    if(document.superShadow && document.superShadow->tintBand) CheckAppearanceBand(data,document.superShadow->tintBand);
     if(document.colorLinks) ValidateLinks(data,document.colorLinks->links,document.colorLinks->shadeMask);
     for(const auto& rule:document.transformations) DocumentTransformation(c,data,rule);
     // All document validation precedes resource loading or palette mutation.
@@ -87,6 +139,7 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
     std::map<DWORD,Bytes> rollback={{data.colors,Read(data.colors,4*data.colorCount)},{line,Read(line,4)},
         {shadow,Read(shadow,8)},{overlay,Read(overlay,12)},{hue,Read(hue,16)},{links,Read(links,12)}};
     auto savedOriginals=originals; auto savedOverlays=overlayAssignments; auto savedRainbows=rainbowAssignments; auto savedLinks=colorAssignments;
+    auto savedTrails=superShadowAssignments; auto savedLines=lineEffectAssignments; auto savedRuleLines=ruleLineAssignments;
     auto draftBands=selected,draftRainbowBands=rainbowBands; auto draftTexture=texture;
     int draftLighting=lighting,draftTint=tint,draftSpeed=rainbowSpeed,draftInterval=rainbowInterval;
     auto restoreDrafts=[&]() { selected=draftBands; rainbowBands=draftRainbowBands; texture=draftTexture; lighting=draftLighting; tint=draftTint; rainbowSpeed=draftSpeed; rainbowInterval=draftInterval; };
@@ -113,6 +166,13 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
             }
             if(document.rainbow) { rainbowBands=document.rainbow->bands; rainbowSpeed=document.rainbow->speed; rainbowInterval=document.rainbow->interval; ApplyRainbow(c); }
             else Remove(hue);
+            if(document.superShadow) superShadowAssignments[SuperShadowKey(c,data)]=*document.superShadow;
+            else superShadowAssignments.erase(SuperShadowKey(c,data));
+            if(document.lineEffects) lineEffectAssignments[LineEffectsKey(c,data)]=*document.lineEffects;
+            else lineEffectAssignments.erase(LineEffectsKey(c,data));
+            std::map<std::string,PaletteData::LineEffects> ruleLines;
+            for(const auto& rule:document.transformations) if(rule.lineEffects) ruleLines[rule.id]=*rule.lineEffects;
+            if(ruleLines.empty()) ruleLineAssignments.erase(LineEffectsKey(c,data)); else ruleLineAssignments[LineEffectsKey(c,data)]=std::move(ruleLines);
         } else if(document.legacyHueSpeed) {
             rainbowBands.clear(); for(auto& group:data.groups) if(group.band && group.count) rainbowBands.insert(group.band);
             rainbowSpeed=document.legacyHueSpeed; rainbowInterval=document.legacyHueInterval; ApplyRainbow(c);
@@ -123,6 +183,7 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
         try {
             AppearanceTransaction(owner,[&]() { for(auto& value:rollback) Write(value.first,value.second); });
             originals=savedOriginals; overlayAssignments=savedOverlays; rainbowAssignments=savedRainbows; colorAssignments=savedLinks;
+            superShadowAssignments=savedTrails; lineEffectAssignments=savedLines; ruleLineAssignments=savedRuleLines;
             Refresh(); SyncPaletteModel(c);
         } catch(...) { restoreDrafts(); throw std::runtime_error(message+" Palette restoration also failed; the match may have ended."); }
         restoreDrafts(); throw std::runtime_error(message+" Previous palette restored.");
