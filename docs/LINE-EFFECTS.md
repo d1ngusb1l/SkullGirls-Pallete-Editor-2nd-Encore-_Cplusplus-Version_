@@ -76,7 +76,8 @@ A pulse scales brightness, so it has no visible effect on pure black lines witho
 ## Status
 
 - Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting; the editor panel; rule-linked effects with Save/Load.
-- Built, not separately verified live: the unlit variant, the two-texture combination, Autoload, device reset and partial shade masks.
+- Live, December 2, 2026 (user-confirmed): rainbow lines stayed on through specials, supers, throws and assists (unlit frames); two-texture overlays and rainbow lines showed together; a rule with only some shades selected removed lines only while active; trail and line effects survived a display mode change (device reset) without a crash.
+- Not yet verified live: Autoload.
 - Not covered: BigCharacters, 8Bit and Alt variants (not seen so far; the probe reports any shader it does not handle), and the trail's hard-coded black lines (a SuperShadow replacement).
 
 ## Rule-linked line effects
