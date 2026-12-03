@@ -2,7 +2,7 @@
 
 Status: **research in progress. No new resource trigger is enabled.** Beowulf Hype
 remains the only typed resource provider. This document covers the Phase 0 archive
-inventory and the Phase 1 runtime correlation completed so far (Valentine).
+inventory and the Phase 1 runtime correlation completed so far (Valentine, Squigly in part).
 
 Every statement is tagged with its source:
 
@@ -190,6 +190,34 @@ the stance loop's counter reaches its cap and cleared by the stance's charged
 special. `0x63`/`0x64` are charge progress, not the charge itself. "Stance active" may
 be a separate state (its move range already exists as move triggers). Whether a charge
 survives being hit, tag-out and round reset is unknown.
+
+### Runtime evidence (read-only sampler, 2026-12-03)
+
+Trace `squigly-run1` (494 changed samples; Squigly in slot 0 and slot 3, one owned
+entity each; only slot 0 charged).
+
+| Observation | Flag 15 | Flag 16 | `0x63` | `0x64` | `0x65` |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | 0 | 0 | 0 | 0 | 40 |
+| Dragon stance held (loop and stance dash) | 0 | | rises about 2–3 per sample | | 40 |
+| Dragon stance released early | 0 | | **kept** (27), resumes next entry | | |
+| Dragon counter reaches 40 | **1**, then `DragonStance_Lv2Loop` | | 40 | | |
+| Whip stance: same pattern | | **1** at 40, `WhipStance_Lv2Loop` | | 0 → 40 | |
+| Dragon charged special (`OneInchPunch_Lv2`, `RisingDragon_Lv2`, `DogBite_Low_Lv2`) | 0 | unchanged | 0 | unchanged | |
+| Whip charged special (`RapidStab_Lv2`) | unchanged | 0 | unchanged | 0 | |
+| Hit while dragon charged, after leaving stance (22.1 s) | kept | | kept | | |
+| Hit in dragon stance with charge stored (28.5 s) | **cleared** | | **0** | | |
+| Hit during an uncharged loop (26.2 s, progress 5) | 0 | | kept (5) | | |
+
+Established: flag 15 = dragon charge stored, flag 16 = whip charge stored, each on
+Squigly's own entity and independent of the other; `0x63`/`0x64` are integer charge
+progress 0–40 with `0x65` = 40 as the threshold; progress persists between stance
+entries; the charged special clears its own flag and progress only.
+
+Open: the two hits while charged disagree (one kept, one cleared); a controlled
+repeat must separate hit-in-stance from hit-out-of-stance (and counter-hits). The
+mapping to the player's punch/kick wording needs the user's confirmation; only one
+mirror direction charged; tag, assist and round/match reset are untested.
 
 ## Black Dahlia: ammunition
 
