@@ -2,7 +2,7 @@
 
 Status: **research in progress. No new resource trigger is enabled.** Beowulf Hype
 remains the only typed resource provider. This document covers the Phase 0 archive
-inventory. Runtime correlation (Phase 1) has not been run yet.
+inventory and the Phase 1 runtime correlation completed so far (Valentine).
 
 Every statement is tagged with its source:
 
@@ -104,7 +104,7 @@ The other 14 identities are written to `build/resource-inventory/summary.json`.
 | `s.SyringeLoad_A` [183] | set 1 | set 0 | set 0 | `[e+0x2E4]:0x63` op2 1, then op12 3 |
 | `s.SyringeLoad_B` [184] | 0 | 1 | 0 | same |
 | `s.SyringeLoad_C` [185] | 0 | 0 | 1 | same |
-| `s.Syringe` [176], `j.Syringe` [182] | copied from flag 23 on `[e+0x2E4]` | same, 24 | same, 25 | own `0x63` := `[e+0x2E4]:0x63`; then `[e+0x2E4]` flags 23�25 and `0x63` set 0 |
+| `s.Syringe` [176], `j.Syringe` [182] | copied from flag 23 on `[e+0x2E4]` | same, 24 | same, 25 | own `0x63` := `[e+0x2E4]:0x63`; then `[e+0x2E4]` flags 23–25 and `0x63` set 0 |
 | `s.CounterSuper_Poison_A/B/C` [234–236] | 0 | 0 | 0 | |
 | `DHC_Out_ClearLoadedPoisons` [533] | 0 | 0 | 0 | own `0x63` = 0 |
 | `Operation_End` [247] | one branch per vial | | | sets exactly one of 23/24/25; `[e+0x2E4]:0x63` op2 1, op12 3 |
@@ -123,6 +123,45 @@ classification settles this before anything else. `0x63` behaves like a capped c
 **Possible encoding.** "Vial X loaded" maps onto the Filia-validated shape (flag n ≠ 0,
 opcode 0x15) with no new opcode. The **opponent's poison status** is out of scope
 (see the prompt); `[e+0x2E4]` must not be assumed to be the opponent.
+
+### Runtime evidence (read-only sampler, 2026-12-03)
+
+Traces `valentine-run1..3` (443, 341 and 298 changed samples) stay in ignored
+`build/resource-samples/`. In every sample each Valentine owned exactly one entity in
+the fighter-entity table, and `[e+0x2D4]` and `[e+0x2E4]` were the entity itself.
+The syringe throw's copy-then-clear therefore consumes her **own** state.
+
+| Observation | Flags 23/24/25 | Own `0x63` (entity+0x18C) |
+| --- | --- | --- |
+| Baseline | 000 | 0 |
+| Load A / B / C | 100 / 010 / 001 | +1 per load |
+| Further loads | type of the **latest** load only (A then B: 010) | capped at 3 |
+| `s.Syringe`, `j.Syringe` throw | 000 | 0 (all vials spent at once) |
+| DHC in, into `s.CounterSuper_Poison_A` | kept until the super, then 000 | 2 → 1 → 0 |
+| Hit while loaded (standing and air juggle) | unchanged | unchanged |
+| Tag out, offscreen idle, normal tag in (`TagIn_NoAttack`) | unchanged | unchanged |
+| Two assist calls (`Assist_Called`, `c.MK`) | unchanged | unchanged |
+| `s.Operation` super | unchanged | unchanged |
+| KO (`Death_Crumple`) and win pose | unchanged | unchanged |
+| Mirror, both directions (slot 0 vs slot 3) | independent | independent |
+
+Established for build 26588330: Valentine's loaded vial is a persistent, own-entity
+state. Its type is a one-hot kind-0x20 flag (23/24/25 = A/B/C, latest load wins) and
+its count is integer `0x63` in 0–3. Values seen are exactly 0/1 for the flags and
+integers 0–3 for the count.
+
+**Labels.** The user reported in game: A purple, B green, C orange. Cross-reference
+with the stock palettes: `sprites/valentine_<n>p.dds` is a 16×48 texture, one row per
+palette band, and the runner's `groups.json` names Valentine's bands. Bands 41
+`liquid`, 42 `liquida` and 43 `liquidb` are purple, green and orange respectively in
+all 31 stock palettes (exact shades vary). So vial A/B/C correspond to the `liquid`,
+`liquida` and `liquidb` bands. Their in-game colour therefore follows the palette;
+a custom palette can recolour them, and user-facing labels should name the band or
+read the live palette rather than hard-code a colour.
+
+Still open: `DHC_Out_ClearLoadedPoisons` (a DHC **out** of a loaded Valentine) has
+not been observed; the reset at a new round or match has not been sampled (the
+sampler stops when the match state changes).
 
 ## Squigly: stance charges
 
