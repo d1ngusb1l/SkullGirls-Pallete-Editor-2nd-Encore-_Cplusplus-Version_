@@ -1,0 +1,212 @@
+# Character resource investigation
+
+Status: **research in progress. No new resource trigger is enabled.** Beowulf Hype
+remains the only typed resource provider. This document covers the Phase 0 archive
+inventory. Runtime correlation (Phase 1) has not been run yet.
+
+Every statement is tagged with its source:
+
+- **Code:** read from the game's disassembly or decompile; true of the executable,
+  but not observed in a match.
+- **Archive:** decoded from authored FOIT data; shows what scripts *do*, not what a
+  value *means* to the player.
+- **Hypothesis:** an interpretation awaiting controlled runtime evidence. Nothing
+  tagged this way may drive a trigger.
+
+Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
+
+## Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the runner with read access only and writes nothing to the game. |
+
+Changes from the Beowulf-only collector, each found while running it:
+
+1. Expressions in child-table headers and child tables were attributed to the last
+   root animation (the parent's stale loop index). They are now given a table path.
+2. Kind-1 variable IDs are **per entity**: Beowulf's chair child writes its own
+   `0x64`, which is unrelated to Hype. Summaries are therefore keyed by table.
+3. Comparisons keep their comparand in the **third** operand; the right operand is a
+   literal zero in every decoded comparison (Black Dahlia 66,602, Squigly 66,048,
+   Valentine 53,412). The first collector read constants from the wrong operand.
+
+Consistency check: Beowulf reproduces the first pass exactly (SHA-256 `5302729a…`,
+688 root animations, 72,713 expressions). The root animation counts of all 18
+characters match those already used by `read-move-context.ps1`.
+
+## Code facts used by this investigation
+
+**Operand resolver `0x48BF30`** (decompile in `research/palette-effects/filia-operand.log`).
+For an operand with kind byte `k` and value `v`:
+
+| Kind bits | Result |
+| --- | --- |
+| `0x02` | global float at `0xC5D9D0 + 4*v[0]` |
+| `0x24` | literal float `v` |
+| `0x01` | float32 at `context + 4*id`; ids `0x2F`–`0x33` are special-cased |
+| `0x04` | integer from `0x48BE70` |
+| `0x20` | **flag:** `(dword[context + 0x2C4 + 4*(n/32)] >> (n%32)) & 1`, `n = (int)v`, giving exactly 0.0 or 1.0 |
+| none | literal float `v` |
+
+**Context selector `0x48BEC0`** (disassembly, `build/game-disassembly.txt`). `e` is the
+evaluating entity.
+
+| Bits | Context |
+| --- | --- |
+| `0x18` | `[[e+0x2D8]+0x2D8]` |
+| `0x90` | `[e+0x2E4]` |
+| `0x08` (+`0x40`) | `[e+0x2D4]` (`[[e+0x2D4]+0x2DC]`) |
+| `0x10` | `[e+0x2D8]` |
+| `0x40` | `[e+0x2DC]` |
+| `0x80` | `[e+0x2E0]` |
+| otherwise | `e` |
+
+The *roles* of `+0x2D4…+0x2E4` (owner, opponent, partner, helper…) are not
+established. The runtime sampler classifies each pointer against the known actors
+and entities, so ownership can be decided from data.
+
+**Comparison dispatch `0x48CE00`.** The native node is 48 bytes: left operand at
+`+0x00` (kind) / `+0x04` (value), right at `+0x10` / `+0x14`, comparison flag
+`+0x18`, next link `+0x1C`, opcode `+0x20`. Decompiled opcodes: `0x10` <,
+`0x11` >, `0x12` equal, `0x13` >=, `0x14` <=, `0x15` not-equal, `0x16` ==, `0x17` !=,
+`0x18` true. Authored scripts use `0x12` and `0x15` for equal and not-equal. The
+decompiled NaN handling of `0x12`/`0x15` is not fail-closed, which matters only for
+variable operands; a flag operand cannot be NaN.
+
+**Precedent.** The production Filia Color 30 trigger is a native node with left kind
+`0x20`, value `20.0`, opcode `0x15`, against literal 0. That is a live-validated
+"flag n is set" shape. Live-verified opcodes are therefore `0x10`, `0x13` and `0x14`
+(Hype, moves), plus `0x15` against literal 0 on a flag operand (Filia).
+
+Opcodes outside comparisons (`2`, `3`, `5`, `12`, `30`, `35`, `37`…) are **not**
+decoded here. Readings such as "add", "minimum", "divide" and "modulo" below are
+hypotheses suggested by operand patterns only.
+
+## Archive identities
+
+| Character | FOIT SHA-256 | Bytes | Root anims | Child tables | Expressions |
+| --- | --- | --- | --- | --- | --- |
+| Squigly | `a55f7a23ac25ec1b9d776ecb5e4f5db6f04b5d5b3599a08a7cbae53ac99b3dad` | 3,073,336 | 627 | 94 | 78,924 |
+| Black Dahlia | `a91af68c3045e8f74d8ce95d292ef29fefc9b5bf1ecf819ceeb585e6697c73e5` | 3,822,076 | 604 | 55 | 94,773 |
+| Valentine | `66e0a28e90df946836a95c837789cb00cf53d9e7f9e158ee49709dda6b5a593f` | 2,901,650 | 589 | 70 | 64,807 |
+| Beowulf (control) | `5302729ad0f055f1c89008c189f69ce2ce167f508ba77e619a889bbe59540411` | 2,457,242 | 688 | 34 | 72,713 |
+
+The other 14 identities are written to `build/resource-inventory/summary.json`.
+
+## Valentine: loaded vial
+
+**Archive.** All on her root table, with flags resolving on `e` itself (no context bits):
+
+| Move | Flag 23 | Flag 24 | Flag 25 | Other |
+| --- | --- | --- | --- | --- |
+| `s.SyringeLoad_A` [183] | set 1 | set 0 | set 0 | `[e+0x2E4]:0x63` op2 1, then op12 3 |
+| `s.SyringeLoad_B` [184] | 0 | 1 | 0 | same |
+| `s.SyringeLoad_C` [185] | 0 | 0 | 1 | same |
+| `s.Syringe` [176], `j.Syringe` [182] | copied from flag 23 on `[e+0x2E4]` | same, 24 | same, 25 | own `0x63` := `[e+0x2E4]:0x63`; then `[e+0x2E4]` flags 23�25 and `0x63` set 0 |
+| `s.CounterSuper_Poison_A/B/C` [234–236] | 0 | 0 | 0 | |
+| `DHC_Out_ClearLoadedPoisons` [533] | 0 | 0 | 0 | own `0x63` = 0 |
+| `Operation_End` [247] | one branch per vial | | | sets exactly one of 23/24/25; `[e+0x2E4]:0x63` op2 1, op12 3 |
+
+The three bits are tested in the syringe/shuriken throws, the offscreen idle moves and
+`s.CounterSuper_DecisionBranch` [232] (each bit, opcode 0x12, against 1).
+
+**Hypothesis.** Flags 23/24/25 are "vial A/B/C loaded", and at most one is set because
+each load clears the other two. Which poison A, B and C name is unknown.
+The throw moves the state from `[e+0x2E4]` into the evaluating entity and clears it on
+`[e+0x2E4]`. If `[e+0x2E4]` is Valentine's own entity, the throw simply consumes the
+vial. If it is another entity, the loaded state may live there. The sampler's pointer
+classification settles this before anything else. `0x63` behaves like a capped counter
+(op2 1, then op12 3); its meaning is unknown.
+
+**Possible encoding.** "Vial X loaded" maps onto the Filia-validated shape (flag n ≠ 0,
+opcode 0x15) with no new opcode. The **opponent's poison status** is out of scope
+(see the prompt); `[e+0x2E4]` must not be assumed to be the opponent.
+
+## Squigly: stance charges
+
+**Archive.** The authored stance names are **Whip** and **Dragon**. "Punch" and "kick"
+do not appear; which is which must come from the user's in-game check.
+
+| Move family | Flag 15 | Flag 16 | Counter |
+| --- | --- | --- | --- |
+| `DragonStance_Loop` [222], dragon dashes | set 1 | | own `0x63`: op2 1, op12 `0x65` |
+| `WhipStance_Loop` [170], whip dashes | | set 1 | own `0x64`: op2 1, op12 `0x65` |
+| `DragonStance_OneInchPunch/RisingDragon/Sing_Lv1/Lv2`, `DogBite_Start` | set 0 | | |
+| `WhipStance_Harpoon_Start`, `RapidStab`, `RemoteStab`, `s.RagingDragon` | | set 0 | |
+| `WhipStance_Start` [164] | tested | tested | also tests flags 20 and 30 |
+
+Flags 15 and 16 are tested 832 and 817 times across 190 root animations, including
+every `AssistStart_*_Lv1/Lv2`. `WhipStance_Loop` sets flag 16 behind a condition that
+compares `0x64` with `0x65` and tests flag 16. Root `0x65` is read but has no authored
+root write.
+
+**Hypothesis.** Flag 16 = whip charge stored, flag 15 = dragon charge stored, set when
+the stance loop's counter reaches its cap and cleared by the stance's charged
+special. `0x63`/`0x64` are charge progress, not the charge itself. "Stance active" may
+be a separate state (its move range already exists as move triggers). Whether a charge
+survives being hit, tag-out and round reset is unknown.
+
+## Black Dahlia: ammunition
+
+**Archive.**
+
+- Her own root `0x63` is split by `s.GunShot_*`, `s.SuperReload*`, `TagIn_Normal_Anim`
+  and `Dizzy_End` with op30 against 10 and op5 against 10, 100, 1,000, 10,000,
+  100,000 and 1,000,000, and is reassembled from `0x92` (op1 `0x92` → `0x63`).
+- `Reload_Catch` [189] and `s.SuperReload_Catch` [238] read the **same ID through
+  context `[e+0x2D4]`**, and update `[e+0x2E4]:0xA9` with op2 1 followed by op30 6.
+- Child #54 `Handle_Reload` performs the same digit arithmetic on its own variables.
+- The cosmetic children #35 (`FX_Ammo_Standard/Buck/Rail/Fire/Ice/Lightning`) and #36
+  (shell FX) compare their own `0xA9` with 1–6. They are short-lived FX and are never
+  owners.
+
+**Hypothesis.** The magazine is a decimal-digit-packed float: one digit per loaded
+round, with a bullet-type code 1–6, possibly with a count above 10^6.
+"Next bullet is type X" would then be one digit of a packed number. A single `>=`/`<=`
+pair on the whole value cannot isolate a low digit. This matches the prompt's stop
+condition, unless runtime shows the "next" round in the most significant position or a
+separately stored field. "Ammo count ≥ N" or "gun empty" may still be expressible as
+ranges. Runtime values decide.
+
+## Roster survey (archive leads only)
+
+Leads come from the inventory: authored names matched per character, kind-0x20 flags
+those moves set, and narrowly written variables. None of these is verified; each needs
+its own runtime investigation.
+
+| Character | Lead from data | Notes |
+| --- | --- | --- |
+| Annie | `s.StarPower` sets flag 14; child `StarPower_Manager`; own `0x63` written 22/100 and read 1,844 times | Possible mode flag. Manager child may hold the timer. |
+| Umbrella | Children `Hunger_Manager_Loop`, `Hungern_Stand_Idle_Satiated/Starving`; `HungernRush_Ascend_Empty/Full/Overstuffed` | Hunger seems helper-owned: ownership is the hard case. |
+| Ms. Fortune | `s.HK_Headless`, `s.HP_Headless_Assist`; no persistent headless variable found | Headless may be move-scoped only. Likely move triggers, not a resource. |
+| Robo-Fortune | `DetMode_Explode_ForReal` sets flags 29 and 30 (tested 988 and 391 times); `c.HK_Until3Heads`; child `Head_*` | Detonation mode as a flag; head count may be helper-owned. |
+| Peacock | `s.ItemDrop_FullCharge_*`; child `AveryTracker` | Charge appears move-scoped; Avery/George/Lenny are helpers. |
+| Painwheel | `j.Fly` sets flags 33/34 (34 tested 510 times); `s.HatredInstall` sets 24; child `Hatred_Loop/End` | Flight state and Hatred install candidates. |
+| Parasoul | `TearToss*` set flag 33 (tested 1,476 times; also common movement) | Egret/tear count unclear. |
+| Eliza | `s.ServantSummon_L/M/H`; `Sekhmet_Vampire_Grab*` set flags 11/20 | Servants are helpers. |
+| Fukua | `s.ShadowClone_*` set flags 5/17; child `Shadow_Clone_*` | Clones are helpers. |
+| Big Band | `BrassKnuckles_*` set flag 11; `Horncrush_Charge_Effect` child; `Taunt_End` sets 25/68 | Possible taunt-boost flag. |
+| Marie, Cerebella, Filia, Double | No resource-like authored names found by the survey keywords | Unverified; absence of a name is not absence of a mechanic. |
+
+Recurring flags 0, 5, 12 and 13 appear for most characters in ordinary specials and
+normals; they are generic movement or attack state, not resources.
+
+## Runtime correlation plan (Phase 1, not yet run)
+
+Run `read-character-resources.ps1` during one controlled script per resource; the user
+performs every in-game action. Each trace is kept in `build/resource-samples/`.
+
+- **Valentine:** idle baseline → load each vial in turn → throw each loaded vial → the
+  counter-super consume → DHC clear → reload after use; repeat with a second Valentine
+  on the other team; tag out and back; new round and new match.
+- **Squigly:** baseline → enter each stance briefly and fully → spend each charged
+  special → get hit and blocked while charged → tag out and back → round and match reset;
+  mirror on the other team.
+- **Black Dahlia:** baseline → each reload button → super reload → fire until empty →
+  mixed loads; record which digits change per shot; tag and assist; mirror.
+
+For each resource the evidence must establish: storage (own entity versus a context
+entity), value domain, meaning per value, transitions, resets, and counterexamples,
+across both mirror directions, before Phase 2 (choosing semantics with the user).

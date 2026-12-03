@@ -27,6 +27,11 @@ operand type and owner, then correlate controlled gains/spends and a mirror matc
 Repeat that investigation once per distinct resource, not once per palette rule.
 Keep unsupported resources unavailable until the ownership and semantics are proven.
 
+The archive inventory for Squigly, Black Dahlia, Valentine and a roster survey is in
+[Character resource investigation](CHARACTER-RESOURCE-INVESTIGATION.md). Its leads
+(for example Valentine flags 23–25, Squigly flags 15/16 and Black Dahlia's digit-split
+variable 0x63) are unverified until runtime correlation; none is enabled.
+
 Beowulf Hype is the first typed amount provider here: completed levels 0, 1, 2 and
 3 can be reused by arbitrary rules. Its validation is documented in
 [the investigation](BEOWULF-RESOURCE-INVESTIGATION.md). Other resources in this table
