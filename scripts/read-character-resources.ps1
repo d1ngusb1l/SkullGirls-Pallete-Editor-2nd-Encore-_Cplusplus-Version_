@@ -1,0 +1,141 @@
+# Read-only resource evidence sampler. Never writes game memory and never enables a trigger.
+# Allowlisted characters and candidate operands come from the offline FOIT inventory
+# (scripts/investigate-foit-resources.py); they are candidates, not established resources.
+#
+#   powershell -File scripts/read-character-resources.ps1 -Character Valentine -Seconds 30
+#
+# Per changed sample it records the match root, every fighter of the chosen character
+# (slot, actor, palette number) and every entity in the six-slot fighter-entity table
+# owned by that actor (entity+0x330 == actor). For each owned entity: current and previous
+# animation, the flag words read by operand kind 0x20 (native 0x48BF30 tests bit n at
+# entity+0x2C4+4*(n/32); four words, bits 0-127), the candidate ordinary variables, and each context pointer
+# (+0x2D4 +0x2D8 +0x2DC +0x2E0 +0x2E4, see native 0x48BEC0) classified against the
+# known actors and entities, with that context's candidate variables when allowlisted.
+# Helpers and projectiles outside the six-slot table are not enumerated: no list of
+# them is established. Raw output, including process pointers, belongs in ignored build/.
+param(
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf')][string]$Character,
+    [ValidateRange(0,120)][int]$Seconds=0,
+    [string]$OutputPath=''
+)
+$ErrorActionPreference='Stop'
+if(!$OutputPath){$OutputPath="build/resource-samples/$($Character.ToLower())-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')).json"}
+
+# Candidate operands per character. Self = ordinary kind-1 variables on the entity.
+# Context = variables read through a context pointer, keyed by the pointer field.
+$candidates=@{
+    Beowulf     =@{self=@(0x64);context=@{}}                                   # control: validated Hype
+    Squigly     =@{self=@(0x63,0x64,0x65);context=@{}}                          # stance progress/cap; flags 15,16
+    BlackDahlia =@{self=@(0x63,0x92);context=@{0x2D4=@(0x63,0xAA,0xAB,0xAC,0xAD,0xAE)}}  # digit-split candidate
+    Valentine   =@{self=@(0x63);context=@{0x2E4=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
+}
+$selected=$candidates[$Character]
+$contextFields=@(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4)
+
+if(!('CharacterResourceReader' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CharacterResourceReader {
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern IntPtr OpenProcess(uint access,bool inherit,int id);
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern bool ReadProcessMemory(IntPtr process,IntPtr address,byte[] data,UIntPtr size,out UIntPtr read);
+ [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+}
+'@
+}
+$games=@(Get-Process SkullGirls -ErrorAction SilentlyContinue | Where-Object {$_.Path -like '*skullloadah\runtime\runner\SkullGirls.exe'})
+if($games.Count -ne 1){throw 'Expected exactly one isolated runner.'}
+$game=$games[0];$moduleBase=$game.MainModule.BaseAddress.ToInt64()
+# 0x410 = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ. No write access is requested.
+$processHandle=[CharacterResourceReader]::OpenProcess(0x410,$false,$game.Id)
+if($processHandle -eq [IntPtr]::Zero){throw 'Could not open runner read-only.'}
+function Read-Bytes([long]$Address,[int]$Count) {
+    if($Address -le 0 -or $Address -gt 0xFFFFFFFF -or $Count -lt 1 -or $Count -gt 4096){throw 'Read exceeds diagnostic bounds.'}
+    $bytes=[byte[]]::new($Count);$read=[UIntPtr]::Zero
+    if(![CharacterResourceReader]::ReadProcessMemory($processHandle,[IntPtr]$Address,$bytes,[UIntPtr]::new([uint64]$Count),[ref]$read) -or $read.ToUInt64() -ne $Count){throw 'Read-only probe failed.'}
+    return ,$bytes
+}
+function Try-Bytes([long]$Address,[int]$Count){try{return ,(Read-Bytes $Address $Count)}catch{return $null}}
+function U32([long]$Address){[BitConverter]::ToUInt32((Read-Bytes $Address 4),0)}
+function Hex([long]$Value){'{0:X8}' -f $Value}
+function Float-Value([float]$Value){if([float]::IsNaN($Value) -or [float]::IsInfinity($Value)){return "non-finite"};return $Value}
+function Read-Variables([long]$Entity,[int[]]$Ids) {
+    $values=[ordered]@{}
+    foreach($id in $Ids) {
+        $bytes=Try-Bytes ($Entity+4*$id) 4
+        $values[('0x{0:x2}' -f $id)]=$(if($bytes){Float-Value ([BitConverter]::ToSingle($bytes,0))}else{'unreadable'})
+    }
+    return $values
+}
+
+$observations=[Collections.Generic.List[object]]::new();$reason='Completed';$initialRoot=0
+try {
+    $pe=U32 ($moduleBase+0x3c)
+    if($pe -gt 0x10000 -or (U32 ($moduleBase+$pe+8)) -ne 0x6af3723f -or (U32 ($moduleBase+$pe+24+56)) -ne 0x8bd000){throw 'Unsupported game build; no samples taken.'}
+    $initialRoot=U32 ($moduleBase+0x85ea4c)
+    if(!$initialRoot -or (U32 ($initialRoot+0x168)) -ne 4){throw 'An active match is required.'}
+    $watch=[Diagnostics.Stopwatch]::StartNew();$previous=''
+    do {
+        if((U32 ($moduleBase+0x85ea4c)) -ne $initialRoot -or (U32 ($initialRoot+0x168)) -ne 4){$reason='Match changed; stopped before using stale pointers';break}
+        $actors=@{};$entitySlots=@{}
+        for($n=0;$n -lt 6;++$n) {
+            $a=U32 ($initialRoot+0x5e8+4*$n);if($a){$actors[[long]$a]=$n}
+            $e=U32 ($initialRoot+0x1d4+4*$n);if($e){$entitySlots[[long]$e]=$n}
+        }
+        function Classify([long]$Pointer,[long]$Self) {
+            if(!$Pointer){return 'null'}
+            if($Pointer -eq $Self){return 'self'}
+            if($entitySlots.ContainsKey($Pointer)) {
+                $ownerBytes=Try-Bytes ($Pointer+0x330) 4;$owner=$(if($ownerBytes){[long][BitConverter]::ToUInt32($ownerBytes,0)}else{0})
+                return "entity-slot-$($entitySlots[$Pointer]) owner=$(if($actors.ContainsKey($owner)){'actor-slot-'+$actors[$owner]}else{'unknown'})"
+            }
+            if($actors.ContainsKey($Pointer)){return "actor-slot-$($actors[$Pointer])"}
+            $ownerBytes=Try-Bytes ($Pointer+0x330) 4
+            if($ownerBytes) {
+                $owner=[long][BitConverter]::ToUInt32($ownerBytes,0)
+                if($actors.ContainsKey($owner)){return "other owner=actor-slot-$($actors[$owner])"}
+            }
+            return 'other'
+        }
+        $fighters=@()
+        for($slot=0;$slot -lt 6;++$slot) {
+            $actor=[long](U32 ($initialRoot+0x5e8+4*$slot));if(!$actor){continue}
+            $name=[Text.Encoding]::ASCII.GetString((Read-Bytes ($actor+0x310) 32)).Split([char]0)[0]
+            if($name -ne $Character){continue}
+            $row=[ordered]@{slot=$slot;team=$(if($slot -lt 3){1}else{2});actor=(Hex $actor);paletteIndex=[int](Read-Bytes ($actor+0x330) 1)[0];entities=@()}
+            foreach($entity in @($entitySlots.Keys | Sort-Object)) {
+                if((U32 ($entity+0x330)) -ne $actor){continue}
+                $motion=Read-Bytes ($entity+0x9c) 8;$flags=Read-Bytes ($entity+0x2c4) 16
+                $item=[ordered]@{entitySlot=$entitySlots[$entity];entity=(Hex $entity)
+                    animation=(Float-Value ([BitConverter]::ToSingle($motion,0)));previous=(Float-Value ([BitConverter]::ToSingle($motion,4)))
+                    flags=@(0,4,8,12 | ForEach-Object {Hex ([BitConverter]::ToUInt32($flags,$_))})
+                    variables=(Read-Variables $entity $selected.self);contexts=[ordered]@{}}
+                foreach($field in $contextFields) {
+                    $pointer=[long](U32 ($entity+$field))
+                    $context=[ordered]@{pointer=(Hex $pointer);class=(Classify $pointer $entity)}
+                    if($selected.context.ContainsKey($field) -and $pointer){$context.variables=Read-Variables $pointer $selected.context[$field]}
+                    $item.contexts[('0x{0:X3}' -f $field)]=$context
+                }
+                if((U32 ($entity+0x330)) -ne $actor -or (U32 ($initialRoot+0x5e8+4*$slot)) -ne $actor){throw 'Actor ownership changed during sample.'}
+                $row.entities+=$item
+            }
+            $row.ownedEntityCount=$row.entities.Count
+            $fighters+=$row
+        }
+        if((U32 ($moduleBase+0x85ea4c)) -ne $initialRoot -or (U32 ($initialRoot+0x168)) -ne 4){$reason='Match changed during sample; discarded sample';break}
+        $signature=ConvertTo-Json -InputObject $fighters -Depth 8 -Compress
+        if($signature -ne $previous) {
+            $sample=[ordered]@{utc=[DateTime]::UtcNow.ToString('o');elapsedMs=$watch.ElapsedMilliseconds;fighters=$fighters}
+            $observations.Add($sample);$sample | ConvertTo-Json -Depth 10 -Compress | Write-Output;$previous=$signature
+        }
+        if(!$Seconds){break};Start-Sleep -Milliseconds 10
+    } while($watch.Elapsed.TotalSeconds -lt $Seconds)
+} catch {
+    $reason=$_.Exception.Message;throw
+} finally {
+    [void][CharacterResourceReader]::CloseHandle($processHandle)
+    $directory=Split-Path -Parent $OutputPath;if($directory){New-Item -ItemType Directory -Force $directory | Out-Null}
+    $report=[ordered]@{gameBuild=26588330;pid=$game.Id;root=(Hex $initialRoot);character=$Character;readOnly=$true
+        candidates=$selected;runtimeTriggerSupport='Not queried; evidence only';endReason=$reason;observations=$observations.ToArray()}
+    $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $OutputPath -Encoding utf8
+}
