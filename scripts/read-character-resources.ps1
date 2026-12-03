@@ -26,8 +26,8 @@ if(!$OutputPath){$OutputPath="build/resource-samples/$($Character.ToLower())-$([
 $candidates=@{
     Beowulf     =@{self=@(0x64);context=@{}}                                   # control: validated Hype
     Squigly     =@{self=@(0x63,0x64,0x65);context=@{}}                          # stance progress/cap; flags 15,16
-    BlackDahlia =@{self=@(0x63,0x92);context=@{0x2D4=@(0x63,0xAA,0xAB,0xAC,0xAD,0xAE)}}  # digit-split candidate
-    Valentine   =@{self=@(0x63);context=@{0x2E4=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
+    BlackDahlia =@{self=@(0x63,0x92);context=@{'0x2D4'=@(0x63,0xAA,0xAB,0xAC,0xAD,0xAE)}}  # digit-split candidate
+    Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
 }
 $selected=$candidates[$Character]
 $contextFields=@(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4)
@@ -50,7 +50,7 @@ $game=$games[0];$moduleBase=$game.MainModule.BaseAddress.ToInt64()
 $processHandle=[CharacterResourceReader]::OpenProcess(0x410,$false,$game.Id)
 if($processHandle -eq [IntPtr]::Zero){throw 'Could not open runner read-only.'}
 function Read-Bytes([long]$Address,[int]$Count) {
-    if($Address -le 0 -or $Address -gt 0xFFFFFFFF -or $Count -lt 1 -or $Count -gt 4096){throw 'Read exceeds diagnostic bounds.'}
+    if($Address -le 0 -or $Address -gt [long][uint32]::MaxValue -or $Count -lt 1 -or $Count -gt 4096){throw 'Read exceeds diagnostic bounds.'}
     $bytes=[byte[]]::new($Count);$read=[UIntPtr]::Zero
     if(![CharacterResourceReader]::ReadProcessMemory($processHandle,[IntPtr]$Address,$bytes,[UIntPtr]::new([uint64]$Count),[ref]$read) -or $read.ToUInt64() -ne $Count){throw 'Read-only probe failed.'}
     return ,$bytes
@@ -113,8 +113,9 @@ try {
                 foreach($field in $contextFields) {
                     $pointer=[long](U32 ($entity+$field))
                     $context=[ordered]@{pointer=(Hex $pointer);class=(Classify $pointer $entity)}
-                    if($selected.context.ContainsKey($field) -and $pointer){$context.variables=Read-Variables $pointer $selected.context[$field]}
-                    $item.contexts[('0x{0:X3}' -f $field)]=$context
+                    $key='0x{0:X3}' -f $field
+                    if($selected.context.ContainsKey($key) -and $pointer){$context.variables=Read-Variables $pointer $selected.context[$key]}
+                    $item.contexts[$key]=$context
                 }
                 if((U32 ($entity+0x330)) -ne $actor -or (U32 ($initialRoot+0x5e8+4*$slot)) -ne $actor){throw 'Actor ownership changed during sample.'}
                 $row.entities+=$item
