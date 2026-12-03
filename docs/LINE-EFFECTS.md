@@ -77,7 +77,14 @@ A pulse scales brightness, so it has no visible effect on pure black lines witho
 
 - Live: lit lines (texture, rainbow, opacity, pulse) with per-player targeting; the editor panel; rule-linked effects with Save/Load.
 - Live, December 2, 2026 (user-confirmed): rainbow lines stayed on through specials, supers, throws and assists (unlit frames); two-texture overlays and rainbow lines showed together; a rule with only some shades selected removed lines only while active; trail and line effects survived a display mode change (device reset) without a crash.
-- Not yet verified live: Autoload.
+- Live, December 2, 2026: Autoload of a V7 file (Beowulf, palette 1) reported "Loaded colors and shader settings." The panels then showed the file's trail effect, base line effect and rule line effect exactly, and the fighter's lines were visibly recolored.
+
+## Compatibility checks
+
+December 2, 2026, branch `line-effects`.
+
+- **Offline corpus:** every `.pal` in the workspace (44 files: 9 legacy, 19 V3, 3 V4, 12 V5, 1 V7) was decoded by the released format code (`origin/master`) and by this branch. 43 produced identical results. The V7 file is rejected by the released code with "Invalid palette version", so it is not silently stripped. All 9 legacy files rebuild byte for byte from their decoded fields. All 35 extended files round-trip. Each also accepted a trail, base line and rule line effect as V7 with an unchanged legacy prefix and unchanged original effects. Colors-only export of every extended file is a plain legacy file with the same colors, line and shadow values. No real V1, V2 or V6 files exist on disk; PaletteDocumentTests covers those versions.
+- **In-game smoke** (`dll-smoke.request`, validation build, Beowulf / Big Band / Valentine vs Eliza / Fukua / Annie): passed. It checked the full-effect round trip, legacy export, truncated-file rejection, the V7 trail/line/rule round trip, that a legacy colors-only import keeps the editor effects, and that a V3 import clears them. Of 31 unique real palette files, 19 were applied and matched exactly on the six fighters (V3, V4 Hype rules, V5 move rules and legacy). One synthetic legacy test file was rejected before writing because of a wrong color count. 11 were skipped because their character was not in the match. Every fighter's own palette was restored.
 - Not covered: BigCharacters, 8Bit and Alt variants (not seen so far; the probe reports any shader it does not handle), and the trail's hard-coded black lines (a SuperShadow replacement).
 
 ## Rule-linked line effects

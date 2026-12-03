@@ -97,7 +97,7 @@ Live verification, December 1, 2026, isolated runner, validation DLL with the fe
 
 ## Open items
 
-- Autoload and device reset with the production feature are not separately verified live.
+- Verified live on the stacked `line-effects` branch, December 2, 2026: a display mode change (device reset) kept the trail effect, and Autoload restored a file's trail effect (see LINE-EFFECTS.md).
 - Verify the trail during a real super (not only with the always-on patch), palette switches, device reset and other TiledSprite variants.
 - Overlay tinting: palettized Chowder samples the trail palette, so tinted overlays take the shadow colors.
 - Line color: replacement shaders for the lit main draw and for SuperShadow.
