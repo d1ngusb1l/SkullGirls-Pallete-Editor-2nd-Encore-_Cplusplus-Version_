@@ -159,9 +159,13 @@ all 31 stock palettes (exact shades vary). So vial A/B/C correspond to the `liqu
 a custom palette can recolour them, and user-facing labels should name the band or
 read the live palette rather than hard-code a colour.
 
+Trace `valentine-run4`: three A vials stayed loaded through `s.FlatLine_Final` and the
+round-end `JumpToOffscreen`. The first sample after the change showed new actor
+objects with different palette numbers (a fresh match), both Valentines at 000 and
+`0x63` = 0: the state does not carry into a fresh match.
+
 Still open: `DHC_Out_ClearLoadedPoisons` (a DHC **out** of a loaded Valentine) has
-not been observed; the reset at a new round or match has not been sampled (the
-sampler stops when the match state changes).
+not been observed, and a next round *within* the same match has not been sampled.
 
 ## Squigly: stance charges
 
