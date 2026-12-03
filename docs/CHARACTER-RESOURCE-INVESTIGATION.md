@@ -2,7 +2,7 @@
 
 Status: **research in progress. No new resource trigger is enabled.** Beowulf Hype
 remains the only typed resource provider. This document covers the Phase 0 archive
-inventory and the Phase 1 runtime correlation completed so far (Valentine, Squigly in part).
+inventory and the Phase 1 runtime correlation completed so far (Valentine, Squigly).
 
 Every statement is tagged with its source:
 
@@ -220,8 +220,23 @@ loses it; an ordinary hit while holding a charge does not. This explains the 28.
 sample (charge and progress cleared) versus the 22.1 s one (kept). The trace shows
 only the hit animation at 28.5 s, so the charged-move start was not captured.
 
-Open: only one mirror direction charged; tag, assist and round/match reset are
-untested.
+Trace `squigly-run2` (211 samples, same mirror):
+
+| Observation | Result |
+| --- | --- |
+| Punch charge: tag out, two assist calls (`Assist_Called`, `c.HP`), offscreen idle, tag in | kept (flag 15 = 1, `0x63` = 40) |
+| Kick charge stored, then tag out and assist | kept (both charges stored) |
+| Player-2 Squigly stores a punch charge while player 1 is idle | slot 3 flag 15 = 1; slot 0 unchanged (second mirror direction) |
+| Player 2 tags out and back in with the charge | kept |
+| Kick charged special, then punch charged special | each clears only its own flag and progress |
+| Player 2 KO'd while charged | flag kept through `Death_Crumple` |
+| First sample after the round change | both actors were new objects; the KO'd player 2 read flags 0, progress 0 (player 1 was already charging again, progress 17, no flag) |
+
+The sample cannot tell a next round of the same match from a new match, since both
+actors were recreated; either way, stored charges do not carry over.
+
+Squigly's charges are therefore established for build 26588330 in both mirror
+directions: flag 15 = punch (Dragon) charge, flag 16 = kick (Whip) charge.
 
 ## Black Dahlia: ammunition
 
