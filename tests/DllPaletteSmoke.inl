@@ -1,7 +1,7 @@
 // Included inside AdvancedPalette. Only enabled in explicit validation builds.
 void RunDllSmoke() {
     using namespace OverlayEditor;
-    auto c=Model(0);auto baseline=CapturePalette(c);nlohmann::json report;
+    auto c=Model(0);auto baseline=CapturePalette(c);nlohmann::json report;std::string v8Result="not reached";
     auto restore=[&](){ApplyPalette(c,baseline);};
     try {
         auto data=AppearanceData(c);CheckAppearanceBand(data,13);CheckAppearanceBand(data,14);
@@ -54,6 +54,25 @@ void RunDllSmoke() {
         if(afterV3.superShadow || afterV3.lineEffects || afterV3.transformations.empty() || afterV3.transformations[0].lineEffects)
             throw std::runtime_error("V3 import kept trail/line effects.");
 
+        // V8: a character resource rule, when the slot-0 fighter has an available resource.
+        v8Result="skipped: no available character resource for "+c.Char_Name;
+        for(const auto& resource:PaletteData::CharacterResources())if(resource.character==c.Char_Name) {
+            if(ReadResourceProvider(c,data,resource.id).availability!=HypeAvailability::Available)continue;
+            if(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())continue;
+            auto withResource=expected;
+            PaletteData::Transformation rule{{{4,3}},255,0,"","","resource","Resource",true};
+            rule.resourceId=resource.id;rule.resourceValue=resource.values.back().value;
+            withResource.transformations={rule};
+            ApplyPalette(c,withResource);
+            auto v8=std::filesystem::path("dll-smoke-v8.pal");
+            PaletteData::AtomicWrite(v8,PaletteData::EncodePal(CapturePalette(c)));
+            restore();ApplyPalette(c,PaletteData::ReadFile(v8));
+            const auto loaded8=CapturePalette(c);
+            if(PaletteData::Encode(loaded8)!=PaletteData::Encode(withResource) || PaletteData::Encode(loaded8)["version"]!=8)
+                throw std::runtime_error("V8 character resource round-trip mismatch.");
+            v8Result=std::string("passed: ")+resource.id;break;
+        }
+
         restore();
         if(PaletteData::Encode(CapturePalette(c))!=PaletteData::Encode(baseline))throw std::runtime_error("DLL baseline restoration mismatch.");
 
@@ -97,7 +116,7 @@ void RunDllSmoke() {
             }
             corpus.push_back(result);
         }
-        report={{"passed",corpusFailures==0},{"restored",true},{"renderThread",GetCurrentThreadId()},
+        report={{"passed",corpusFailures==0},{"restored",true},{"v8",v8Result},{"renderThread",GetCurrentThreadId()},
             {"fullEffectsRoundTrip",true},{"legacyCompatibility",true},{"invalidFileRejected",true},
             {"v7TrailLineRuleRoundTrip",true},{"legacyImportKeepsEditorEffects",true},{"v3ImportClearsEditorEffects",true},
             {"corpus",corpus},{"corpusFailures",corpusFailures}};
