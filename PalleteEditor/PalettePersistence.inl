@@ -75,8 +75,11 @@ inline PaletteData::Document CapturePalette(const Character& c) {
     if(assignment!=colorAssignments.end()) {
         auto& a=assignment->second;
         if(!a.staticLinks.empty()) d.colorLinks=PaletteData::ColorLinks{a.staticLinks,a.staticMask};
-        for(const auto& settings:a.transformations) d.transformations.push_back({settings.links,settings.shadeMask,
-            (int)settings.mode,settings.activationTag,settings.moveId.empty() && settings.hypeLevel<0 && settings.activationTag.empty()?TransformTrigger(c):"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
+        for(const auto& settings:a.transformations) {
+            d.transformations.push_back({settings.links,settings.shadeMask,
+                (int)settings.mode,settings.activationTag,settings.moveId.empty() && settings.hypeLevel<0 && settings.resourceId.empty() && settings.activationTag.empty()?TransformTrigger(c):"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
+            d.transformations.back().resourceId=settings.resourceId;d.transformations.back().resourceValue=settings.resourceValue;
+        }
     }
     auto trail=superShadowAssignments.find(SuperShadowKey(c,data));
     if(trail!=superShadowAssignments.end()) d.superShadow=trail->second;
@@ -91,7 +94,8 @@ inline TransformSettings DocumentTransformation(const Character& c,const Appeara
     TransformSettings settings; settings.links=value.links; settings.shadeMask=value.shadeMask;
     settings.mode=(TransformMode)value.previewMode; settings.activationTag=value.activationTag;
     settings.id=value.id; settings.name=value.name; settings.enabled=value.enabled; settings.hypeLevel=value.hypeLevel;settings.moveId=value.moveId;
-    if(value.moveId.empty() && value.hypeLevel<0 && value.activationTag.empty() && value.legacyTrigger!=TransformTrigger(c)) throw std::runtime_error("Legacy transformation trigger does not match this character/palette.");
+    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;
+    if(value.moveId.empty() && value.hypeLevel<0 && value.resourceId.empty() && value.activationTag.empty() && value.legacyTrigger!=TransformTrigger(c)) throw std::runtime_error("Legacy transformation trigger does not match this character/palette.");
     ValidateTransformation(c,data,settings); return settings;
 }
 inline void ValidatePalette(const Character& c,const PaletteData::Document& document,bool allowTwo=false) {
