@@ -340,8 +340,9 @@ shots; they came out in load order. Type digits, user-labelled:
 
 ## Enabled providers (schema V8)
 
-Implemented after the evidence above; offline tests pass, in-game palette validation
-pending. Catalog: `PalleteEditor/Data/CharacterResources.h`.
+Implemented after the evidence above. Offline tests pass. In-game validation passed for every
+resource value: each drove its rule's recolor and rule-linked line effects, and Black Dahlia
+palettes save and reload (see the color-zero note in PAL-FORMAT). Catalog: `PalleteEditor/Data/CharacterResources.h`.
 
 | Resource | Basis | Encoding |
 | --- | --- | --- |
