@@ -41,7 +41,8 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
-In-game palette validation of these triggers is still pending.
+Each trigger was validated in game (build 26588330) with a test palette per character: every
+value drove its linked recolor, and rule-linked line effects followed their rules.
 
 Beowulf Hype is the first typed amount provider here: completed levels 0, 1, 2 and
 3 can be reused by arbitrary rules. Its validation is documented in

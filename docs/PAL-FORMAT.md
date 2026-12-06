@@ -17,7 +17,7 @@ All integers are little-endian. Packed colors are unsigned 32-bit ARGB values; t
 | Super-shadow color 1 | 4 |
 | Super-shadow color 2 | 4 |
 
-Color zero is implicitly transparent black. The prefix length is `22 + 4 * (count - 1) + 12`. Legacy import verifies the character, count and complete file contents before writing to the game. A nonzero hue increment with a valid interval is imported as a rainbow assignment across the visible groups. Plain legacy imports preserve existing editor effect assignments that the file cannot represent.
+The prefix omits color zero, which must be fully transparent (alpha 0). Legacy readers treat it as transparent black; the extended block keeps the exact value, because some characters (Black Dahlia: `0x00FFFFFF`) use transparent white. Extended reads compare colors 1 and above with the prefix. The prefix length is `22 + 4 * (count - 1) + 12`. Legacy import verifies the character, count and complete file contents before writing to the game. A nonzero hue increment with a valid interval is imported as a rainbow assignment across the visible groups. Plain legacy imports preserve existing editor effect assignments that the file cannot represent.
 
 ## Optional V1 effect block
 
