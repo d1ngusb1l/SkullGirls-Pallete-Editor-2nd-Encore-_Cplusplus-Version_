@@ -14,7 +14,7 @@ public static class MoveContextReader {
 }
 '@
 }
-$games=@(Get-Process SkullGirls -ErrorAction SilentlyContinue | Where-Object {$_.Path -like '*skullloadah\.work\lobby-spectator\runtime-game\SkullGirls.exe'})
+$games=@(Get-Process SkullGirls -ErrorAction SilentlyContinue | Where-Object {$_.Path -like '*skullloadah\runtime\runner\SkullGirls.exe'})
 if($games.Count -ne 1){throw 'Expected exactly one isolated runner.'}
 $game=$games[0];$moduleBase=$game.MainModule.BaseAddress.ToInt64()
 $processHandle=[MoveContextReader]::OpenProcess(0x410,$false,$game.Id)

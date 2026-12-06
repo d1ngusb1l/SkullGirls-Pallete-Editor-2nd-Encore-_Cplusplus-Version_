@@ -27,10 +27,27 @@ operand type and owner, then correlate controlled gains/spends and a mirror matc
 Repeat that investigation once per distinct resource, not once per palette rule.
 Keep unsupported resources unavailable until the ownership and semantics are proven.
 
+Valentine, Squigly and Black Dahlia have character-resource triggers (palette schema
+V8), from read-only runtime correlation in both mirror directions; see
+[Character resource investigation](CHARACTER-RESOURCE-INVESTIGATION.md).
+
+| Trigger | Values |
+| --- | --- |
+| Valentine: Loaded vial | Vial A (purple), Vial B (green), Vial C (orange) |
+| Valentine: Loaded vials | No vials, 1, 2, 3 |
+| Squigly: Punch (Dragon) charge | Stored |
+| Squigly: Kick (Whip) charge | Stored |
+| Black Dahlia: Rounds left | Empty, 1–6 rounds |
+| Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
+
+"Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
+Each trigger was validated in game (build 26588330) with a test palette per character: every
+value drove its linked recolor, and rule-linked line effects followed their rules.
+
 Beowulf Hype is the first typed amount provider here: completed levels 0, 1, 2 and
 3 can be reused by arbitrary rules. Its validation is documented in
-[the investigation](BEOWULF-RESOURCE-INVESTIGATION.md). Other resources in this table
-are candidates only; they have not been enabled by this change.
+[the investigation](BEOWULF-RESOURCE-INVESTIGATION.md). The character resources above
+reuse its provider pattern.
 
 Whole-move selection is now a separate implementation track. Its local roster
 catalogue, explicit phase membership and remaining runtime/UI work are described

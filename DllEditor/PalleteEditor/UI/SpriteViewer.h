@@ -50,10 +50,11 @@ inline std::vector<PaletteData::Transformation> simulatedRules;
 inline std::set<std::string> simulatedActive;
 inline int simulatedHypeLevel=-1;
 inline std::string simulatedMoveId;
+inline std::map<std::string,int> simulatedResources; // resource ID -> simulated value; never read live
 inline std::map<int,int> uploadedRedirects;
 inline std::map<int,int> SimulatedRedirects() {
     std::map<int,int> result;
-    for(const auto& rule:simulatedRules)if(rule.enabled && rule.shadeMask==255 && (!rule.moveId.empty()?rule.moveId==simulatedMoveId:rule.hypeLevel>=0?rule.hypeLevel==simulatedHypeLevel:simulatedActive.count(rule.id)>0))result.insert(rule.links.begin(),rule.links.end());
+    for(const auto& rule:simulatedRules)if(rule.enabled && rule.shadeMask==255 && (!rule.moveId.empty()?rule.moveId==simulatedMoveId:!rule.resourceId.empty()?(simulatedResources.count(rule.resourceId) && simulatedResources.at(rule.resourceId)==rule.resourceValue):rule.hypeLevel>=0?rule.hypeLevel==simulatedHypeLevel:simulatedActive.count(rule.id)>0))result.insert(rule.links.begin(),rule.links.end());
     return result;
 }
 inline unsigned width=0,height=0,layers=0;
@@ -88,7 +89,7 @@ inline char animationSearch[128]={};
 
 inline void LostDevice() {if(texture){texture->Release();texture=nullptr;}}
 inline void ForgetMatch() {
-    centerCanvas=true;LostDevice();simulatedRules.clear();simulatedActive.clear();simulatedHypeLevel=-1;simulatedMoveId.clear();uploadedRedirects.clear();original.clear();edited.clear();sizes.clear();slot=palette=-1;snapshotCharacter.clear();
+    centerCanvas=true;LostDevice();simulatedRules.clear();simulatedActive.clear();simulatedHypeLevel=-1;simulatedMoveId.clear();simulatedResources.clear();uploadedRedirects.clear();original.clear();edited.clear();sizes.clear();slot=palette=-1;snapshotCharacter.clear();
 }
 inline void ResetAsset() {
     centerCanvas=true;LostDevice();pixels.clear();defaultRows.clear();frames.clear();animations.clear();decodedFrame={};
@@ -631,7 +632,7 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
     ImGui::TextDisabled(showOriginal?"Original snapshot":"Local swatches with current match line color");
     if(ImGui::CollapsingHeader("Simulate transformation rules locally")) {
         ImGui::TextWrapped("Manual full-band color borrowing only. Pose selection does not activate tags or moves. Native conditions, shade masks, static/native redirects and shader effects are not emulated.");
-        if(ImGui::Button("Refresh rule snapshot")){simulatedRules=rules;simulatedActive.clear();simulatedHypeLevel=-1;simulatedMoveId.clear();}
+        if(ImGui::Button("Refresh rule snapshot")){simulatedRules=rules;simulatedActive.clear();simulatedHypeLevel=-1;simulatedMoveId.clear();simulatedResources.clear();}
         ImGui::BeginDisabled(showOriginal);
         const bool hasHype=std::any_of(simulatedRules.begin(),simulatedRules.end(),[](const auto& rule){return rule.hypeLevel>=0;});
         if(hasHype) {
@@ -654,12 +655,25 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
             }
             ImGui::TextDisabled("Manual simulation only; no live move tracking or saved override.");
         }
+        for(const auto& resource:PaletteData::CharacterResources()) {
+            if(std::none_of(simulatedRules.begin(),simulatedRules.end(),[&](const auto& rule){return rule.resourceId==resource.id;}))continue;
+            const auto found=simulatedResources.find(resource.id);
+            const auto entry=found!=simulatedResources.end()?PaletteData::FindResourceValue(resource,found->second):nullptr;
+            const std::string title=std::string("Local ")+resource.label;
+            if(ImGui::BeginCombo(title.c_str(),entry?entry->label:"No simulation")) {
+                if(ImGui::Selectable("No simulation",!entry))simulatedResources.erase(resource.id);
+                for(const auto& value:resource.values)if(ImGui::Selectable(value.label,entry && entry->value==value.value))simulatedResources[resource.id]=value.value;
+                ImGui::EndCombo();
+            }
+            ImGui::TextDisabled("Manual simulation only; no live resource read or saved override.");
+        }
         for(const auto& rule:simulatedRules) {
             const bool supported=rule.shadeMask==255 && rule.enabled;
             bool active=simulatedActive.count(rule.id)>0;
             ImGui::BeginDisabled(!supported);
             if(!rule.moveId.empty())ImGui::Text("%s (mapped move)",rule.name.c_str());
             else if(rule.hypeLevel>=0)ImGui::Text("%s (Hype %d)",rule.name.c_str(),rule.hypeLevel);
+            else if(!rule.resourceId.empty())ImGui::Text("%s (%s)",rule.name.c_str(),PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue).c_str());
             else if(ImGui::Checkbox((rule.name+"##simulate-"+rule.id).c_str(),&active)){if(active)simulatedActive.insert(rule.id);else simulatedActive.erase(rule.id);}
             ImGui::EndDisabled();
             if(!supported)ImGui::TextDisabled(rule.enabled?"Unsupported: partial shader shade mask":"Disabled rule");
