@@ -1,6 +1,7 @@
 param()
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path -Parent $PSScriptRoot
+. "$PSScriptRoot/ReleaseZip.ps1"
 Push-Location $repoRoot
 try {
     if(@(& git status --porcelain).Count){throw 'Commit or set aside source changes before preparing release assets.'}
@@ -75,7 +76,7 @@ try {
             $paths+=$lineFolder
         }
         $manifest | ConvertTo-Json | Set-Content -LiteralPath "$stage/build-manifest.json" -Encoding utf8
-        Compress-Archive -LiteralPath $paths -DestinationPath (Join-Path $output $zipName) -Force
+        New-ReleaseZip $paths (Join-Path $output $zipName)
         $zip=[IO.Compression.ZipFile]::OpenRead((Join-Path $output $zipName))
         try {
             $actual=@($zip.Entries|ForEach-Object FullName)
