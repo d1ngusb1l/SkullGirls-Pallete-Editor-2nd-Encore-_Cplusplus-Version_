@@ -1,0 +1,104 @@
+#pragma once
+#include <cmath>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// Allowlisted character resources for build 26588330 (PE 0x6AF3723F, image 0x8BD000).
+// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Every entry is read from the
+// fighter's own entity (the evaluating entity of its palette); nothing else is reachable.
+namespace PaletteData {
+// How a resource value compiles:
+// Flag: native operand kind 0x20 tests bit `variable` of the entity flag words; the value
+//   selects bit variable+value-1. Compiles to "flag != 0" (0x15), the shape of the
+//   live-validated Filia Color 30 trigger.
+// Count: kind-1 float at entity+4*variable holds an integer; value v compiles to
+//   ">= v*scale AND < (v+1)*scale" (0x13 then 0x10, as Beowulf Hype).
+// ComputedDigit: kind-1 float holds C*1000000 + six chamber digits. "Next round" is the
+//   last digit, which native comparisons cannot isolate; the DLL computes it at the
+//   appearance evaluator entry and writes a 1/0 gate into a node it owns.
+enum class ResourceEncoding { Flag, Count, ComputedDigit };
+struct ResourceValue { int value; const char* label; };
+struct CharacterResource {
+    const char* id;
+    const char* character;
+    const char* label;
+    ResourceEncoding encoding;
+    int variable;     // flag base bit, or kind-1 variable ID
+    float scale;      // Count only
+    std::vector<ResourceValue> values;
+    const char* note;
+};
+inline const std::vector<CharacterResource>& CharacterResources() {
+    static const std::vector<CharacterResource> resources={
+        {"valentine/loaded-vial","Valentine","Loaded vial",ResourceEncoding::Flag,23,0,
+            {{1,"Vial A (purple)"},{2,"Vial B (green)"},{3,"Vial C (orange)"}},
+            "Most recently loaded vial type. Cleared when the syringe is thrown and by the poison counter super."},
+        {"valentine/vial-count","Valentine","Loaded vials",ResourceEncoding::Count,0x63,1,
+            {{0,"No vials"},{1,"1 vial"},{2,"2 vials"},{3,"3 vials"}},
+            "Vials loaded (0-3). Kept through hits, tags and assists; reset in a new match."},
+        {"squigly/punch-charge","Squigly","Punch (Dragon) charge",ResourceEncoding::Flag,15,0,
+            {{1,"Stored"}},
+            "Stored stance charge. Spent by the charged punch special; kept through tags and assists."},
+        {"squigly/kick-charge","Squigly","Kick (Whip) charge",ResourceEncoding::Flag,16,0,
+            {{1,"Stored"}},
+            "Stored stance charge. Spent by the charged kick special; kept through tags and assists."},
+        {"black-dahlia/rounds","BlackDahlia","Rounds left",ResourceEncoding::Count,0x63,1000000,
+            {{0,"Empty"},{1,"1 round"},{2,"2 rounds"},{3,"3 rounds"},{4,"4 rounds"},{5,"5 rounds"},{6,"6 rounds"}},
+            "Rounds left in the cylinder (0-6)."},
+        {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
+            {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
+            "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
+    };
+    return resources;
+}
+inline const CharacterResource* FindCharacterResource(const std::string& id) {
+    for(const auto& resource:CharacterResources())if(id==resource.id)return &resource;
+    return nullptr;
+}
+inline const ResourceValue* FindResourceValue(const CharacterResource& resource,int value) {
+    for(const auto& entry:resource.values)if(entry.value==value)return &entry;
+    return nullptr;
+}
+// Throws unless the resource is allowlisted for this character and the value is in its domain.
+inline const CharacterResource& RequireCharacterResource(const std::string& id,int value,const std::string& character) {
+    const auto resource=FindCharacterResource(id);
+    if(!resource)throw std::runtime_error("Unknown character resource.");
+    if(character!=resource->character)throw std::runtime_error("Character resource is unsupported for this character.");
+    if(!FindResourceValue(*resource,value))throw std::runtime_error("Character resource value is out of range.");
+    return *resource;
+}
+inline std::string ResourceRuleLabel(const std::string& id,int value) {
+    const auto resource=FindCharacterResource(id);if(!resource)return "Unknown resource";
+    const auto entry=FindResourceValue(*resource,value);
+    return std::string(resource->label)+": "+(entry?entry->label:"?");
+}
+// Validated reading of a sample. Nullopt means unavailable: non-finite, fractional,
+// negative or outside the researched domain. Never reported as "inactive".
+inline std::optional<int> ResourceCountValue(const CharacterResource& resource,float sample) {
+    if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || sample<0 || std::floor(sample)!=sample)return std::nullopt;
+    if(resource.encoding==ResourceEncoding::ComputedDigit) {
+        if(sample>=7000000)return std::nullopt;
+        const long whole=static_cast<long>(sample);const int count=static_cast<int>(whole/1000000),digit=static_cast<int>(whole%10);
+        if(!count)return 0;                       // empty: no next round
+        return digit>=1 && digit<=6?std::optional<int>(digit):std::nullopt;
+    }
+    const float level=sample/resource.scale;
+    if(std::floor(level)!=level && resource.scale==1)return std::nullopt;
+    const int value=static_cast<int>(std::floor(level));
+    return FindResourceValue(resource,value)?std::optional<int>(value):std::nullopt;
+}
+// Gate value for a computed resource: true only for a valid sample whose next round is `value`.
+inline bool ComputedResourceActive(const CharacterResource& resource,int value,float sample) {
+    if(resource.encoding!=ResourceEncoding::ComputedDigit)return false;
+    const auto current=ResourceCountValue(resource,sample);
+    return current && *current==value;
+}
+struct ResourceComparison { int opcode; float rhs; };
+// Native comparisons for a Count resource value: lower bound then exclusive upper bound.
+inline std::vector<ResourceComparison> ResourceComparisons(const CharacterResource& resource,int value) {
+    if(resource.encoding!=ResourceEncoding::Count || !FindResourceValue(resource,value))throw std::runtime_error("Unsupported resource comparison.");
+    return {{0x13,value*resource.scale},{0x10,(value+1)*resource.scale}};
+}
+}
