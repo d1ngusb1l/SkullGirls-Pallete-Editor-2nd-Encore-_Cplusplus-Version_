@@ -46,6 +46,19 @@ int main() {
         auto plain=EncodePal(d,true); auto legacy=DecodePal(plain);
         Require(legacy.legacy && legacy.colors==d.colors && !legacy.overlay && legacy.transformations.empty(),"Plain legacy palette was not supported.");
         Require(plain.size()==22+4*(d.colors.size()-1)+12,"Legacy binary layout changed.");
+        // Transparent non-zero color 0 (Black Dahlia uses 0x00FFFFFF): exact in the effect block.
+        auto whiteZero=d; whiteZero.colors[0]=0x00ffffff;
+        Require(Encode(DecodePal(EncodePal(whiteZero)))==Encode(whiteZero),"Transparent white color zero did not round-trip.");
+        Require(DecodePal(EncodePal(whiteZero,true)).colors[0]==0,"Legacy export carried color zero.");
+        auto opaqueZero=d; opaqueZero.colors[0]=0xff000000; Reject([&]{EncodePal(opaqueZero);},"Opaque color zero accepted.");
+        {
+            auto bytes=EncodePal(whiteZero); const std::string from="16777215",to="4278190080"; // block color 0 -> opaque
+            auto at=std::search(bytes.begin(),bytes.end(),from.begin(),from.end());Require(at!=bytes.end(),"Color zero missing from effect block.");
+            bytes.erase(at,at+from.size());bytes.insert(at,to.begin(),to.end());
+            const uint32_t length=LittleEndian(bytes,22+4*(d.colors.size()-1)+12+8)+2;
+            for(int i=0;i<4;i++)bytes[22+4*(d.colors.size()-1)+12+8+i]=(unsigned char)(length>>(8*i));
+            Reject([&]{DecodePal(bytes);},"Opaque color zero in the effect block accepted.");
+        }
         auto corrupt=extended; corrupt.pop_back(); Reject([&]{DecodePal(corrupt);},"Truncated extension accepted.");
         corrupt=extended; corrupt[22]^=1; Reject([&]{DecodePal(corrupt);},"Disagreeing color prefix accepted.");
         corrupt=extended; corrupt[plain.size()+6]='2'; Reject([&]{DecodePal(corrupt);},"Unknown extension version accepted.");
