@@ -16,7 +16,8 @@
 param(
     [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
-    [string]$OutputPath=''
+    [string]$OutputPath='',
+    [string]$GamePath=''
 )
 $ErrorActionPreference='Stop'
 if(!$OutputPath){$OutputPath="build/resource-samples/$($Character.ToLower())-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')).json"}
@@ -43,9 +44,8 @@ public static class CharacterResourceReader {
 }
 '@
 }
-$games=@(Get-Process SkullGirls -ErrorAction SilentlyContinue | Where-Object {$_.Path -like '*skullloadah\runtime\runner\SkullGirls.exe'})
-if($games.Count -ne 1){throw 'Expected exactly one isolated runner.'}
-$game=$games[0];$moduleBase=$game.MainModule.BaseAddress.ToInt64()
+. "$PSScriptRoot/GameProcess.ps1"
+$game=Select-GameProcess $GamePath;$moduleBase=$game.MainModule.BaseAddress.ToInt64()
 # 0x410 = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ. No write access is requested.
 $processHandle=[CharacterResourceReader]::OpenProcess(0x410,$false,$game.Id)
 if($processHandle -eq [IntPtr]::Zero){throw 'Could not open runner read-only.'}

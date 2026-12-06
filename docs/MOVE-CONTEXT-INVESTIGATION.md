@@ -28,7 +28,8 @@ No new resource fields, gameplay patches or forced animation transitions were us
 
 ## Read-only diagnostic
 
-`scripts/read-move-context.ps1` samples only the isolated runner. It checks the
+`scripts/read-move-context.ps1` samples one running game: the copy given by `-GamePath`
+(or `SGPE_GAME_PATH`), or the only running SkullGirls.exe. It checks the
 researched PE signatures, active root, requested fighter name and unique entity
 whose actor owner matches that fighter. It reads floats 0x27/0x28/0x29 and the
 transition byte above, rechecking ownership and match identity. Output explicitly
@@ -37,7 +38,7 @@ write API is imported. It stops after at most 60 seconds or a detected match/own
 change; observations and runtime addresses are local evidence only.
 
 ```powershell
-./scripts/read-move-context.ps1 -Character Filia -Seconds 60 -OutputPath build/filia-move-context.json
+./scripts/read-move-context.ps1 -Character Filia -Seconds 60 -OutputPath build/filia-move-context.json -GamePath <test copy>\SkullGirls.exe
 ```
 
 Next controlled observations should compare Filia's Updo route with the Fenrir
