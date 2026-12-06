@@ -3,12 +3,15 @@
 #include "Data/NativeRedirectPlan.h"
 #include "Data/BeowulfHype.h"
 #include "Data/MoveContextService.h"
+#include "Data/ResourceGateService.h"
 #include "Data/CharacterMoveRoutes.h"
 #include <array>
 #include <cstring>
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <optional>
+#include <tuple>
 using DWORD=uint32_t;
 using Bytes=std::vector<unsigned char>;
 struct Character {std::string Char_Name="Annie";int ID=0,Current_Pallete_Num=0;};
@@ -205,6 +208,109 @@ int main(){try {
     for(const auto& g:colorAssignments.at(address).contextGates)Check(Word((DWORD)g.address)==0,"Idle retained active move gate");
     ResetTransformation(c,"updo");Check(observerInstalled,"Removing one route removed observer needed by another");
     ResetTransformation(c,"fenrir");Check(!observerInstalled && Read(address,12)==original,"Last context removal failed to restore palette/observer");
+    // Character resources (schema 8): flag, count and DLL-computed encodings.
+    {
+        static PaletteData::ResourceGateService resourceGates;
+        moveContextHooks.syncResources=[](){resourceGates.Replace(ResourceBindings());};
+        auto writeFloat=[&](DWORD target,float value){Bytes bytes(4);memcpy(bytes.data(),&value,4);Write(target,bytes);};
+        auto writeFlags=[&](DWORD target,std::initializer_list<int> bits){Bytes bytes(16);for(int bit:bits)bytes[bit/8]|=1<<(bit%8);Write(target+0x2c4,bytes);};
+        auto floatAt=[&](DWORD target){float value=0;auto raw=Read(target,4);memcpy(&value,raw.data(),4);return value;};
+        // Emulates native 0x48CE00 for the shapes this provider emits.
+        auto evaluate=[&](DWORD node,DWORD fighter) {
+            bool active=true;int nodes=0;
+            while(node){
+                Check(++nodes<=2,"Unbounded resource predicate");
+                const auto kind=Read(node,1)[0],opcode=Read(node+32,1)[0];float left=0;
+                Check(Read(node+24,1)[0]==1 && Read(node+16,1)[0]==0,"Resource comparison flag or right operand changed");
+                if(kind==0x20){const int bit=(int)floatAt(node+4);left=(Word(fighter+0x2c4+4*(bit/32))>>(bit%32))&1?1.f:0.f;}
+                else if(kind==1)left=floatAt(fighter+4*Word(node+4));
+                else if(kind==0)left=floatAt(node+4);
+                else Check(false,"Unexpected resource operand kind");
+                const float rhs=floatAt(node+20);
+                if(opcode==0x15)active=active && left!=rhs;else if(opcode==0x13)active=active && left>=rhs;else if(opcode==0x10)active=active && left<rhs;else Check(false,"Unverified resource opcode");
+                node=Word(node+28);
+            }
+            return active;
+        };
+        auto rule=[&](const char* id,const char* resource,int value,std::map<int,int> links){auto r=chair;r.id=id;r.name=id;r.moveId.clear();r.enabled=true;r.resourceId=resource;r.resourceValue=value;r.links=links;return r;};
+        // Valentine: loaded vial flags 23-25 and vial count 0x63, both on her own entity.
+        c.Char_Name="Valentine";auto mirrorValentine=mirror;mirrorValentine.Char_Name="Valentine";writeFlags(entity,{});writeFloat(entity+4*0x63,2);
+        Check(ReadResourceProvider(c,context,"valentine/loaded-vial").value==0 && ReadResourceProvider(c,context,"valentine/vial-count").value==2,"Resource provider misread an available sample");
+        writeFlags(otherEntity,{25});writeFloat(otherEntity+4*0x63,3);writeFlags(entity,{24});
+        Check(ReadResourceProvider(c,context,"valentine/loaded-vial").value==2 && ReadResourceProvider(mirrorValentine,mirrorContext,"valentine/loaded-vial").value==3,"Mirror resources shared an owner");
+        writeFlags(entity,{23,24});Check(ReadResourceProvider(c,context,"valentine/loaded-vial").availability==HypeAvailability::Unavailable,"Ambiguous vial flags were accepted");writeFlags(entity,{24});
+        auto vialA=rule("vial-a","valentine/loaded-vial",1,{{1,2}}),vialB=rule("vial-b","valentine/loaded-vial",2,{{1,3}});
+        ApplyTransformation(c,vialA);ApplyTransformation(c,vialB);
+        Check(Word(address+4)-Word(address)==88,"Exclusive vial values could not share a source");
+        const DWORD aNode=Word(Word(address)+12),bNode=Word(Word(address)+44+12);
+        Check(Read(aNode,1)[0]==0x20 && floatAt(aNode+4)==23.f && Read(aNode+32,1)[0]==0x15 && !Word(aNode+28),"Vial flag predicate lost the Filia flag shape");
+        Check(!evaluate(aNode,entity) && evaluate(bNode,entity),"Vial flag predicate evaluated the wrong bit");
+        writeFlags(entity,{23});Check(evaluate(aNode,entity) && !evaluate(bNode,entity),"Vial switch did not move the active rule");
+        const int stableResource=allocations;ApplyTransformation(c,vialB);Check(allocations==stableResource,"Repeated resource Apply allocated memory");
+        auto count=rule("count","valentine/vial-count",2,{{1,4}});const auto beforeOverlap=Read(address,12);
+        Reject([&]{ApplyTransformation(c,count);});Check(Read(address,12)==beforeOverlap,"Different resources overlapped on one band");
+        count.links={{5,6}};ApplyTransformation(c,count);
+        const DWORD countNode=Word(Word(address)+88+12);
+        Check(Read(countNode,1)[0]==1 && Word(countNode+4)==0x63 && Read(countNode+32,1)[0]==0x13 && floatAt(countNode+20)==2.f,"Vial count lower bound changed");
+        const DWORD countUpper=Word(countNode+28);Check(Word(countUpper+4)==0x63 && Read(countUpper+32,1)[0]==0x10 && floatAt(countUpper+20)==3.f && !Word(countUpper+28),"Vial count upper bound is not exclusive");
+        for(float sample:{0.f,1.f,2.f,3.f,2.5f,-1.f,std::numeric_limits<float>::quiet_NaN()}){writeFloat(entity+4*0x63,sample);Check(evaluate(countNode,entity)==(sample>=2.f && sample<3.f),"Vial count matched the wrong sample");}
+        writeFloat(entity+4*0x63,2.5f);const auto beforeInvalid=Read(address,12);const int invalidAllocations=allocations;
+        Check(ReadResourceProvider(c,context,"valentine/vial-count").availability==HypeAvailability::Unavailable,"Fractional vial count reported available");
+        auto count3=count;count3.id="count3";count3.resourceValue=3;Reject([&]{ApplyTransformation(c,count3);});
+        Check(allocations==invalidAllocations && Read(address,12)==beforeInvalid,"Invalid resource sample mutated appearance");writeFloat(entity+4*0x63,2);
+        auto outOfRange=count;outOfRange.id="bad";outOfRange.resourceValue=4;Reject([&]{ApplyTransformation(c,outOfRange);});
+        auto unknownResource=count;unknownResource.id="bad";unknownResource.resourceId="valentine/other";Reject([&]{ApplyTransformation(c,unknownResource);});
+        auto mixedResource=count;mixedResource.id="bad";mixedResource.activationTag="ATTACK";Reject([&]{ApplyTransformation(c,mixedResource);});
+        writeWord(entity+0x330,0x1111);Check(ReadResourceProvider(c,context,"valentine/vial-count").availability==HypeAvailability::Unavailable,"Wrong-owner resource accepted");writeWord(entity+0x330,context.actor);
+        writeWord(base+0x80+8,0);Check(ReadResourceProvider(c,context,"valentine/vial-count").availability==HypeAvailability::Unsupported,"Unsupported build accepted");writeWord(base+0x80+8,0x6af3723f);
+        Check(ReadResourceProvider(c,context,"squigly/punch-charge").availability==HypeAvailability::Unsupported,"Resource leaked to another character");
+        auto changed=count;changed.links={{5,7}};failWrite=true;const auto beforeRollback=Read(address,12);
+        Reject([&]{ApplyTransformation(c,changed);});Check(Read(address,12)==beforeRollback && colorAssignments.at(address).transformations[2]==count,"Resource rollback lost header or rule");
+        Check(!observerInstalled,"Native-only resources installed the evaluator observer");
+        for(auto id:{"vial-a","vial-b","count"})ResetTransformation(c,id);
+        Check(Read(address,12)==original,"Removing resource rules failed to restore the native header");
+        // Squigly: independent charge flags 15 and 16.
+        c.Char_Name="Squigly";writeFlags(entity,{16});
+        auto punch=rule("punch","squigly/punch-charge",1,{{1,2}}),kick=rule("kick","squigly/kick-charge",1,{{3,4}});
+        ApplyTransformation(c,punch);ApplyTransformation(c,kick);
+        Check(!evaluate(Word(Word(address)+12),entity) && evaluate(Word(Word(address)+44+12),entity),"Squigly charge flags crossed");
+        auto kickOverlap=kick;kickOverlap.links={{1,4}};Reject([&]{ApplyTransformation(c,kickOverlap);});
+        ResetTransformation(c,"punch");ResetTransformation(c,"kick");
+        // Black Dahlia: rounds left (native count) and next round (DLL-computed gate).
+        c.Char_Name="BlackDahlia";writeFloat(entity+4*0x63,6654321);
+        auto rounds=rule("rounds","black-dahlia/rounds",6,{{5,6}});ApplyTransformation(c,rounds);
+        const DWORD roundsNode=Word(Word(address)+12);
+        for(float sample:{6654321.f,6111111.f,5165432.f,654321.f,7000000.f,std::numeric_limits<float>::quiet_NaN()}){
+            writeFloat(entity+4*0x63,sample);Check(evaluate(roundsNode,entity)==(sample>=6000000.f && sample<7000000.f),"Rounds-left bounds failed");}
+        writeFloat(entity+4*0x63,6654321);
+        auto regular=rule("regular","black-dahlia/next-round",1,{{1,2}}),electric=rule("electric","black-dahlia/next-round",6,{{1,3}});
+        ApplyTransformation(c,regular);ApplyTransformation(c,electric);
+        Check(observerInstalled,"Computed resource did not install the evaluator observer");
+        const auto& computed=colorAssignments.at(address).resourceGates;Check(computed.size()==2,"Each computed record must own one gate");
+        for(DWORD record=Word(address);record<Word(address+4);record+=44) {
+            const DWORD node=Word(record+12);if(Word(node+4)==0x63)continue; // rounds rule
+            Check(Read(node,1)[0]==0 && Read(node+32,1)[0]==0x13 && floatAt(node+20)==1.f && !Word(node+28) && floatAt(node+4)==0.f,"Computed gate is not a closed literal >= 1 node");
+            Check(std::any_of(computed.begin(),computed.end(),[&](const auto& g){return g.address==node+4;}),"Computed gate is not owned by its record");
+        }
+        auto sample=[&](uintptr_t target,int variable)->std::optional<float>{return floatAt((DWORD)target+4*variable);};
+        auto gateValue=[&](int value){for(const auto& g:colorAssignments.at(address).resourceGates)if(g.value==value)return floatAt((DWORD)g.address);Check(false,"Missing gate");return -1.f;};
+        PaletteData::ResourceFrame dahlia{context.actor,context.palette,entity,0,0,"BlackDahlia"};
+        const std::vector<std::tuple<float,float,float>> chamber={{6654321,1,0},{5165432,0,0},{1543216,0,1},{654321,0,0},{std::numeric_limits<float>::quiet_NaN(),0,0},{6111111,1,0},{7111116,0,0},{1543210,0,0}};
+        for(auto [value,regularGate,electricGate]:chamber) {
+            writeFloat(entity+4*0x63,value);resourceGates.Observe(dahlia,sample,live,writeGate);
+            Check(gateValue(1)==regularGate && gateValue(6)==electricGate,"Next-round gate disagreed with the last chamber digit");
+        }
+        writeFloat(entity+4*0x63,6654321);resourceGates.Observe(dahlia,sample,live,writeGate);Check(gateValue(1)==1,"Regular next round did not open its gate");
+        PaletteData::ResourceFrame other{otherActor,0x2800,otherEntity,3,0,"BlackDahlia"};writeFloat(otherEntity+4*0x63,1543216);
+        resourceGates.Observe(other,sample,live,writeGate);Check(gateValue(1)==1 && gateValue(6)==0,"Mirror frame changed this fighter's gates");
+        auto wrongName=dahlia;wrongName.character="Valentine";resourceGates.Observe(wrongName,sample,live,writeGate);Check(gateValue(1)==0,"Invalid identity left a computed gate open");
+        const int stableComputed=allocations;ApplyTransformation(c,electric);Check(allocations==stableComputed,"Repeated computed Apply allocated memory");
+        auto computedMixed=regular;computedMixed.id="mixed";computedMixed.hypeLevel=1;Reject([&]{ApplyTransformation(c,computedMixed);});
+        ResetTransformation(c,"regular");Check(observerInstalled,"Removing one computed rule removed the observer needed by another");
+        ResetTransformation(c,"electric");ResetTransformation(c,"rounds");
+        Check(!observerInstalled && Read(address,12)==original && resourceGates.Bindings().empty(),"Last computed removal kept the observer, bindings or header");
+        c.Char_Name="Filia";
+    }
     // Reproduce the native teardown ownership requirement: two links and two
     // ranges require four fully independent graphs, including constant tails.
     fenrir.links={{1,4},{3,4}};ApplyTransformation(c,fenrir);
@@ -223,6 +329,6 @@ int main(){try {
     const auto generation=ruleGeneration;ClearColorAssignments();
     Check(ruleGeneration!=generation && colorAssignments.empty() && !observerInstalled,"Match cleanup retained rules/observer");
     Check(writes==writesBeforeCleanup,"Match cleanup wrote into already released condition memory");
-    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration and stale identity.\n";
+    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity and character resources.\n";
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<"\n";return 1;}}

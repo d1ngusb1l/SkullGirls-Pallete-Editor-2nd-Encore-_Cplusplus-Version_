@@ -53,6 +53,16 @@ int main(int argc,char** argv){try {
   SpriteViewer::simulatedMoveId=chair.moveId;Check(SpriteViewer::SimulatedRedirects()==std::map<int,int>{{1,2}},"Local move selector mixed exclusive rules");
   SpriteViewer::simulatedMoveId=arm.moveId;Check(SpriteViewer::SimulatedRedirects()==std::map<int,int>{{1,3}},"Local move switch retained previous move");
   SpriteViewer::simulatedRules.clear();SpriteViewer::simulatedActive.clear();SpriteViewer::simulatedMoveId.clear();
+  // Resource selectors: one value per resource, independent resources combine, nothing is read live.
+  auto regular=ra;regular.activationTag.clear();regular.resourceId="black-dahlia/next-round";regular.resourceValue=1;regular.links={{1,2}};
+  auto electric=regular;electric.id="electric";electric.resourceValue=6;electric.links={{1,3}};
+  auto six=regular;six.id="six";six.resourceId="black-dahlia/rounds";six.resourceValue=6;six.links={{3,4}};
+  SpriteViewer::simulatedRules={regular,electric,six};SpriteViewer::simulatedActive={regular.id,electric.id,six.id};
+  Check(SpriteViewer::SimulatedRedirects().empty(),"Manual checkboxes activated resource predicates");
+  SpriteViewer::simulatedResources["black-dahlia/next-round"]=6;Check(SpriteViewer::SimulatedRedirects()==std::map<int,int>{{1,3}},"Local resource selector mixed exclusive values");
+  SpriteViewer::simulatedResources["black-dahlia/rounds"]=6;Check(SpriteViewer::SimulatedRedirects()==std::map<int,int>{{1,3},{3,4}},"Independent local resources did not combine");
+  SpriteViewer::simulatedResources["black-dahlia/next-round"]=2;Check(SpriteViewer::SimulatedRedirects()==std::map<int,int>{{3,4}},"Unmatched resource value activated a rule");
+  SpriteViewer::simulatedRules.clear();SpriteViewer::simulatedActive.clear();SpriteViewer::simulatedResources.clear();
  }
  SpriteViewer::SpriteFrameAsset a;a.id=7;a.width=2;a.height=1;a.originX=1;a.originY=1;
  SpriteViewer::PixelLayer layer;layer.width=2;layer.height=1;layer.pixels={0,31,1,0,31,0};a.layers={layer};
