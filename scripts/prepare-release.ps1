@@ -23,6 +23,10 @@ try {
         if([BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x14c){throw "Expected a Win32 PE binary: $binary"}
         $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
         if($info.ProductVersion -ne $version){throw "Binary product version mismatch: $binary"}
+        # Local build paths (PDB path, user profile) must not ship; see /PDBALTPATH in the projects.
+        foreach($text in @([Text.Encoding]::ASCII.GetString($bytes),[Text.Encoding]::Unicode.GetString($bytes),[Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1))) {
+            if($text.IndexOf($repoRoot,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or $text -match '(?i)[a-z]:\\Users\\[^\\\x00]+\\'){throw "Binary contains a local build or user path: $binary"}
+        }
     }
     if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dllPath)).Contains('dll-smoke.request')){throw 'DLL still contains the opt-in validation probe.'}
     $networkVerification=& "$PSScriptRoot/verify-dll-network-disabled.ps1" -DllPath $dllPath
