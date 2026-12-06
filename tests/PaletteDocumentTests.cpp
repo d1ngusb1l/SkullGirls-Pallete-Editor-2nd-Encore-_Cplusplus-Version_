@@ -161,6 +161,61 @@ int main() {
             Require(matches==1,"Hype levels are not mutually exclusive and exhaustive.");
         }
         for(float invalid:{-1.f,3.001f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()})Require(BeowulfHypeLevel(invalid)==-1,"Invalid Hype sample reported an inactive/success state.");
+        // Schema 8: allowlisted character resources.
+        auto resourceRule=[](const char* id,const char* resource,int value,Links links){Transformation rule{links,255,0,"","",id,id,true};rule.resourceId=resource;rule.resourceValue=value;return rule;};
+        auto dahlia=multiple;dahlia.character="BlackDahlia";dahlia.transformations.clear();
+        for(int value=1;value<=6;++value)dahlia.transformations.push_back(resourceRule(("next-"+std::to_string(value)).c_str(),"black-dahlia/next-round",value,{{1,2}}));
+        const auto dahliaJson=Encode(dahlia);
+        Require(dahliaJson["version"]==8 && Encode(DecodePal(EncodePal(dahlia)))==dahliaJson,"Six next-round predicates did not round-trip as V8.");
+        Require(dahliaJson["effects"]["transformations"][0]["predicate"]==Json{{"provider","character-resource"},{"resource","black-dahlia/next-round"},{"value",1}},"V8 predicate shape changed.");
+        Require(DecodePal(EncodePal(dahlia)).transformations[5].resourceValue==6,"V8 resource value was lost.");
+        auto badResource=dahliaJson;badResource["version"]=7;
+        Reject([&]{Decode(badResource);},"Character resources silently downgraded to V7.");
+        badResource=dahliaJson;badResource["character"]="Valentine";
+        Reject([&]{Decode(badResource);},"Black Dahlia resource applied to another character.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["predicate"]["resource"]="black-dahlia/other";
+        Reject([&]{Decode(badResource);},"Unknown character resource accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["predicate"]["value"]=7;
+        Reject([&]{Decode(badResource);},"Out-of-domain resource value accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["predicate"]["value"]=0;
+        Reject([&]{Decode(badResource);},"Empty-cylinder next round accepted as a type.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["predicate"]["value"]=1.5;
+        Reject([&]{Decode(badResource);},"Fractional resource value accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["predicate"]["variable"]=0x63;
+        Reject([&]{Decode(badResource);},"Arbitrary resource variable accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["predicate"].erase("value");
+        Reject([&]{Decode(badResource);},"Resource predicate without a value accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][1]["predicate"]["value"]=1;
+        Reject([&]{Decode(badResource);},"Duplicate overlapping resource values accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["activationTag"]="ATTACK";
+        Reject([&]{Decode(badResource);},"Mixed tag/resource predicate accepted.");
+        badResource=dahliaJson;badResource["effects"]["transformations"][0]["previewMode"]=2;
+        Reject([&]{Decode(badResource);},"Forced resource mode destroyed exclusivity.");
+        auto noResource=dahlia;noResource.transformations={Transformation{{{1,2}},255,0,"SUPER",""}};
+        auto upgraded=Encode(noResource);Require(upgraded["version"]==3,"A file without resources was written as V8.");upgraded["version"]=8;
+        Reject([&]{Decode(upgraded);},"V8 without a character resource accepted.");
+        auto mixedResources=dahlia;mixedResources.transformations.resize(1);mixedResources.transformations.push_back(resourceRule("rounds","black-dahlia/rounds",6,{{1,2}}));
+        Reject([&]{Encode(mixedResources);},"Different resources overlapped on one band.");
+        mixedResources.transformations[1].links={{2,1}};Require(Encode(mixedResources)["version"]==8,"Disjoint resource rules were rejected.");
+        auto internalMixed=dahlia;internalMixed.transformations[0].hypeLevel=1;
+        Reject([&]{Encode(internalMixed);},"Hype/resource mixture accepted.");
+        auto incomplete=dahlia;incomplete.transformations[0].resourceValue=-1;
+        Reject([&]{Encode(incomplete);},"Incomplete resource predicate accepted.");
+        auto valentine=multiple;valentine.character="Valentine";valentine.transformations.clear();
+        for(int value=1;value<=3;++value)valentine.transformations.push_back(resourceRule(("vial-"+std::to_string(value)).c_str(),"valentine/loaded-vial",value,{{1,2}}));
+        valentine.transformations.push_back(resourceRule("count","valentine/vial-count",0,{{2,1}}));
+        Require(Encode(DecodePal(EncodePal(valentine)))==Encode(valentine) && Encode(valentine)["version"]==8,"Valentine resources did not round-trip.");
+        auto squigly=multiple;squigly.character="Squigly";squigly.transformations={resourceRule("punch","squigly/punch-charge",1,{{1,2}}),resourceRule("kick","squigly/kick-charge",1,{{1,2}})};
+        Reject([&]{Encode(squigly);},"Independent Squigly charges overlapped on one band.");
+        squigly.transformations[1].links={{2,1}};Require(Encode(DecodePal(EncodePal(squigly)))==Encode(squigly),"Squigly charges did not round-trip.");
+        // Resource sample domains: values outside the evidence are unavailable, not inactive.
+        const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
+        Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
+        Require(ResourceCountValue(next,6654321)==1 && ResourceCountValue(next,5165432)==2 && ResourceCountValue(next,1543216)==6 && ResourceCountValue(next,654321)==0,"Next-round digit failed.");
+        for(float invalid:{-1.f,1543210.f,1543217.f,7111111.f,6654321.5f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()})
+            Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
+        Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
+        for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};
