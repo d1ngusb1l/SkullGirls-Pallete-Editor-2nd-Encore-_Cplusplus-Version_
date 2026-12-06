@@ -332,7 +332,9 @@ inline void AppendWord(std::vector<unsigned char>& bytes,uint32_t value) {
 }
 inline std::vector<unsigned char> EncodePal(const Document& d,bool colorsOnly=false) {
     auto json=Encode(d); // validate before producing either file representation
-    if(d.character.size()>15 || d.colors[0]!=0) throw std::runtime_error("Legacy .pal compatibility requires a short character identifier and transparent color zero.");
+    // The legacy prefix omits color 0 (always transparent). Some characters, such as Black Dahlia,
+    // use transparent white rather than zero; the effect block keeps the exact value.
+    if(d.character.size()>15 || d.colors[0]>>24) throw std::runtime_error("Legacy .pal compatibility requires a short character identifier and transparent color zero.");
     std::vector<unsigned char> bytes(16);
     std::copy(d.character.begin(),d.character.end(),bytes.begin()); AppendWord(bytes,(uint32_t)d.colors.size());
     bytes.push_back(d.rainbow?(unsigned char)d.rainbow->speed:0);
@@ -354,7 +356,8 @@ inline Document DecodePal(const std::vector<unsigned char>& bytes) {
     uint32_t length=LittleEndian(bytes,prefix+8);
     if(length>4*1024*1024 || bytes.size()!=prefix+12+(size_t)length) throw std::runtime_error("Truncated or oversized .pal effect block.");
     auto full=Decode(Json::parse(bytes.begin()+prefix+12,bytes.end()));
-    if(full.character!=legacy.character || full.colors!=legacy.colors || full.lineColor!=legacy.lineColor || full.shadow1!=legacy.shadow1 || full.shadow2!=legacy.shadow2 ||
+    if(full.character!=legacy.character || full.colors.size()!=legacy.colors.size() || full.colors[0]>>24 ||
+       !std::equal(full.colors.begin()+1,full.colors.end(),legacy.colors.begin()+1) || full.lineColor!=legacy.lineColor || full.shadow1!=legacy.shadow1 || full.shadow2!=legacy.shadow2 ||
        (full.rainbow?full.rainbow->speed:0)!=legacy.legacyHueSpeed || (full.rainbow?full.rainbow->interval:0)!=legacy.legacyHueInterval)
         throw std::runtime_error("The .pal color prefix and effect block disagree.");
     return full;
