@@ -300,3 +300,27 @@ performs every in-game action. Each trace is kept in `build/resource-samples/`.
 For each resource the evidence must establish: storage (own entity versus a context
 entity), value domain, meaning per value, transitions, resets, and counterexamples,
 across both mirror directions, before Phase 2 (choosing semantics with the user).
+
+## Black Dahlia runtime evidence
+
+Trace `dahlia-run1` (787 samples, mirror match in training, both Dahlias in slots 0 and 4,
+user had already used the loading super on player 1). `0x63` on her own entity is the ammo
+state; `[e+0x2D4]` was her own entity in every sample, so the context reads repeat it.
+
+`0x63` is an integer stored as float32, read as `C*1000000 + D6 D5 D4 D3 D2 D1`:
+
+| Part | Meaning in the trace |
+| --- | --- |
+| `C` (millions digit) | rounds left, 0-6: every shot lowers it by one (`6654321` -> `5165432` -> ... -> `654321`) |
+| `D1..D6` | a six-chamber cylinder of type digits; each shot rotates it right by one (the rightmost digit moves to the front) |
+| loading super (anim 237) | from `0`, one chamber per step, filled from the right: `1000001`, `2000021`, `3000421`, `4005421`, `5055421`, `6555421` |
+| reload (anim 189) | count back to 6; default rounds are digit `1` (`6111111` after the first empty cylinder) |
+
+Largest value seen is 6 655 421, below 2^24, so the float holds it exactly.
+`0x92` only pulses powers of ten during the loading super and is not a resource.
+Player 2 loaded and emptied independently of player 1 (second mirror direction).
+
+What a native comparison can express (a float against a constant, no arithmetic):
+- Rounds left: `C >= n` is `0x63 >= n*1000000`; `C == n` is `>= n*1000000 AND < (n+1)*1000000`.
+- Loaded type of a chamber needs `mod 10` and is not expressible; this is the
+  packed-field stop condition. Type digit meanings (beyond 1 = default) are unlabelled.
