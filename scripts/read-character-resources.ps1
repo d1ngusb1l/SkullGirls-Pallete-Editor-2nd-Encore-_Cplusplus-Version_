@@ -26,7 +26,7 @@ if(!$OutputPath){$OutputPath="build/resource-samples/$($Character.ToLower())-$([
 $candidates=@{
     Beowulf     =@{self=@(0x64);context=@{}}                                   # control: validated Hype
     Squigly     =@{self=@(0x63,0x64,0x65);context=@{}}                          # stance progress/cap; flags 15,16
-    BlackDahlia =@{self=@(0x63,0x92);context=@{'0x2D4'=@(0x63,0xAA,0xAB,0xAC,0xAD,0xAE)}}  # digit-split candidate
+    BlackDahlia =@{self=@(0x63,0x92,0x98,0xA8,0xB0,0x3F,0x9F);context=@{}}  # ammo word; gunshots write 0x63 mod 10 to 0x98/0xA8/0xB0
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
 }
 $selected=$candidates[$Character]
