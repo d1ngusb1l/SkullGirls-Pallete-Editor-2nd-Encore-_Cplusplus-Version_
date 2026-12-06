@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include "CharacterMoves.h"
+#include "CharacterResources.h"
 
 // Portable, versioned values only. No native pointers, handles or cache bytes.
 namespace PaletteData {
@@ -28,8 +29,9 @@ struct ColorLinks { Links links; int shadeMask=255; };
 struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbowSpeed=0,rainbowSpread=0,opacity=100,pulse=0,pulseRate=10;
     bool operator==(const LineEffects&) const=default; };
 // lineEffects (schema 7): line effect drawn while this rule is active, replacing the palette's base one.
+// resourceId/resourceValue (schema 8): allowlisted character resource, see CharacterResources.h.
 struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId;
-    std::optional<LineEffects> lineEffects; };
+    std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1; };
 // Effect drawn on the super-shadow afterimages only (never on the fighter itself).
 // texture: built-in overlay resource or empty; blend: 1 texture colors, 0 multiplied by the
 // shadow-color shading; tintBand: 0 off, else recolor the texture through that trail palette row;
@@ -117,11 +119,19 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
         if(rule.name.empty() || rule.name.size()>96 || std::any_of(rule.name.begin(),rule.name.end(),[](unsigned char c){return c<32 || c==127;}))throw std::runtime_error("Rule names require 1 to 96 bytes of printable text.");
         if(rule.links.empty() || rule.shadeMask<1 || rule.shadeMask>255)throw std::runtime_error("Each rule needs links and at least one shader shade.");
         if(rule.hypeLevel < -1 || rule.hypeLevel>3)throw std::runtime_error("Unsupported Beowulf Hype level.");
-        if(rule.hypeLevel>=0 && (rule.previewMode!=0 || !rule.activationTag.empty() || !rule.legacyTrigger.empty() || !rule.moveId.empty()))throw std::runtime_error("Hype predicates cannot combine with other triggers or live overrides.");
+        if(rule.hypeLevel>=0 && (rule.previewMode!=0 || !rule.activationTag.empty() || !rule.legacyTrigger.empty() || !rule.moveId.empty() || !rule.resourceId.empty()))throw std::runtime_error("Hype predicates cannot combine with other triggers or live overrides.");
+        if(rule.resourceId.empty()!=(rule.resourceValue<0))throw std::runtime_error("Incomplete character resource predicate.");
+        if(!rule.resourceId.empty()) {
+            const auto resource=FindCharacterResource(rule.resourceId);
+            if(!resource || !FindResourceValue(*resource,rule.resourceValue))throw std::runtime_error("Unknown character resource or value.");
+            if(rule.previewMode!=0 || !rule.activationTag.empty() || !rule.legacyTrigger.empty() || !rule.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
+        }
         if(!rule.moveId.empty() && (!FindCharacterMove(rule.moveId) || rule.previewMode!=0 || rule.hypeLevel!=-1 || !rule.activationTag.empty() || !rule.legacyTrigger.empty()))throw std::runtime_error("Unknown or mixed character move predicate.");
         for(size_t other=0;other<index;++other) {
             const auto& previous=rules[other];
-            const bool exclusive=(rule.hypeLevel>=0 && previous.hypeLevel>=0 && rule.hypeLevel!=previous.hypeLevel) || ExclusiveCharacterMoves(rule.moveId,previous.moveId);
+            // Different values of one discrete resource never hold at once.
+            const bool exclusive=(rule.hypeLevel>=0 && previous.hypeLevel>=0 && rule.hypeLevel!=previous.hypeLevel) || ExclusiveCharacterMoves(rule.moveId,previous.moveId) ||
+                (!rule.resourceId.empty() && rule.resourceId==previous.resourceId && rule.resourceValue!=previous.resourceValue);
             if(exclusive || !(rule.shadeMask&previous.shadeMask))continue;
             for(const auto& link:rule.links)if(previous.links.count(link.first))throw std::runtime_error("Rules overlap on native band "+std::to_string(link.first)+". Use disjoint shades or mutually exclusive triggers.");
         }
@@ -148,7 +158,7 @@ inline Json WriteLineEffects(const LineEffects& l) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,7,"palette version");
+    const int version=Integer(j.at("version"),1,8,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -199,8 +209,18 @@ inline Document Decode(const Json& j) {
         if(e.contains("predicate")) {
             if(version<4)throw std::runtime_error("Resource predicates require palette schema version 4.");
             const auto& predicate=e.at("predicate");
-            if(!predicate.is_object() || predicate.size()!=2)throw std::runtime_error("Unsupported predicate provider.");
-            if(predicate.at("provider")=="character-move") {
+            if(!predicate.is_object() || !predicate.contains("provider"))throw std::runtime_error("Unsupported predicate provider.");
+            if(predicate.at("provider")=="character-resource") {
+                if(version<8)throw std::runtime_error("Character resources require palette schema version 8.");
+                if(predicate.size()!=3 || !predicate.at("resource").is_string())throw std::runtime_error("Invalid character resource predicate.");
+                value.resourceId=predicate.at("resource").get<std::string>();
+                const auto resource=FindCharacterResource(value.resourceId);
+                if(!resource)throw std::runtime_error("Unknown character resource.");
+                if(resource->character!=d.character)throw std::runtime_error("Character resource is unsupported for this character.");
+                value.resourceValue=Integer(predicate.at("value"),0,64,"character resource value");
+                if(!FindResourceValue(*resource,value.resourceValue))throw std::runtime_error("Character resource value is out of range.");
+            } else if(predicate.size()!=2)throw std::runtime_error("Unsupported predicate provider.");
+            else if(predicate.at("provider")=="character-move") {
                 if(version<5)throw std::runtime_error("Character moves require palette schema version 5.");
                 value.moveId=predicate.at("move").get<std::string>();
                 const auto move=FindCharacterMove(value.moveId);
@@ -210,7 +230,7 @@ inline Document Decode(const Json& j) {
                 value.hypeLevel=Integer(predicate.at("level"),0,3,"Beowulf Hype level");
             } else throw std::runtime_error("Unsupported predicate provider.");
         }
-        if(value.moveId.empty() && value.hypeLevel<0 && value.previewMode==0 && value.activationTag.empty() && (value.legacyTrigger.empty() || value.legacyTrigger=="preview-only"))
+        if(value.moveId.empty() && value.hypeLevel<0 && value.resourceId.empty() && value.previewMode==0 && value.activationTag.empty() && (value.legacyTrigger.empty() || value.legacyTrigger=="preview-only"))
             throw std::runtime_error("Automatic transformation has no trigger.");
         if(e.contains("lineEffects")) {
             if(version<7) throw std::runtime_error("Rule line effects require palette schema version 7.");
@@ -248,6 +268,8 @@ inline Document Decode(const Json& j) {
     }
     if(version==7 && !d.lineEffects && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.lineEffects.has_value();}))
         throw std::runtime_error("Palette schema version 7 requires line effects.");
+    if(version==8 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return !rule.resourceId.empty();}))
+        throw std::runtime_error("Palette schema version 8 requires a character resource rule.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
     if(d.superShadow && d.superShadow->tintBand) band(d.superShadow->tintBand);
     if(d.overlay) { for(int value:d.overlay->bands) band(value); if(d.overlay->tintBand) band(d.overlay->tintBand); }
@@ -269,11 +291,12 @@ inline Json Encode(const Document& d) {
     if(d.rainbow) effects["rainbow"]={{"bands",d.rainbow->bands},{"speed",d.rainbow->speed},{"interval",d.rainbow->interval}};
     if(d.colorLinks) effects["colorLinks"]={{"links",d.colorLinks->links},{"shadeMask",d.colorLinks->shadeMask}};
     effects.erase("transformation"); effects["transformations"]=Json::array();
-    bool resources=false,moves=false,lineRules=false;
+    bool resources=false,moves=false,lineRules=false,characterResources=false;
     for(const auto& rule:d.transformations) { effects["transformations"].push_back({{"id",rule.id},{"name",rule.name},{"enabled",rule.enabled},
         {"links",rule.links},{"shadeMask",rule.shadeMask},{"previewMode",rule.previewMode},{"activationTag",rule.activationTag},{"legacyTrigger",rule.legacyTrigger}});
         if(rule.hypeLevel>=0){resources=true;effects["transformations"].back()["predicate"]={{"provider","beowulf-hype"},{"level",rule.hypeLevel}};}
         if(!rule.moveId.empty()){moves=true;effects["transformations"].back()["predicate"]={{"provider","character-move"},{"move",rule.moveId}};}
+        if(!rule.resourceId.empty()){characterResources=true;effects["transformations"].back()["predicate"]={{"provider","character-resource"},{"resource",rule.resourceId},{"value",rule.resourceValue}};}
         if(rule.lineEffects){lineRules=true;effects["transformations"].back()["lineEffects"]=WriteLineEffects(*rule.lineEffects);}
     }
     if(d.superShadow) {
@@ -282,7 +305,7 @@ inline Json Encode(const Document& d) {
             {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
     }
     if(d.lineEffects) effects["lineEffects"]=WriteLineEffects(*d.lineEffects);
-    Json j={{"format","skullgirls-palette"},{"version",d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    Json j={{"format","skullgirls-palette"},{"version",characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }
