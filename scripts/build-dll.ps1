@@ -46,6 +46,7 @@ try {
         $manifest=[ordered]@{version=$Version;sourceCommit=(& git rev-parse HEAD).Trim();workingTreeDirty=[bool](& git status --porcelain);gameBuild=26588330;dllSha256=(Get-FileHash "$output/d3d9.dll").Hash;overlayShaderSha256=$shaderHash}
         $manifest|ConvertTo-Json|Set-Content "$output/build-manifest.json"
         $files=@('d3d9.dll','groups.json','overlay-textures.json','README.md','PAL-FORMAT.md','build-manifest.json','overlay-shader','line-shader')|ForEach-Object {Join-Path $output $_}
-        Compress-Archive -LiteralPath $files -DestinationPath "dist/PaletteEditor-DLL-$Version.zip" -Force
+        . "$PSScriptRoot/ReleaseZip.ps1"
+        New-ReleaseZip $files "dist/PaletteEditor-DLL-$Version.zip"
     }
 }finally{Pop-Location}
