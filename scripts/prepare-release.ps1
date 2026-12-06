@@ -5,6 +5,9 @@ Push-Location $repoRoot
 try {
     if(@(& git status --porcelain).Count){throw 'Commit or set aside source changes before preparing release assets.'}
     $revision=(& git rev-parse HEAD).Trim()
+    # Prompts, private files, secrets and local paths must not reach the source archive.
+    & "$PSScriptRoot/check-release-hygiene.ps1" -Revision $revision
+    if($LASTEXITCODE -ne 0){throw 'Release hygiene check failed for the source tree.'}
     $versionHeader=Get-Content -LiteralPath 'ReleaseVersion.h' -Raw
     if($versionHeader -notmatch '#define SGPE_VERSION "(\d+\.\d+\.\d+)"'){throw 'ReleaseVersion.h must contain a numeric release version.'}
     $version=$Matches[1]
@@ -24,6 +27,9 @@ try {
         $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($binary)
         if($info.ProductVersion -ne $version){throw "Binary product version mismatch: $binary"}
     }
+    # Local build paths (PDB path, user profile) must not ship; see /PDBALTPATH in the projects.
+    & "$PSScriptRoot/check-release-hygiene.ps1" -Revision $revision -Binary $dllPath,$exePath
+    if($LASTEXITCODE -ne 0){throw 'Release hygiene check failed for the binaries.'}
     if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dllPath)).Contains('dll-smoke.request')){throw 'DLL still contains the opt-in validation probe.'}
     $networkVerification=& "$PSScriptRoot/verify-dll-network-disabled.ps1" -DllPath $dllPath
 

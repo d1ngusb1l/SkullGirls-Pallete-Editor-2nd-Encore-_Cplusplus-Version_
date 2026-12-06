@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the runner with read access only and writes nothing to the game. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -122,7 +122,7 @@ classification settles this before anything else. `0x63` behaves like a capped c
 
 **Possible encoding.** "Vial X loaded" maps onto the Filia-validated shape (flag n ≠ 0,
 opcode 0x15) with no new opcode. The **opponent's poison status** is out of scope
-(see the prompt); `[e+0x2E4]` must not be assumed to be the opponent.
+for this work; `[e+0x2E4]` must not be assumed to be the opponent.
 
 ### Runtime evidence (read-only sampler, 2026-12-03)
 
@@ -255,8 +255,8 @@ directions: flag 15 = punch (Dragon) charge, flag 16 = kick (Whip) charge.
 **Hypothesis.** The magazine is a decimal-digit-packed float: one digit per loaded
 round, with a bullet-type code 1–6, possibly with a count above 10^6.
 "Next bullet is type X" would then be one digit of a packed number. A single `>=`/`<=`
-pair on the whole value cannot isolate a low digit. This matches the prompt's stop
-condition, unless runtime shows the "next" round in the most significant position or a
+pair on the whole value cannot isolate a low digit. That would rule out a native-only
+predicate, unless runtime shows the "next" round in the most significant position or a
 separately stored field. "Ammo count ≥ N" or "gun empty" may still be expressible as
 ranges. Runtime values decide.
 
@@ -361,7 +361,7 @@ separate per-chamber effect objects (child table 35, `FX_Ammo_*`) that are outsi
 fighter-entity table; they were not needed.
 
 Still open: Valentine's `DHC_Out_ClearLoadedPoisons` and the in-match next-round
-reset; Black Dahlia's reload behaviour after mixed loads; and the in-game checks
-listed in the prompt (visible rule and rule-linked line effect per resource, mirrors,
+reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-game
+checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
