@@ -67,9 +67,9 @@ December 1, 2026, isolated runner, offline Training, slot 0 (P1). Each run laste
 | `"opacity":0.3` | 925 | Lines and outline faded |
 | `"rainbow":1,"rainbowSpeed":60,"rainbowScale":0.5,"pulse":0.6,"pulseSpeed":1.5` | 1,221 | Rainbow lines with a brightness pulse |
 
-The user confirmed all four. The device accepted `lines.bin` and `lines-dual.bin`. The two-texture combination (`lines-dual`) was not exercised: no two-texture overlay was active.
+The user confirmed all four. The device accepted `lines.bin` and `lines-dual.bin`. The two-texture combination (`lines-dual`) was not exercised in these runs: no two-texture overlay was active. It was confirmed live on December 2 (see Status).
 
-During runs 3 and 4 the probe also saw 54 and 125 P1 draws with the **unlit** shader `f2ea7116985d8e29` (PaletteGradientNoLight). Its constant table has no lighting constants and places `gLineColor` at c13. Those draws kept native lines. `lines-nolight.bin` now covers this shader, and the probe maps it automatically (`unlitDrawsModified` in the result). This mapping is not yet tested live.
+During runs 3 and 4 the probe also saw 54 and 125 P1 draws with the **unlit** shader `f2ea7116985d8e29` (PaletteGradientNoLight). Its constant table has no lighting constants and places `gLineColor` at c13. Those draws kept native lines. `lines-nolight.bin` now covers this shader, and the probe maps it automatically (`unlitDrawsModified` in the result). This mapping was confirmed live on December 2: rainbow lines stayed on through unlit frames (see Status).
 
 A pulse scales brightness, so it has no visible effect on pure black lines without texture or rainbow color.
 
@@ -97,7 +97,7 @@ So a rule is active for a fighter when its source group's row has red ≥ 128 an
 
 Production check, December 1, 2026: P1 had an ATTACK rule with a rule line effect (rainbow 100%) and a base effect (opacity 40%). Idle showed faded lines, and attacks switched to rainbow lines in step with the rule's color change. Save, remove both, then Load restored both. The user confirmed every step.
 
-Limits: detection uses the rule's first link. A static color link with the same source, destination and shade would read as active. Partial shade masks rely on the observed column layout and are not yet verified live.
+Limits: detection uses the rule's first link. A static color link with the same source, destination and shade would read as active. Partial shade masks rely on the observed column layout; a rule with only some shades selected was confirmed live on December 2 (see Status).
 
 ## Production feature
 
