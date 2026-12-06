@@ -96,6 +96,8 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <!-- Embed only the PDB file name, not the local build path. -->
+      <AdditionalOptions>/PDBALTPATH:%_PDB% %(AdditionalOptions)</AdditionalOptions>
       <EnableUAC>false</EnableUAC>
       <ModuleDefinitionFile>$(ProjectDir)DirectXWrapper\d3d9.def</ModuleDefinitionFile>
       <DelayLoadDLLs>
