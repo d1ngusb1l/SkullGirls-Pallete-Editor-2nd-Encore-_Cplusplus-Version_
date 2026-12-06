@@ -324,3 +324,16 @@ What a native comparison can express (a float against a constant, no arithmetic)
 - Rounds left: `C >= n` is `0x63 >= n*1000000`; `C == n` is `>= n*1000000 AND < (n+1)*1000000`.
 - Loaded type of a chamber needs `mod 10` and is not expressible; this is the
   packed-field stop condition. Type digit meanings (beyond 1 = default) are unlabelled.
+
+Trace `dahlia-run2` (1412 samples). The user loaded, in order, regular, buckshot, laser,
+fire, ice, electric (cylinder `654321`, first load in the rightmost digit), then fired six
+shots; they came out in load order. Type digits, user-labelled:
+1 = regular, 2 = buckshot, 3 = laser, 4 = fire, 5 = ice, 6 = electric.
+
+- The next round is the rightmost digit of `0x63` (`0x63 mod 10`).
+- Every gunshot move writes `0x63 mod 10` (opcode 30) to `0x98` when it starts, before the
+  cylinder rotates; across the six shots `0x98` read 1, 2, 3, 4, 5, 6.
+- `0x98` then keeps that value: it is the round fired last, not the next round. A reload
+  left it at 6, and other moves (animations 106/107) overwrite it with 1-3, so it is
+  only meaningful during a gunshot. `0xa8`/`0xb0` are scratch values reused per frame.
+- No variable holding the next round between shots was found.
