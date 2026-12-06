@@ -1,5 +1,5 @@
 # Read-only move-history evidence. No resource reads or palette/gameplay writes.
-param([ValidateRange(0,60)][int]$Seconds=0,[string]$Character='Filia',[string]$OutputPath='build/move-context.json')
+param([ValidateRange(0,60)][int]$Seconds=0,[string]$Character='Filia',[string]$OutputPath='build/move-context.json',[string]$GamePath='')
 $ErrorActionPreference='Stop'
 $counts=@{Filia=529;Cerebella=564;Peacock=548;Parasoul=568;MsFortune=545;Painwheel=578;Valentine=589;Double=565;Squigly=627;BigBand=578;Eliza=645;Fukua=538;Beowulf=688;RoboFortune=545;Annie=582;Umbrella=612;BlackDahlia=604;Marie=555}
 if(!$counts.ContainsKey($Character)){throw 'Unsupported character name.'}
@@ -14,9 +14,8 @@ public static class MoveContextReader {
 }
 '@
 }
-$games=@(Get-Process SkullGirls -ErrorAction SilentlyContinue | Where-Object {$_.Path -like '*skullloadah\runtime\runner\SkullGirls.exe'})
-if($games.Count -ne 1){throw 'Expected exactly one isolated runner.'}
-$game=$games[0];$moduleBase=$game.MainModule.BaseAddress.ToInt64()
+. "$PSScriptRoot/GameProcess.ps1"
+$game=Select-GameProcess $GamePath;$moduleBase=$game.MainModule.BaseAddress.ToInt64()
 $processHandle=[MoveContextReader]::OpenProcess(0x410,$false,$game.Id)
 if($processHandle -eq [IntPtr]::Zero){throw 'Could not open runner read-only.'}
 function Read-Bytes([long]$Address,[int]$Count) {

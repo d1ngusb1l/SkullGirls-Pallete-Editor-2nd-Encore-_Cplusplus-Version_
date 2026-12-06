@@ -1,5 +1,5 @@
 # Read-only evidence diagnostic. Never enables or changes an appearance trigger.
-param([ValidateRange(0,60)][int]$Seconds=0,[string]$OutputPath='build/beowulf-resource-candidates.json')
+param([ValidateRange(0,60)][int]$Seconds=0,[string]$OutputPath='build/beowulf-resource-candidates.json',[string]$GamePath='')
 $ErrorActionPreference='Stop'
 if(!('BeowulfResourceReader' -as [type])) {
 Add-Type -TypeDefinition @'
@@ -12,9 +12,8 @@ public static class BeowulfResourceReader {
 }
 '@
 }
-$games=@(Get-Process SkullGirls -ErrorAction SilentlyContinue | Where-Object {$_.Path -like '*skullloadah\runtime\runner\SkullGirls.exe'})
-if($games.Count -ne 1){throw 'Expected exactly one isolated runner.'}
-$game=$games[0];$moduleBase=$game.MainModule.BaseAddress.ToInt64()
+. "$PSScriptRoot/GameProcess.ps1"
+$game=Select-GameProcess $GamePath;$moduleBase=$game.MainModule.BaseAddress.ToInt64()
 $processHandle=[BeowulfResourceReader]::OpenProcess(0x410,$false,$game.Id)
 if($processHandle -eq [IntPtr]::Zero){throw 'Could not open runner read-only.'}
 function Read-Bytes([long]$Address,[int]$Count) {

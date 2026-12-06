@@ -1,53 +1,83 @@
-# Skullgirls Palette Editor V1 — 1.0.1
+# Skullgirls Palette Editor V1 — 1.2.0
 
-## Security update from 1.0.0
+## Highlights since 1.1.1
 
-Online palette sending and receiving are disabled at build time. The legacy palette networking and Steam lobby/chat logger translation units are excluded from the DLL, their UI controls and call sites are removed, and the DLL no longer links to `steam_api.lib`. This prevents the previously identified network palette parsers and lobby-chat callbacks from being reached through the editor. There is no runtime switch to re-enable them in this build.
-
-The game's own online play is unchanged. Local palette editing, shader settings, saving, and auto-load remain available. Auto-load assignments apply locally to matching loaded characters; the old Steam-dependent "only my side" option is unavailable. The historical networking sources remain in the source archive for future work but are not compiled into the DLL.
-
-Use these 1.0.1 binaries instead of the 1.0.0 DLL. This change disables the vulnerable subsystem; it is not a claim that every other part of the editor has received a complete security audit.
-
-Release files are prepared for review. Final in-game verification of the separate DLL tab, group controls, and packaged binaries is still pending. Keep this release in draft or mark it as a pre-release until the outstanding checks in `docs/DLL-NEXT-STEPS.md` are signed off. No tag or GitHub release is created by the packaging script.
+- **Super-shadow trail effects.** Give a character's super afterimages one of the 12 built-in textures, a static hue shift or an animated hue cycle. They can optionally be recolored through a palette row.
+- **Line effects.** Change a character's outlines with a texture, rainbow color, opacity (including removing lines) and brightness pulse. A line effect can also be linked to a transformation rule, so it is drawn only while that rule is active.
+- **Character-resource triggers.** Transformation rules, and the line effects linked to them, can now follow:
+  - Valentine: loaded vial (A/B/C) and vial count (0–3)
+  - Squigly: stored punch charge and stored kick charge
+  - Black Dahlia: rounds remaining (0–6) and the type of the next round (regular, buckshot, laser, fire, ice, electric)
+- **Black Dahlia palettes save again.** Her color 0 is transparent white, which earlier builds rejected on every save. Any fully transparent color 0 is now accepted and kept exactly.
+- **Python is no longer required.** The DLL builds the sprite-preview asset itself. `prepare-dll-preview.py` is no longer shipped.
 
 ## Downloads
 
 | File | Purpose |
 | --- | --- |
-| `PaletteEditor-DLL-1.0.1-win32.zip` | In-game DLL plus required JSON files and instructions; recommended for the newer interface |
-| `PaletteEditor-EXE-1.0.1-win32.zip` | Fresh standalone EXE build plus required JSON files and instructions |
-| `PaletteEditor-1.0.1-source.zip` / `.tar.gz` | Complete tracked source at the manifest's commit, including build scripts and vendored dependencies |
-| `d3d9.dll` | Raw DLL, following the earlier release convention; also download both required JSON files |
+| `PaletteEditor-DLL-1.2.0-win32.zip` | In-game DLL, required JSON files, overlay and line shaders, and instructions. Recommended. |
+| `PaletteEditor-EXE-1.2.0-win32.zip` | Standalone EXE, required JSON files and instructions |
+| `PaletteEditor-1.2.0-source.zip` / `.tar.gz` | Complete tracked source at the manifest's commit |
+| `d3d9.dll` | Raw DLL. Also download both required JSON files; line effects need the `line-shader` folder from the ZIP. |
 | `SkullGirls.Pallete.Editor.2nd.Encore.exe` | Raw standalone EXE; keep outside the game directory with both required JSON files |
 | `groups.json`, `overlay-textures.json` | Required data files for both variants |
 | `3.7.14.json` | Character labels under the historical release filename; same contents as `groups.json` |
 | `SHA256SUMS.txt`, `release-manifest.json` | Asset integrity checks, exact source commit, architecture and build status |
 
-The JSON filename `3.7.14.json` reflects the historical label dataset, not a claim of support for every game version. The native shader implementation currently targets game build **26588330**. Both binaries are Windows x86 Release builds and require the Microsoft Visual C++ x86 runtime.
+Both binaries are Windows x86 Release builds and require the Microsoft Visual C++ x86 runtime. Advanced effects target game build **26588330**.
 
 ## Changes
 
-- Shared overlay textures, per-group rainbow masks, opacity, always-on color links, and conditional color transformations.
-- Compatible `.pal` saving of colors and applied shader settings. Legacy import and exact legacy export remain available; no `.pal2` extension is needed.
-- Full-palette auto-load with enabled assignments, file selection, status, retry, file-change detection and reapplication in new matches. Later manual edits are retained.
-- The newer DLL editor retains group Copy/Paste, color wheels, and its eyedropper. Its full Advanced controls are in a separate tab; group-row Shader settings provide another entry point to the same assignments.
-- The standalone EXE is rebuilt from current source with the shared backend. Its normal interface retains a collapsible Advanced section; DLL UI features have not been ported to the standalone interface.
+### DLL
+- New Advanced controls for super-shadow trail effects and line effects, and a line-effect section on each transformation rule. The first active rule in list order replaces the palette's base line effect.
+- Three line shaders (`line-shader/lines.bin`, `lines-dual.bin`, `lines-nolight.bin`) cover the native lit shader, the two-texture overlay shader and the unlit shader used during specials, supers, throws and assists. Missing or rejected shader files are reported in the panel.
+- Resource-trigger selectors on transformation rules, with a local simulation for previewing each value.
+- Sprite preview preparation is native: select `characters-foits.gfs` and the editor builds `sprite-preview.bin`.
+- Trail and line panels no longer share ImGui IDs.
 
-## Installation and compatibility
+### Both variants
+- Character-resource rules are applied through native predicates. Valentine's and Squigly's resources and Black Dahlia's rounds remaining also work in the EXE. Black Dahlia's **next round** needs the in-game DLL, because the DLL computes it each frame.
+- The Black Dahlia color-0 save fix.
 
-Use the ZIP packages and read their README. Close the game before replacing a DLL. Back up an existing `d3d9.dll`, then extract the DLL package beside `SkullGirls.exe`. Extract the EXE package outside the game directory. Do not run both variants against the same match.
+## File format and compatibility
 
-Personal `.pal` files and settings are excluded from every asset. Each variant stores its own settings. Older editors can read V1's legacy color prefix but strip the extended effect block when re-saving. Advanced assignments are editor overrides; arbitrary built-in condition graphs, character animation assets, and native super flash/sparkles are not exported.
+`.pal` files keep the legacy color prefix, so any editor can still read their colors. The effect block gains three schema versions:
 
-V1 supports one overlay definition, shared rainbow timing, and one conditional transformation assignment per palette. Multiple independent textures or triggers and a redesigned, validated network palette protocol remain future work. Both ordinary color sharing and shader sharing are disabled in this build.
+| Schema | Used when the palette has |
+| --- | --- |
+| V6 | a super-shadow trail effect |
+| V7 | line effects (base or rule-linked) |
+| V8 | a character-resource rule |
+
+Palettes without these features keep their earlier V3–V5 versions. 1.2.0 reads every earlier version.
+
+**Editor 1.1.1 and earlier reject the effect block of V6–V8 files.** To share such a palette with someone on an older editor, use **Export legacy colors only**. That export drops all advanced effects. Pre-V1 editors read only the colors, as before, and strip the effect block if they re-save.
+
+Trail and line effects are drawn by the DLL and never written to game memory. The standalone EXE validates, keeps and saves them, but cannot display them. Sampled resource values, gate addresses and simulated preview values are never saved. Resource triggers are restricted to build 26588330 and check actor ownership before Apply.
+
+Details: `PAL-FORMAT.md`.
+
+## Installation
+
+Use the ZIP packages and read their README. Close the game before replacing a DLL. Back up an existing `d3d9.dll`, then extract **everything** in the DLL package beside `SkullGirls.exe`, including the `overlay-shader` and `line-shader` folders. Extract the EXE package outside the game directory. Do not run both variants against the same match.
+
+Online palette sending/receiving and the editor's Steam lobby/chat tools remain compiled out, as since 1.0.1. The game's own online play is unchanged.
 
 ## Validation
 
-- Both variants are rebuilt from the exact source commit recorded in the manifest; the source tree must be clean when packaging.
-- The DLL build checks that legacy networking/chat translation units are excluded, the resulting binary has no Steam API imports, and the old palette protocol markers are absent. This verifies build isolation, not a complete security certification.
-- The offline suite contains 28 palette-format, legacy-compatibility, validation and atomic-file checks.
-- Earlier standalone runtime probes passed persistence, overlay, rainbow, appearance, transformation and native-trigger checks and reported restoration. The exact Annie 7 → assigned 8 → 1 sequence and real new-match standalone auto-load were verified.
-- The DLL render-thread probe passed combined effect save/load, legacy compatibility, invalid-file rejection and baseline restoration. Its Advanced controls were observed in-game.
-- Still pending: final DLL tab/group-control visual checks, DLL Copy/Paste regression, full DLL palette-switch/hit-lighting checks, and DLL auto-load across real new matches and full restarts. These results must not be inferred from successful builds or the backend probe.
+- Both variants are rebuilt from the exact source commit recorded in the manifest, and the source tree must be clean when packaging.
+- The DLL build verifies that palette networking and lobby tools are not compiled in, there are no Steam API imports and the legacy protocol markers are absent. It also checks the line-shader hashes against the tested builds.
+- Native test suites cover the palette format (including V6–V8 encode/reject rules and transparent color 0), resource encodings and gates, native rule runtime and rollback, and native sprite preparation.
+- In-game checks recorded during development:
+  - Trail effects: texture, blend and tint modes; each player's trail matched to their own effect; Autoload restoring a file's trail effect.
+  - Line effects: rainbow lines through specials, supers, throws and assists (unlit frames); line effects combined with two-texture overlays; rule-linked lines with a partial shade selection; survival of a display-mode change.
+  - Resource triggers: every value for Valentine, Squigly and Black Dahlia, using test palettes.
+  - V6/V7 persistence and real palette files through the in-game smoke test.
+  - Autoload and palette compatibility.
+- Known limits and open items:
+  - Which trail palette row carries the shadow gradient (`tintBand`) is unconfirmed.
+  - Rule-linked line effects detect a rule by its first color link, so a static link with the same source, destination and shade reads as active.
+  - A DHC out of a loaded Valentine (`DHC_Out_ClearLoadedPoisons`) has not been observed.
+  - Several earlier DLL UI checks recorded in `docs/DLL-WORKSPACE-VALIDATION.md` are still pending.
 
-The release-preparation script checks package membership, binary architecture/version, clean manifests, checksums and source archive exclusions. It does not claim to automate the pending gameplay/UI checks.
+The release-preparation script checks package membership, binary architecture and version, clean manifests, checksums and source archive exclusions. It does not automate gameplay or UI checks, and the manifest records `runtimeSignoffComplete: false`. No tag or GitHub release is created by the packaging script.
