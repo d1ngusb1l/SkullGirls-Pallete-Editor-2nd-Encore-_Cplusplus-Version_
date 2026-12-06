@@ -11,6 +11,8 @@ struct TransformSettings {
     bool enabled=true;
     int hypeLevel=-1;
     std::string moveId;
+    std::string resourceId; // allowlisted character resource (schema 8)
+    int resourceValue=-1;
     bool operator==(const TransformSettings&) const = default;
 };
 struct ColorAssignment {
@@ -21,6 +23,7 @@ struct ColorAssignment {
     Bytes installedHeader;
     const PaletteData::MoveRouteTable* contextTable=nullptr;
     std::vector<PaletteData::MoveContextGate> contextGates;
+    std::vector<PaletteData::ResourceGate> resourceGates;
     std::string contextCharacter;
     int paletteIndex=-1;
 };
@@ -33,6 +36,7 @@ struct MoveContextHooks {
     void (*reset)()=nullptr;
     const PaletteData::MoveRouteTable* (*table)(const std::string&)=nullptr;
     const char* (*status)(int)=nullptr;
+    void (*syncResources)()=nullptr;
 };
 inline MoveContextHooks moveContextHooks;
 inline std::string moveContextFault;
@@ -56,9 +60,22 @@ inline std::vector<PaletteData::MoveContextBinding> ContextBindings() {
     }
     return bindings;
 }
+inline std::vector<PaletteData::ResourceBinding> ResourceBindings() {
+    std::vector<PaletteData::ResourceBinding> bindings;
+    for(const auto& [address,assignment]:colorAssignments)if(!assignment.resourceGates.empty()) {
+        try{if(!Valid(assignment.original))continue;}catch(...){continue;}
+        if(assignment.installedHeader.size()!=12)throw std::runtime_error("Invalid resource table header.");
+        PaletteData::ResourceBinding binding;
+        binding.actor=assignment.original.actor;binding.palette=assignment.original.palette;binding.slot=assignment.original.slot;binding.paletteIndex=assignment.paletteIndex;
+        binding.headerAddress=address;std::copy_n(assignment.installedHeader.begin(),12,binding.header.begin());
+        binding.character=assignment.contextCharacter;binding.gates=assignment.resourceGates;bindings.push_back(std::move(binding));
+    }
+    return bindings;
+}
 inline void ReconcileContextHost() {
-    const bool needed=std::any_of(colorAssignments.begin(),colorAssignments.end(),[](const auto& item){return !item.second.contextGates.empty();});
+    const bool needed=std::any_of(colorAssignments.begin(),colorAssignments.end(),[](const auto& item){return !item.second.contextGates.empty() || !item.second.resourceGates.empty();});
     if(moveContextHooks.sync)moveContextHooks.sync();
+    if(moveContextHooks.syncResources)moveContextHooks.syncResources();
     if(needed) {
         if(!ContextSupported() || !moveContextHooks.install || !moveContextHooks.installed)throw std::runtime_error("Synchronized move context is unavailable.");
         if(!moveContextHooks.installed())moveContextHooks.install();
@@ -95,6 +112,42 @@ inline HypeSnapshot ReadHypeProvider(const Character& c,const AppearanceContext&
         return {HypeAvailability::Available,amount,level,"Available: completed Hype level "+std::to_string(level)+"."};
     } catch(...) {return {};}
 }
+// Capability check for an allowlisted character resource: build, character, active match,
+// one actor-bound entity, an in-domain sample and an ownership recheck.
+struct ResourceSnapshot {HypeAvailability availability=HypeAvailability::Unavailable;int value=-1;std::string message="Unavailable: actor ownership missing.";};
+inline ResourceSnapshot ReadResourceProvider(const Character& c,const AppearanceContext& data,const std::string& id) {
+    const auto resource=PaletteData::FindCharacterResource(id);
+    if(!resource)return {HypeAvailability::Unsupported,-1,"Unsupported: unknown character resource."};
+    if(c.Char_Name!=resource->character)return {HypeAvailability::Unsupported,-1,std::string("Unsupported: ")+resource->label+" requires "+resource->character+"."};
+    try {
+        const DWORD pe=Word(base+0x3c);
+        if(pe>0x10000 || Word(base+pe+8)!=0x6af3723f || Word(base+pe+24+56)!=0x8bd000)return {HypeAvailability::Unsupported,-1,"Unsupported: character resources require game build 26588330."};
+        const DWORD root=Word(base+0x85ea4c);
+        if(!root || Word(root+0x168)!=4 || c.ID<0 || c.ID>=6 || Word(root+0x5e8+4*c.ID)!=data.actor)return {};
+        std::set<DWORD> entities;
+        for(int slot=0;slot<6;++slot){const DWORD entity=Word(root+0x1d4+4*slot);if(entity && Word(entity+0x330)==data.actor)entities.insert(entity);}
+        if(entities.size()!=1)return {};
+        const DWORD entity=*entities.begin();int value=-1;std::string text;
+        if(resource->encoding==PaletteData::ResourceEncoding::Flag) {
+            int set=0;
+            for(const auto& entry:resource->values) {
+                const int bit=resource->variable+entry.value-1;
+                if(Word(entity+0x2c4+4*(bit/32))&(1u<<(bit%32))){value=entry.value;++set;}
+            }
+            if(set>1)return {HypeAvailability::Unavailable,-1,"Unavailable: more than one value flag is set."};
+            if(!set)value=0;
+            text=value?PaletteData::FindResourceValue(*resource,value)->label:"none";
+        } else {
+            float sample=0;auto bytes=Read(entity+4*resource->variable,4);memcpy(&sample,bytes.data(),4);
+            const auto current=PaletteData::ResourceCountValue(*resource,sample);
+            if(!current)return {HypeAvailability::Unavailable,-1,"Unavailable: resource sample outside the validated range."};
+            value=*current;const auto entry=PaletteData::FindResourceValue(*resource,value);
+            text=entry?entry->label:"none (empty)";
+        }
+        if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(entity+0x330)!=data.actor || Word(data.actor+0x328)!=data.palette)return {};
+        return {HypeAvailability::Available,value,std::string("Available: ")+resource->label+" is "+text+"."};
+    } catch(...) {return {};}
+}
 inline void ValidateCharacterMoveSupport(const Character& c,const AppearanceContext& data,const std::string& id) {
     const auto move=PaletteData::FindCharacterMove(id);
     if(!move || move->character!=c.Char_Name)throw std::runtime_error("Unsupported: no mapped move for this character.");
@@ -114,6 +167,14 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
     if(settings.links.empty()) throw std::runtime_error("Add at least one transformed color link.");
     ValidateLinks(data,settings.links,settings.shadeMask);
     if((int)settings.mode<0 || (int)settings.mode>2) throw std::runtime_error("Invalid transformation preview mode.");
+    if(!settings.resourceId.empty() || settings.resourceValue!=-1) {
+        if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
+        const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
+        if(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())throw std::runtime_error("Unsupported: this resource requires the synchronized DLL host.");
+        const auto sample=ReadResourceProvider(c,data,settings.resourceId);
+        if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
+        return;
+    }
     if(!settings.moveId.empty()) {
         if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty())throw std::runtime_error("Character moves cannot combine with other triggers or live overrides.");
         ValidateCharacterMoveSupport(c,data,settings.moveId);return;
@@ -129,6 +190,26 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
         throw std::runtime_error("Automatic activation is validated for Annie and Filia Color 30 only. Use a manual preview here.");
 }
 inline DWORD TransformCondition(const Character& c,const TransformSettings& settings,int rangeIndex=0,DWORD contextGate=0) {
+    if(!settings.resourceId.empty()) {
+        const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
+        if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
+            // Flag bit != 0: the live-validated Filia Color 30 shape (kind 0x20, opcode 0x15).
+            Bytes node(48);node[0]=0x20;float flag=(float)(resource.variable+settings.resourceValue-1);memcpy(node.data()+4,&flag,4);
+            node[24]=1;node[32]=0x15;const DWORD memory=Allocate(node.size());Write(memory,node);return memory;
+        }
+        if(resource.encoding==PaletteData::ResourceEncoding::Count) {
+            // Lower bound, then exclusive upper bound, as Beowulf Hype. NaN fails both.
+            DWORD next=0;const auto comparisons=PaletteData::ResourceComparisons(resource,settings.resourceValue);
+            for(auto it=comparisons.rbegin();it!=comparisons.rend();++it) {
+                Bytes node(48);node[0]=1;Put(node,4,resource.variable);memcpy(node.data()+20,&it->rhs,4);
+                node[24]=1;Put(node,28,next);node[32]=static_cast<unsigned char>(it->opcode);
+                const DWORD memory=Allocate(node.size());Write(memory,node);next=memory;
+            }
+            return next;
+        }
+        if(!contextGate)throw std::runtime_error("Missing computed resource gate.");
+        return contextGate;
+    }
     if(!settings.moveId.empty()) {
         const auto move=PaletteData::FindCharacterMove(settings.moveId);
         if(!move || move->character!=c.Char_Name || rangeIndex<0 || rangeIndex>=(int)move->ranges.size())throw std::runtime_error("Unsupported character move predicate.");
@@ -200,6 +281,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     for(const auto& settings:assignment.transformations) {
         ValidateTransformation(c,data,settings);
         rules.push_back({settings.links,settings.shadeMask,(int)settings.mode,settings.activationTag,"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
+        rules.back().resourceId=settings.resourceId;rules.back().resourceValue=settings.resourceValue;
     }
     PaletteData::ValidateRuleConflicts(rules);
     ValidateLinks(data,assignment.staticLinks,assignment.staticMask);
@@ -211,7 +293,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     memcpy(&begin,assignment.original.header.data(),4); memcpy(&end,assignment.original.header.data()+4,4);
     if(end<begin || (end-begin)%44 || end-begin>44*1024) throw std::runtime_error("Unsupported native color-link vector.");
     const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules);
-    auto installing=assignment;installing.contextGates.clear();installing.contextTable=nullptr;installing.contextCharacter=c.Char_Name;installing.paletteIndex=c.Current_Pallete_Num;
+    auto installing=assignment;installing.contextGates.clear();installing.resourceGates.clear();installing.contextTable=nullptr;installing.contextCharacter=c.Char_Name;installing.paletteIndex=c.Current_Pallete_Num;
     Bytes records;
     for(auto entry:plan) {
         if(entry.conditionRule>=0) {
@@ -219,7 +301,13 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
             // records. Each record must own its complete independent graph.
             const auto& settings=assignment.transformations.at(entry.conditionRule);const auto move=PaletteData::FindCharacterMove(settings.moveId);
             DWORD gate=0;
-            if(move && move->contextual) {
+            const auto resource=PaletteData::FindCharacterResource(settings.resourceId);
+            if(resource && resource->encoding==PaletteData::ResourceEncoding::ComputedDigit) {
+                // DLL-owned gate: literal operand at +4, compared >= 1.0. Starts closed.
+                Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;node[32]=0x13;
+                gate=Allocate(node.size());Write(gate,node);
+                installing.resourceGates.push_back({gate+4,settings.resourceId,settings.resourceValue});
+            } else if(move && move->contextual) {
                 if(!moveContextHooks.table)throw std::runtime_error("Move context table provider missing.");
                 if(!installing.contextTable)installing.contextTable=moveContextHooks.table(c.Char_Name);
                 const int route=installing.contextTable?installing.contextTable->Find(settings.moveId):-1;

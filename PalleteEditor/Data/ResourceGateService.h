@@ -1,0 +1,83 @@
+#pragma once
+#include "CharacterResources.h"
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace PaletteData {
+// One DLL-owned float gate per computed resource rule record. The native predicate
+// compares the gate with 1.0, so 0.0 keeps the rule inactive.
+struct ResourceGate {
+    uintptr_t address=0;
+    std::string resource;
+    int value=-1;
+    bool state=false,known=false;
+};
+struct ResourceBinding {
+    uintptr_t actor=0,palette=0,headerAddress=0;
+    int slot=-1,paletteIndex=-1;
+    std::string character;
+    std::array<unsigned char,12> header{};
+    std::vector<ResourceGate> gates;
+};
+struct ResourceFrame {
+    uintptr_t actor=0,palette=0,entity=0;
+    int slot=-1,paletteIndex=-1;
+    const char* character=nullptr;
+};
+// Computes gates at the appearance evaluator entry, immediately before the native
+// predicates read them. Reads only the evaluating fighter's own entity; writes only
+// caller-owned gates, and only when a value changes. Invalid samples close the gates.
+class ResourceGateService {
+    std::vector<ResourceBinding> bindings;
+    template<class Writer>static bool Gate(ResourceGate& gate,bool value,Writer& write) {
+        if(gate.known && gate.state==value)return true;
+        if(!write(gate.address,value?1.f:0.f)){gate.known=false;return false;}
+        gate.state=value;gate.known=true;return true;
+    }
+public:
+    // Teardown may already have released the native graph. Do not touch its gates.
+    void Suspend(int slot=-1) noexcept {
+        for(auto& binding:bindings)if(slot<0 || binding.slot==slot)for(auto& gate:binding.gates)gate.known=false;
+    }
+    void Abandon() noexcept {bindings.clear();}
+    void Replace(std::vector<ResourceBinding> next) {
+        for(auto& binding:next) {
+            if(!binding.actor || !binding.palette || !binding.headerAddress || binding.slot<0 || binding.slot>=6 || binding.paletteIndex<0 || binding.character.empty())throw std::runtime_error("Invalid resource gate binding.");
+            for(auto& gate:binding.gates) {
+                const auto resource=FindCharacterResource(gate.resource);
+                if(!gate.address || !resource || resource->encoding!=ResourceEncoding::ComputedDigit || resource->character!=binding.character || !FindResourceValue(*resource,gate.value))throw std::runtime_error("Invalid resource gate.");
+                gate.known=false;
+            }
+        }
+        bindings=std::move(next);
+    }
+    bool HasActor(uintptr_t actor,uintptr_t palette) const {
+        return std::any_of(bindings.begin(),bindings.end(),[&](const auto& binding){return binding.actor==actor && binding.palette==palette;});
+    }
+    const std::vector<ResourceBinding>& Bindings() const {return bindings;}
+    // sample(entity,variable) returns the float at entity+4*variable, or nullopt if unreadable.
+    template<class Sample,class HeaderLive,class Writer>void Observe(const ResourceFrame& frame,Sample sample,HeaderLive live,Writer write) {
+        if(!frame.actor || !frame.palette || !frame.entity || frame.slot<0 || frame.slot>=6 || !frame.character || frame.paletteIndex<0){Suspend();return;}
+        bool ok=true;
+        for(auto& binding:bindings)if(binding.slot==frame.slot && binding.actor==frame.actor && binding.palette==frame.palette) {
+            if(!live(binding.headerAddress,binding.header)){for(auto& gate:binding.gates)gate.known=false;continue;}
+            const bool valid=binding.character==frame.character && binding.paletteIndex==frame.paletteIndex;
+            for(auto& gate:binding.gates) {
+                bool active=false;
+                if(valid) {
+                    const auto& resource=*FindCharacterResource(gate.resource);
+                    const std::optional<float> value=sample(frame.entity,resource.variable);
+                    active=value && ComputedResourceActive(resource,gate.value,*value);
+                }
+                ok=Gate(gate,active,write) && ok;
+            }
+        }
+        if(!ok)for(auto& binding:bindings)if(binding.slot==frame.slot && binding.actor==frame.actor && binding.palette==frame.palette)
+            for(auto& gate:binding.gates)if(live(binding.headerAddress,binding.header))Gate(gate,false,write);else gate.known=false;
+    }
+};
+}
