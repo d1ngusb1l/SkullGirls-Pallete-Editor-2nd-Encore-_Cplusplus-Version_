@@ -1,4 +1,4 @@
-# Versioned `.pal` format (V1/V2/V3/V4)
+# Versioned `.pal` format (V1–V8)
 
 V1 retains the existing `.pal` extension and binary prefix. The new reader accepts plain legacy files and files with the optional V1 effect block. Existing readers can read the colors from an extended file, because the added block follows the fields they already read. Saving through an older editor strips the extra block and loses its advanced assignments.
 
@@ -222,3 +222,43 @@ one rule effect. V1–V6 files carrying either and V7 files with neither are
 rejected. **Export legacy
 colors only** drops the effect. It is drawn by the DLL's line shaders and never
 written to game memory. Evidence and limits: LINE-EFFECTS.md.
+
+## V8 character-resource predicates
+
+A document containing a character-resource rule saves as schema **8**; documents
+without one keep V3–V7, and a V8 document without one is rejected. A rule carries:
+
+```json
+"predicate": {"provider": "character-resource", "resource": "black-dahlia/next-round", "value": 2}
+```
+
+`resource` must be one of the allowlisted IDs below, for the document's character,
+and `value` must be in its domain. Additional fields (variables, offsets), unknown
+resources, other characters, V1–V7 files carrying the provider, and mixtures with
+`activationTag`, `legacyTrigger`, a non-automatic `previewMode`, Hype or a move are
+rejected. Legacy transformation presets cannot carry the predicate.
+
+| `resource` | Character | `value` | Native encoding |
+| --- | --- | --- | --- |
+| `valentine/loaded-vial` | Valentine | 1 A (purple), 2 B (green), 3 C (orange) | entity flag 22+value ≠ 0 |
+| `valentine/vial-count` | Valentine | 0–3 | variable 0x63 ≥ v and < v+1 |
+| `squigly/punch-charge` | Squigly | 1 stored | entity flag 15 ≠ 0 |
+| `squigly/kick-charge` | Squigly | 1 stored | entity flag 16 ≠ 0 |
+| `black-dahlia/rounds` | BlackDahlia | 0–6 | variable 0x63 ≥ v·10⁶ and < (v+1)·10⁶ |
+| `black-dahlia/next-round` | BlackDahlia | 1 regular, 2 buckshot, 3 laser, 4 fire, 5 ice, 6 electric | DLL-computed gate ≥ 1 |
+
+Different values of the same resource are mutually exclusive, so their rules may
+overlap on the same source and shades. Different resources, and resource rules mixed
+with tags, moves or Hype, are rejected on overlap, including disabled rules.
+
+Flag predicates use the shape of the live-validated Filia Color 30 trigger (kind 0x20,
+opcode 0x15). Counts use the ≥/< pair validated by Beowulf Hype, so NaN and negative
+samples match nothing. `black-dahlia/next-round` is the last digit of Black Dahlia's
+packed ammo value, which a native comparison cannot isolate. The DLL computes it at the
+appearance evaluator entry, as for shared-phase moves, and writes 1 or 0 into a gate
+node it owns; the native predicate reads that gate. An empty cylinder or an invalid
+sample closes every gate. It requires the synchronized DLL host.
+
+The provider is restricted to build 26588330 and checks actor ownership before Apply.
+Sampled values, gate addresses and local viewer simulation are never serialized.
+Evidence: CHARACTER-RESOURCE-INVESTIGATION.md.

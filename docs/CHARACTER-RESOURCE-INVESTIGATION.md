@@ -337,3 +337,30 @@ shots; they came out in load order. Type digits, user-labelled:
   left it at 6, and other moves (animations 106/107) overwrite it with 1-3, so it is
   only meaningful during a gunshot. `0xa8`/`0xb0` are scratch values reused per frame.
 - No variable holding the next round between shots was found.
+
+## Enabled providers (schema V8)
+
+Implemented after the evidence above; offline tests pass, in-game palette validation
+pending. Catalog: `PalleteEditor/Data/CharacterResources.h`.
+
+| Resource | Basis | Encoding |
+| --- | --- | --- |
+| `valentine/loaded-vial` | flags 23/24/25, one-hot, both mirrors | flag ≠ 0 (Filia shape) |
+| `valentine/vial-count` | `0x63` integer 0-3, both mirrors | ≥ v, < v+1 |
+| `squigly/punch-charge`, `squigly/kick-charge` | flags 15/16, both mirrors | flag ≠ 0 |
+| `black-dahlia/rounds` | `0x63` millions digit, both mirrors | ≥ v·10⁶, < (v+1)·10⁶ |
+| `black-dahlia/next-round` | `0x63 mod 10`, labels from the user's load order | DLL-computed gate |
+
+`black-dahlia/next-round` meets the packed-field stop condition for a native
+comparison. At the user's request it is computed instead by the DLL, using the
+synchronized evaluator-entry observer already used by shared-phase moves: the gate is
+written only when its value changes, into a node the DLL allocated, never into game
+state, and the redirect table is not rewritten. The game's own gun display uses
+separate per-chamber effect objects (child table 35, `FX_Ammo_*`) that are outside the
+fighter-entity table; they were not needed.
+
+Still open: Valentine's `DHC_Out_ClearLoadedPoisons` and the in-match next-round
+reset; Black Dahlia's reload behaviour after mixed loads; and the in-game checks
+listed in the prompt (visible rule and rule-linked line effect per resource, mirrors,
+tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
+reset, legacy files).
