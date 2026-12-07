@@ -391,3 +391,17 @@ CLAUDE.md
 .claude/
 .codex/
 .cursor/
+
+# Third-party SDK binaries, archives, game files and dumps
+*.dll
+*.so
+*.dylib
+*.exp
+*.lib
+*.zip
+*.7z
+*.dmp
+*.gfs
+*.dds
+DllEditor/PalleteEditor/lib/steam/
+DllEditor/PalleteEditor/steam/lib/
