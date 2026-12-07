@@ -277,7 +277,7 @@ def write_definitions(report, source):
     pending = sum(sum(not m["available"] for m in c["moves"]) for c in report["characters"])
     summary = ["# Roster move coverage", "", "Generated from the researched local FOIT catalogue by `scripts/build-roster-moves.py`.",
                "These are authored-data mappings, not blanket gameplay verification. The original",
-               "Beowulf Chair Toss and Gigantic Arm passed the user's gameplay checks.", "",
+               "Beowulf Chair Toss and Gigantic Arm passed the maintainer's gameplay checks.", "",
                f"The catalogue contains **{available} stateless families across all 18 characters**.",
                f"A further **{pending} shared-phase families** require synchronized per-fighter route tracking",
                f"in the DLL host, for {available + pending} selectable families. They remain unavailable in the standalone",

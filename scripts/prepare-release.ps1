@@ -6,7 +6,7 @@ Push-Location $repoRoot
 try {
     if(@(& git status --porcelain).Count){throw 'Commit or set aside source changes before preparing release assets.'}
     $revision=(& git rev-parse HEAD).Trim()
-    # Prompts, private files, secrets and local paths must not reach the source archive.
+    # Task notes, private files, secrets and local paths must not reach the source archive.
     & "$PSScriptRoot/check-release-hygiene.ps1" -Revision $revision
     if($LASTEXITCODE -ne 0){throw 'Release hygiene check failed for the source tree.'}
     $versionHeader=Get-Content -LiteralPath 'ReleaseVersion.h' -Raw

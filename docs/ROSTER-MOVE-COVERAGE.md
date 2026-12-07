@@ -2,7 +2,7 @@
 
 Generated from the researched local FOIT catalogue by `scripts/build-roster-moves.py`.
 These are authored-data mappings, not blanket gameplay verification. The original
-Beowulf Chair Toss and Gigantic Arm passed the user's gameplay checks.
+Beowulf Chair Toss and Gigantic Arm passed the maintainer's gameplay checks.
 
 The catalogue contains **573 stateless families across all 18 characters**.
 A further **15 shared-phase families** require synchronized per-fighter route tracking

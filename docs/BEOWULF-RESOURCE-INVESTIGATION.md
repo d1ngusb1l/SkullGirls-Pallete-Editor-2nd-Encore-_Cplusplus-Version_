@@ -1,7 +1,7 @@
 # Beowulf resource evidence — read-only first pass
 
 Initial status: **Unsupported**. The archive-only phase enabled no Hype runtime predicate.
-The controlled continuation and validation implementation are described below.
+The controlled runtime pass and validation implementation are described below.
 No resource value was written, no gameplay script was executed and no offset,
 field type, resource range or comparison opcode was guessed.
 
@@ -51,7 +51,7 @@ appearance changes without per-sample allocations. Neither path is ready.
 
 ## Controlled observation protocol for the next pass
 
-After a candidate access path is verified, ask the user to produce baseline,
+After a candidate access path is verified, ask the maintainer to produce baseline,
 resource gain, threshold crossing, activation/spending, expiration/cancel,
 tag-out/return, fresh match and mirrors on different teams. Capture repeated
 traces and counterexamples. Distinguish resource amount and availability from
@@ -68,7 +68,7 @@ must follow evidence. Isolated manual simulation remains separate from live read
 Other characters' resources are research candidates requiring the same validation.
 
 
-## Controlled runtime continuation
+## Controlled runtime pass
 
 The existing local native decompiler records were re-inspected:
 `0048bf30` resolves ordinary kind-1 script operands as float32 at
@@ -97,7 +97,7 @@ co-occurrence was not treated as a resource identity. Raw traces and process
 pointers remain in ignored build/. The initial gain trace began after that taunt's
 resource update; the repeat/mirror traces captured the change itself.
 
-The user chose **distinct appearances for completed Hype levels 0, 1, 2, 3**, not
+The maintainer chose **distinct appearances for completed Hype levels 0, 1, 2, 3**, not
 an assumed persistent boost after spending. Fractional amounts were observed in
 prior uncontrolled actions; completed-level intervals are therefore [0,1), [1,2),
 [2,3), and exactly 3. No independent persistent mode or expiry semantics have been

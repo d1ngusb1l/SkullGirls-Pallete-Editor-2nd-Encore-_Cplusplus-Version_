@@ -4,7 +4,7 @@
 #   -Revision <rev>    every file in a commit, i.e. the source archive (CI, prepare-release)
 #   -Binary <paths>    built binaries: no embedded local build or user-profile paths
 #
-# Tracked files must not contain agent prompts or agent configuration, build outputs or
+# Tracked files must not contain task notes or tool configuration, build outputs or
 # third-party binaries, private settings, secrets, e-mail addresses, absolute user-profile
 # paths, or the names of this machine's user, computer or workspace folder. A line can opt
 # out of the content checks with the marker "release-hygiene: allow" and a stated reason.
@@ -32,7 +32,7 @@ $vendored='^(PalleteEditor|DllEditor/PalleteEditor)/Include/'
 
 $pathRules=[ordered]@{
     'prompt or task-brief file'='(?i)(^|/)[^/]*prompt[^/]*$'
-    'agent configuration'='(?i)(^|/)(AGENTS|CLAUDE|GEMINI|COPILOT|CODEX)\.md$|(?i)(^|/)\.(claude|codex|cursor|aider[^/]*|continue|windsurf)(/|$)'
+    'tool configuration'='(?i)(^|/)(AGENTS|CLAUDE|GEMINI|COPILOT|CODEX)\.md$|(?i)(^|/)\.(claude|codex|cursor|aider[^/]*|continue|windsurf)(/|$)'
     'build output or binary'='(?i)\.(dll|exe|lib|exp|pdb|obj|ilk|idb|so|dylib|a|pyc|pyo|bin|gfs|zip|7z|rar|tar|gz|msi)$|(?i)(^|/)(__pycache__|build|dist|x64|Release|Debug)/'
     'private settings or palette'='(?i)(^|/)(PaletteEditorConfig|PaletteEditorDLLConfig)\.json$|(?i)\.(pal|tbl)$|(?i)(^|/)persistence-test-files/'
     'secret material'='(?i)(^|/)\.env(\.|$)|(?i)\.(pem|key|pfx|p12|snk|keystore)$|(?i)(^|/)id_(rsa|ed25519|ecdsa)'

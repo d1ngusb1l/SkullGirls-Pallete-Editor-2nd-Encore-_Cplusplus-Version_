@@ -8,14 +8,14 @@ only implemented resource provider; this work introduces no resource investigati
 
 The roster extension now provides **570 mapped families across all 18 characters**,
 with category filtering for normals, specials, supers, throws and other attacks.
-The user confirmed both original Beowulf mappings work. **15 shared-phase families
+The maintainer confirmed both original Beowulf mappings work. **15 shared-phase families
 remain unavailable**, and authored mapping coverage is not blanket gameplay proof.
 The full all-attacks goal is still active. See [coverage](ROSTER-MOVE-COVERAGE.md)
 and the [move-context investigation](MOVE-CONTEXT-INVESTIGATION.md).
 
 ## Implemented
 
-`scripts/prepare-move-catalog.py` builds a metadata-only catalogue from the user's
+`scripts/prepare-move-catalog.py` builds a metadata-only catalogue from the maintainer's
 local archives, using the existing bounded FOIT reader. The reader now optionally
 retains root animation IDs, raw tag hashes, successor links, conditional transition
 targets and source-frame counts. Existing preview output and timing are unchanged.
@@ -125,14 +125,14 @@ tests, and diff whitespace checks. Independent Pillow decoding confirmed export
 fixtures and a local move-color snapshot after the simulation state changed.
 The DLL inspection reported all four networking/lobby/Steam/protocol checks False.
 
-Gameplay testing of this DLL is delegated to the user. No new in-game duration,
+Gameplay testing of this DLL is delegated to the maintainer. No new in-game duration,
 interruption, mirror, tag/assist, save/Autoload or device-transition result is
 claimed for the move predicates. Other characters have metadata coverage but no
 enabled whole-move mappings yet. Existing resource support remains Beowulf Hype.
 
 ## Roster validation build
 
-The user subsequently confirmed both original Beowulf moves worked. The roster
+The maintainer subsequently confirmed both original Beowulf moves worked. The roster
 extension contains 570 selectable families across all 18 characters, with 15
 shared-phase families withheld pending context support. Table bounds are now
 per-character; the V5 schema and original two stable IDs are unchanged.
@@ -140,7 +140,7 @@ per-character; the V5 schema and original two stable IDs are unchanged.
 Installed DLL SHA-256:
 `11105B9FDDB7280F25171A28C77C06A8393ECC745E167BCCF2DBB94A5086D51D`.
 An initial installation attempt detected a running game and changed no DLL. After
-the user closed it, the process check passed, the previous DLL was backed up and
+the maintainer closed it, the process check passed, the previous DLL was backed up and
 the installed hash matched the build.
 
 Verification passed: required build with 2441 palette/schema/legacy/atomic checks;

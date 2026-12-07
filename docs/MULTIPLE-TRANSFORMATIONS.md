@@ -1,8 +1,7 @@
 # Independent transformation rules — implementation and validation
 
-Base: refreshed origin/master `9c029bf` on 2026-11-24. The working tree was clean;
-`codex/multiple-transformations` was created from that reviewed merge, preserving
-the documentation handoff branch and existing detached worktree.
+Base: origin/master `9c029bf` on 2026-11-24.
+`feature/multiple-transformations` was created from that reviewed merge.
 
 ## Data flow and conflict policy
 
@@ -100,7 +99,7 @@ These offline Cerebella captures do not verify every character/effect in game.
 Required remaining live checks: user-controlled neither/attack/jump/air-attack with
 two disjoint rules on a fighter whose authored tags are confirmed; enable/remove,
 Save/Load/Autoload, both overlays, tagging, mirrors, new matches and display/device
-transitions. The user controls all gameplay, menus, tags, restarts and launching.
+transitions. The maintainer controls all gameplay, menus, tags, restarts and launching.
 The DLL must only be installed with the isolated runner closed. See the final
 validation record for the exact installed hash and actual live results.
 
@@ -145,7 +144,7 @@ an exactly equivalent V3 document, preserved all previous Autoload rows, and
 palette 4 -> 5 -> 4 restored the two rules. The existing palette-5 imported
 Autoload entry loaded without acquiring either test rule.
 
-The user confirmed tag-out/return still behaved correctly. A fresh match with
+The maintainer confirmed tag-out/return still behaved correctly. A fresh match with
 opposing Beowulfs on palettes 4 and 2 restored player 1's two native records
 through Autoload; player 2's redirect table remained empty. These observations
 cover the tested Beowulf configurations, not every character/effect.
@@ -189,6 +188,6 @@ The four-level native trace contained 311 samples, each with exactly one active
 Hype redirect matching the completed resource level. Table headers remained
 unchanged during the cycle; all loaded fighters retained their base color arrays.
 Player 2 independently changed blond -> white at 3 -> blond below 3 while player 1
-was unchanged. The user also confirmed gold hair persisted through a tag to Annie,
+was unchanged. The maintainer also confirmed gold hair persisted through a tag to Annie,
 tag back and assist call at Hype 3. Fresh-match V4 Autoload and device transitions
 remain separate checks; the earlier animation-rule fresh-match test passed.

@@ -54,7 +54,7 @@ Trail mode does not read the main draw. For each trail draw it binds a generated
 - `anchor`: 0 keeps the texture fixed in world space; 1 anchors it to the origin set in c8 (currently 0).
 - `hueDegrees`, `hueSpeed` (degrees per second): hue-shift the whole trail, optionally animated.
 
-Live result, November 30, 2026: `{"mode":"trail","texture":"Space","blend":1,"seconds":30}` modified all 18,000 trail draws (9,000 per player trail palette, five afterimages per player per frame) with none skipped. The user saw the Space starfield on the trail.
+Live result, November 30, 2026: `{"mode":"trail","texture":"Space","blend":1,"seconds":30}` modified all 18,000 trail draws (9,000 per player trail palette, five afterimages per player per frame) with none skipped. The maintainer saw the Space starfield on the trail.
 
 Variants, 15 seconds each, all trails, about 9,000 trail draws modified per run:
 
@@ -74,7 +74,7 @@ The trail palette has the same group rows as the main palette. Each row is a **d
 
 `"slot": n` restricts the effect to trails whose palette texture contains both of that slot's shadow colors (±3 per channel, either red/blue byte order), rechecked every 500 ms per texture. This is independent of draw order. If two players use identical shadow colors, both trails match.
 
-Live result: P1 Peacock (palette 9) and P2 Peacock (palette 10) with different shadow colors. The dump matched trail `af02f20` to slot 0 and `af03860` to slot 3. `{"mode":"trail","texture":"Space","blend":1,"slot":0,"seconds":20}` modified all 6,120 of P1's trail draws and none of P2's 6,000. The user saw stars on P1's trail only, with no flicker.
+Live result: P1 Peacock (palette 9) and P2 Peacock (palette 10) with different shadow colors. The dump matched trail `af02f20` to slot 0 and `af03860` to slot 3. `{"mode":"trail","texture":"Space","blend":1,"slot":0,"seconds":20}` modified all 6,120 of P1's trail draws and none of P2's 6,000. The maintainer saw stars on P1's trail only, with no flicker.
 
 A real super with the always-on patch off and palette switches were later verified with the production feature (below); device reset is untested.
 
@@ -87,7 +87,7 @@ The editor exposes this as **Advanced → Super shadow trail** (DllEditor README
 - `AdvancedPalette::Tick` sends every slot's live shadow colors and effect to `TrailShadowEffects` each frame, so palette switches take effect immediately.
 - `DirectXWrapper/TrailShadowEffects.inl` wraps DrawPrimitive. It acts only on the native SuperShadow shader. It matches the bound trail palette to the slot whose two shadow colors it contains (cached 250 ms per texture, reset when slot inputs change). It skips a trail that matches several slots with different effects. It binds the generated group table, the overlay texture and c4–c10 under a state block. GPU resources are released on device reset.
 
-Live verification, December 1, 2026, isolated runner, validation DLL with the feature. The user confirmed each step:
+Live verification, December 1, 2026, isolated runner, validation DLL with the feature. The maintainer confirmed each step:
 
 1. Space applied to P1's trail showed stars on P1's trail only; P2's trail and both fighters stayed normal.
 2. Multiply, recolor and hue speed each applied as expected.

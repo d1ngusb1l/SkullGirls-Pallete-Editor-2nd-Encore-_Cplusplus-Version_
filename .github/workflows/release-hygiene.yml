@@ -12,6 +12,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check tracked files for prompts, private files, secrets and local paths
+      - name: Check tracked files for task notes, private files, secrets and local paths
         shell: powershell
         run: ./scripts/check-release-hygiene.ps1 -Revision HEAD

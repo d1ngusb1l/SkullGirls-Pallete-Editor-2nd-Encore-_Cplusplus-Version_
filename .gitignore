@@ -381,7 +381,7 @@ FodyWeavers.xsd
 # Test project intermediate and executable output
 /tests/build/
 
-# Agent prompts, task briefs and agent configuration stay local (see scripts/check-release-hygiene.ps1).
+# Personal task notes and tool configuration stay local (see scripts/check-release-hygiene.ps1).
 *PROMPT*.md
 *PROMPT*.txt
 *prompt*.md

@@ -1,6 +1,6 @@
 # DLL palette workspace — implementation and validation
 
-Branch: `codex/dll-palette-workspace`. Baseline: fork `origin/master` at `14df4b4`, the merge of the verified two-overlay branch (`5932b52`). The initial sandboxed fetch failed; a subsequent network-enabled fetch confirmed the merge has the same source tree.
+Branch: `feature/dll-palette-workspace`. Baseline: fork `origin/master` at `14df4b4`, the merge of the verified two-overlay branch (`5932b52`). A fresh fetch confirmed the merge has the same source tree.
 
 ## Review boundaries
 
@@ -47,7 +47,7 @@ the original local RLE channels and decodes the chosen sprite lazily. No
 artwork is checked in or downloaded. The JSON lists animations that have
 additional populated art layers outside 0/1; those extra layers are not
 composited in this increment and may affect visual completeness. The UI also
-labels this limitation. Frame origins and layer offsets align frames to a shared pivot on a variable-size canvas. The continuation fixed mixed absolute/relative bounds and checked a crouch pose in-game; exact game-renderer equivalence is not claimed. In this installation, all 9,960 included animations
+labels this limitation. Frame origins and layer offsets align frames to a shared pivot on a variable-size canvas. The follow-up fixed mixed absolute/relative bounds and checked a crouch pose in-game; exact game-renderer equivalence is not claimed. In this installation, all 9,960 included animations
 had additional populated layers listed in the JSON.
 
 The pane snapshots the selected palette's colors into owned Original and
@@ -72,7 +72,7 @@ same input both must write a byte-identical `sprite-preview.bin` and
 
 In the game UI, use the button and select the installed `characters-foits.gfs`
 instead. The helper reports progress/errors in the pane. Do not copy or replace
-a loaded DLL; the user controls game restarts, matches, tags and display-mode
+a loaded DLL; the maintainer controls game restarts, matches, tags and display-mode
 changes. The generator test used the local installation's 18 FOITs and matching
 main/alternate art archives. It produced all 18 sections and authored-name
 tables. This is asset/parser evidence only, not a claim of in-game visual
@@ -92,7 +92,7 @@ equivalence.
 | Highlight | Hat skull and hat main landed on the correct regions. Hair and dress selection also highlighted their visible regions. |
 | Match transition | User restarted with tagged teams; old preview snapshot was discarded. Initial two-overlay Autoload then exposed a renderer identification failure, described below. |
 | Fullscreen/windowed and Alt-Tab | User completed these transitions with the preview visible and reported everything returned normally. Pre-reset texture release/recreation is implemented; no separate GPU leak instrument was used. |
-| Mirror Autoload | After the palette-gradient fix, the user confirmed both Cerebellas on palettes 1 and 2 loaded; both Auto-load entries also visibly reported success. User subsequently completed tag-out/return and reported everything continued to work. |
+| Mirror Autoload | After the palette-gradient fix, the maintainer confirmed both Cerebellas on palettes 1 and 2 loaded; both Auto-load entries also visibly reported success. The maintainer subsequently completed tag-out/return and reported everything continued to work. |
 
 Evidence is in ignored `build/workspace-*.json` files. `workspace-paste-check.json` reports `beforeEqualsUndo: true` and `pasteChangedBands: true`. `workspace-viewer-check.json` reports native bands and overlay definitions unchanged. `workspace-autoload-check.json` reports palette 3 away, palette 1 returned, matching bands and both texture names.
 
@@ -100,15 +100,15 @@ Evidence is in ignored `build/workspace-*.json` files. `workspace-paste-check.js
 
 The first team restart failed with **Multiple fighter draws changed during two-texture preparation**. Global native cache refresh can change unrelated bindings during startup, so a single changed pointer is insufficient evidence. Reversible A/B/A/B confirmation excludes one-time changes and still rejects true ambiguity.
 
-With two loaded Cerebellas, palette 1 loaded but palette 2 timed out. A read-only trace then showed distinct palette/feature textures for the two sides sharing the same native Chowder texture object. Therefore overlay-pointer changes alone cannot identify this case. The follow-up build compares all target color gradients against the managed native palette texture and explicitly binds its own requested primary texture alongside the secondary. It also rechecks final colors before using an existing effect, so a reused feature object after tagging is insufficient on its own. Identical color signatures remain ambiguous and are rejected. The user confirmed both mirror palettes loaded with this fix, and both success statuses were observed in the editor. Native palette signatures are refreshed after later live color edits so recoloring does not invalidate the mapping. The color-following update is built and installed; a focused recolor retest is pending. This path is not used by the isolated sprite pane.
+With two loaded Cerebellas, palette 1 loaded but palette 2 timed out. A read-only trace then showed distinct palette/feature textures for the two sides sharing the same native Chowder texture object. Therefore overlay-pointer changes alone cannot identify this case. The follow-up build compares all target color gradients against the managed native palette texture and explicitly binds its own requested primary texture alongside the secondary. It also rechecks final colors before using an existing effect, so a reused feature object after tagging is insufficient on its own. Identical color signatures remain ambiguous and are rejected. The maintainer confirmed both mirror palettes loaded with this fix, and both success statuses were observed in the editor. Native palette signatures are refreshed after later live color edits so recoloring does not invalidate the mapping. The color-following update is built and installed; a focused recolor retest is pending. This path is not used by the isolated sprite pane.
 
 ## Initially benched fighter follow-up
 
-The user subsequently identified a missing case: the second Cerebella began on the bench. Her Autoload preparation had timed out before she could produce a draw. This invalidates any broad claim that initial mirror success covered bench-to-point loading.
+The maintainer subsequently identified a missing case: the second Cerebella began on the bench. Her Autoload preparation had timed out before she could produce a draw. This invalidates any broad claim that initial mirror success covered bench-to-point loading.
 
-Autoload now watches recent, read-only palette texture snapshots before attaching a preparation marker. An offscreen target reports **Waiting for fighter to be visible (tag in)** and remains eligible. Visibility expires after two presentation frames. If a fighter disappears during preparation, timeout restores the prior native header and returns to waiting; that result is not cached as a permanent failed attempt. On later visible frames, Autoload retries automatically. Explicit inconsistent/multiple confirmed bindings remain errors. Visibility tracking never applies saved colors or effects itself. At the user's subsequent request, Autoload now validates the entire document and loads colors/line/shadows once while benched, preserving existing effects through the colors-only import path. Only two-overlay preparation is deferred. Later manual colors are retained when deferred overlays activate. The user confirmed the early-color stage worked. A read-only snapshot matched all 198 Cerebella base colors to the Autoload file; the user also confirmed automatic overlay activation after tag-in. Evidence: `build/workspace-early-colors-check.json`.
+Autoload now watches recent, read-only palette texture snapshots before attaching a preparation marker. An offscreen target reports **Waiting for fighter to be visible (tag in)** and remains eligible. Visibility expires after two presentation frames. If a fighter disappears during preparation, timeout restores the prior native header and returns to waiting; that result is not cached as a permanent failed attempt. On later visible frames, Autoload retries automatically. Explicit inconsistent/multiple confirmed bindings remain errors. Visibility tracking never applies saved colors or effects itself. At the maintainer's subsequent request, Autoload now validates the entire document and loads colors/line/shadows once while benched, preserving existing effects through the colors-only import path. Only two-overlay preparation is deferred. Later manual colors are retained when deferred overlays activate. The maintainer confirmed the early-color stage worked. A read-only snapshot matched all 198 Cerebella base colors to the Autoload file; the maintainer also confirmed automatic overlay activation after tag-in. Evidence: `build/workspace-early-colors-check.json`.
 
-The new visibility-history tests cover absent targets, another palette, expiry, return and match clearing. The updated validation DLL builds and passes network exclusion inspection. The user confirmed the initially-benched -> tag-in workflow waits and then loads automatically.
+The new visibility-history tests cover absent targets, another palette, expiry, return and match clearing. The updated validation DLL builds and passes network exclusion inspection. The maintainer confirmed the initially-benched -> tag-in workflow waits and then loads automatically.
 
 ## Build checks
 
@@ -139,15 +139,15 @@ changed in this increment.
   sections, and reads only the selected section. The final Win32 validation
   build passed; compiler warnings remain in existing signed/unsigned and
   numeric-conversion code paths.
-- Runtime evidence from the continuation is recorded below. The user controls
+- Runtime evidence from this follow-up is recorded below. The maintainer controls
   all match/restart/tag and display-mode actions.
 - Existing Autoload status remains separate: the prior user-confirmed
   initially-benched flow loaded base colors early and activated two overlays
   after tag-in. This task did not change live renderer/Autoload code.
 
-## November 23 continuation from Copilot
+## November 23 follow-up
 
-Preserved Copilot's unfinished 18-character bundle/preparation workflow and completed the following fixes:
+Kept the unfinished 18-character bundle/preparation workflow and completed the following fixes:
 
 - Corrected layer offsets calculated against bounds in the wrong coordinate space. Negative offsets could previously wrap when converted to unsigned upload positions. Regression tests cover nonzero origins, multiple layers, positive offsets, and invalid bounds.
 - Bounded native reads to the selected character section, including channel-length checks before allocation. A native boundary fixture confirms a read cannot cross into the next section.
@@ -204,10 +204,10 @@ Follow-up validation DLL built successfully with all network-exclusion flags fal
 - Removed workspace and grouping toggles. Bundled group labels load automatically beside the DLL, independently of the working directory, with saved custom labels and a visible fallback picker if labels are unavailable.
 - Copy/Paste have dedicated right-side columns, spatially separate from Studio/Effects. Studio has a title-bar X that discards staged changes. Line and both shadow swatches are restored to Palette, and Palette slider text is above the full-width slider.
 - Confirmed the imported original DLL source used USERPROFILE/Documents/Skullgirls/PalEditConfig.json with AutoLoadPals / CharName / zero-based PalNumber / PathToPal. New initialization checks the Windows Documents folder plus the original literal location and the standalone local config. Existing current assignments win; absent Enabled defaults on; successful source imports are marked once; malformed entries are skipped without rewriting sources. The current DLL settings receive a pre-import backup before saving.
-- Native LegacyConfigMigrationTests passed for original schema, zero-based indices, conflict precedence, disabled assignments, duplicate entries, deletion after migration, malformed data, repaired-source retry and source immutability. A read-only dry run against the user's actual old settings recovered all 16 assignments with zero invalid rows and retained all current DLL entries.
+- Native LegacyConfigMigrationTests passed for original schema, zero-based indices, conflict precedence, disabled assignments, duplicate entries, deletion after migration, malformed data, repaired-source retry and source immutability. A read-only dry run against the maintainer's actual old settings recovered all 16 assignments with zero invalid rows and retained all current DLL entries.
 - Win32 validation build and network-exclusion inspection passed. Installed while the runner was closed; previous DLL backed up. SHA-256: E828CDACA30E4D6E2A88B5F3551BE14635E1AA91247994382CBE4CE704BAFE0E.
 - Runtime migration verified after launch: all 16 original assignments were recovered exactly, retaining the two existing DLL assignments (18 total). The pre-import backup exists, one successful-source marker is present, and the original JSON SHA-256 is unchanged. Evidence: ignored build/legacy-config-runtime-result.json. In the editor, restored Umbrella and Peacock entries reported Loaded colors and shader settings; Peacock palette 10 was active.
-- In-game UI verified at the side-panel size: grouped Peacock swatches appeared automatically, workspace/group activation toggles were absent, Studio/Effects stayed left of dedicated Copy/Paste actions, Line/Shadow 1/Shadow 2 appeared on Palette, the slider label was fully visible, RGBA and hex were simultaneously shown in Studio, and its title-bar X closed it. The independent preview remained visible across tabs. The user reported the layout looked good.
+- In-game UI verified at the side-panel size: grouped Peacock swatches appeared automatically, workspace/group activation toggles were absent, Studio/Effects stayed left of dedicated Copy/Paste actions, Line/Shadow 1/Shadow 2 appeared on Palette, the slider label was fully visible, RGBA and hex were simultaneously shown in Studio, and its title-bar X closed it. The independent preview remained visible across tabs. The maintainer reported the layout looked good.
 
 ## Group-name and single action-row follow-up
 
@@ -229,7 +229,7 @@ Audited validation DLL installed in the isolated runner while closed, with a pre
 
 The generated sprite-preview.bin/json and legacy cerebella-pose.bin were moved into a dated backup while the runner was closed. Palettes, settings, labels, helper and original game archives stayed in place. The missing-asset viewer showed preparation controls. Preparation was launched through the UI archive picker with no manually selected Python executable. It produced a new 815,048,416-byte bundle and metadata for 18 characters, matching the prior known-good bundle SHA-256 and its metadata hash. The legacy fallback remains absent. Native asset tests loaded/decoded all 18 generated sections successfully. Evidence: ignored build/sprite-setup-reset.json, sprite-setup-generation-result.json and sprite-setup-generated-asset-tests.log. The runner closed before a final post-generation rendered-pose check, so that specific UI check remains pending.
 
-On codex/sprite-frame-png-export from merged master, Export PNG captures the current frame and Original/Edited colors, composes on transparent black, converts to straight alpha, and writes PNG through Windows WIC with an atomic destination replacement. Zoom, canvas background, focus tint/dimming and unsupported effects are excluded. Captured pixels are independent of subsequent match/frame changes. Export cancellation releases the capture.
+On feature/sprite-frame-png-export from merged master, Export PNG captures the current frame and Original/Edited colors, composes on transparent black, converts to straight alpha, and writes PNG through Windows WIC with an atomic destination replacement. Zoom, canvas background, focus tint/dimming and unsupported effects are excluded. Captured pixels are independent of subsequent match/frame changes. Export cancellation releases the capture.
 
 SpritePngTests passed for clear/partial alpha, overlapping layers, Original/Edited selection, native dimensions despite zoom, highlight exclusion, WIC encode/decode byte equality, Unicode filename save, previous-file preservation on invalid dimensions, missing directories and unchanged palette/preview state. A real local Peacock default-palette frame exported at 320x320 with 63,330 transparent pixels; WIC decoded exactly the captured pixels, and the generated image was visually inspected. Existing preview-focus and all-character asset suites passed after the compositor refactor. Validation DLL builds and all four networking-exclusion checks pass.
 

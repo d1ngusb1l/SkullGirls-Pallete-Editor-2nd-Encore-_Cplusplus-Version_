@@ -51,7 +51,7 @@ table owner and allocation-free steady-state operation.
 
 ## Controlled comparison and counterexample
 
-The user loaded Filia in Training and performed Updo, then two whiffed Fenrir
+The maintainer loaded Filia in Training and performed Updo, then two whiffed Fenrir
 Drive attempts. The read-only trace confirmed these paths with stable actor/entity
 ownership. Updo entered states 161 -> 164 -> 165 -> 166 -> 167 -> 168. Fenrir
 entered 182 -> 183 -> 184 -> 185 -> **167 -> 167 -> 168**. At first entry to 167,
@@ -184,11 +184,11 @@ Two live Filia palette-1 hair rules were applied through the editor: Trap Jaw
 copies Samson eye colors (gold), and Fenrir copies Samson mouth colors (pink).
 The editor reported both rules applied and the context status changed between
 Idle and Tracking move. Gold and pink appearances were observed during the
-user's actions, and the user confirmed the requested full-move behavior worked
+maintainer's actions, and the maintainer confirmed the requested full-move behavior worked
 perfectly, including the previously requested shared fall/landing comparison.
 This verifies the Filia case, not every contextual family or match transition.
 
-The user also reports that ground and air Scalpels transformations work and end
+The maintainer also reports that ground and air Scalpels transformations work and end
 before ordinary falling. A source-only origin reachability audit flags the three
 DioScalpels-named helper states (216-218): Alpha Blade and Flat Line have authored
 routes to them, while Dio Scalpels has no such route in the extracted graph.
@@ -244,7 +244,7 @@ The required standalone build and 2,520 compatibility checks, native ownership/
 teardown and large-vector regression, route/entry/service suites, 41 Python tests,
 PowerShell syntax and UIntPtr compatibility checks, and DLL/network-disabled
 inspection passed. The same Valentine test palette remains available locally.
-The user reloaded the same three-rule Valentine test palette and confirmed that
+The maintainer reloaded the same three-rule Valentine test palette and confirmed that
 returning from Training to character select no longer crashed. Before that exit,
 a read-only audit found 71 appearance records with predicates and no shared
 condition nodes; the previously shared Alpha Blade tail was no longer aliased.
@@ -258,7 +258,7 @@ the exit rejected the inactive match and captured no motion samples.
 The supplied Eliza test palette contains eight automatic move rules affecting
 nine Sekhmet bands. Its 99 generated redirect records cross the native 4096-byte
 large-vector threshold before adding any original records. The native palette
-decoder and round trip accepted the fixture. The user confirmed that Sekhmet's
+decoder and round trip accepted the fixture. The maintainer confirmed that Sekhmet's
 body colors followed the moves, restored at idle, and leaving Training for
 character select did not crash. No new DLL was needed for the alternate form.
 
@@ -271,7 +271,7 @@ root animation provider; it does not prove unobserved supers or every spawned
 entity behavior. The later ownership probe correctly rejected the inactive match.
 
 The first fixture deliberately recolored blood/anchor-blood effect bands as
-destination color banks, which also tinted the idle anchor blue/yellow. The user
+destination color banks, which also tinted the idle anchor blue/yellow. The maintainer
 reported that side effect while Sekhmet correctly remained default at idle. A
 separate clean-anchor fixture restores those original effect colors and uses
 Albus color banks instead. Its native decode/round trip passed and a byte-level
@@ -283,7 +283,7 @@ remain local and are not bundled into source or the PR.
 
 The two-rule test palette preserves every captured base color and borrows existing
 ramps: normal command throw gives blue hair, armored command throw pink-red hair,
-and idle retains the original light hair. The user confirmed the requested whiff /
+and idle retains the original light hair. The maintainer confirmed the requested whiff /
 successful-grab colors, shared finish, restoration, and return to character select
 all remained correct with no crash.
 
@@ -296,7 +296,7 @@ fixture, trace and ownership identifiers remain excluded from source.
 
 ## Big Band mirror validation and manual loading (2026-11-26)
 
-The user confirmed Brass Knuckles, Horncrush and the level-five super changed
+The maintainer confirmed Brass Knuckles, Horncrush and the level-five super changed
 colors during their moves, with neither Big Band changing the other fighter.
 The two manually loaded fixtures used different palette numbers and different
 rules. A read-only identity snapshot showed that the actors shared a physical
@@ -304,7 +304,7 @@ palette object, so physical asset identity alone must not enroll another actor.
 
 Changing player two to player one's palette number did not activate player one's
 manually loaded transformation. Explicitly loading the same fixture on both
-players made both work as expected. The user accepted and explicitly requested
+players made both work as expected. The maintainer accepted and explicitly requested
 this per-player opt-in behavior: these were manual loads after entering Training,
 not autoload palettes. Matching palette numbers must not implicitly copy or
 activate another player's setup. Existing autoload behavior is a separate path.
@@ -317,7 +317,7 @@ Big Band tag/assist and Training-exit behavior have not been separately confirme
 
 ## Black Dahlia and Beowulf gameplay confirmation
 
-The user confirmed that Black Dahlia Counter and Teleport and Beowulf Grab
+The maintainer confirmed that Black Dahlia Counter and Teleport and Beowulf Grab
 Mode Frog Splash and Three Wolf Moonsault work as expected. This confirmation
 does not cover Beowulf Tackle or separately establish interruption, assist,
 or Training-exit behavior for these cases.

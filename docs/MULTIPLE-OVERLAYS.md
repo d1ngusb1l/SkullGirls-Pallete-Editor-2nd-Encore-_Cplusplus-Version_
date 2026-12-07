@@ -16,7 +16,7 @@ The example targets Player 1 Peacock's hat main and dress main. `umbrella_veins`
 
 ## Observed results
 
-On November 21, 2026, the Player 1 Peacock Color 10 probe attached Water to hat main (native band 1) and Ravenous Veins (`umbrella_veins`) to dress main (band 15). A read-only live snapshot confirmed the two different native texture names. The user observed the same pattern on both groups. Reversing the two texture assignments produced Ravenous Veins on both groups. The earlier Fire/Water observation was visually inconclusive.
+On November 21, 2026, the Player 1 Peacock Color 10 probe attached Water to hat main (native band 1) and Ravenous Veins (`umbrella_veins`) to dress main (band 15). A read-only live snapshot confirmed the two different native texture names. The maintainer observed the same pattern on both groups. Reversing the two texture assignments produced Ravenous Veins on both groups. The earlier Fire/Water observation was visually inconclusive.
 
 This establishes that two disjoint native overlay records alone do not provide independent per-group textures in this tested draw. It suggests a shared texture binding; the exact resource-selection rule still needs tracing. Do not expose a multiple-texture production UI or change the saved format based on the vector-record count alone.
 
@@ -72,11 +72,11 @@ The validation DLL accepts overlay-draw.request.json. During the Water-only nati
 
 The band lookup stores texture selection in red and native tint in green. The replacement keeps the original lit shader constant register layout, including c30–c34 after removing the old shared tint uniform. The current prototype uses shared anchor and blend settings. Verify the picture and hit lighting in Training before adding editor controls or changing palette persistence.
 
-Live result on November 21, 2026: Player 1 Peacock Color 10 showed Water on hat main and Ravenous Veins on dress main simultaneously. The user confirmed both distinct patterns and the draw probe reported 1,182 successful substituted draws. The native probe verified restoration of the original overlay header. Hit lighting, palette switching, and reset coverage still need targeted tests. This result validates the lit character draw path on the tested runner.
+Live result on November 21, 2026: Player 1 Peacock Color 10 showed Water on hat main and Ravenous Veins on dress main simultaneously. The maintainer confirmed both distinct patterns and the draw probe reported 1,182 successful substituted draws. The native probe verified restoration of the original overlay header. Hit lighting, palette switching, and reset coverage still need targeted tests. This result validates the lit character draw path on the tested runner.
 
-The user also confirmed that neither group turned black under hit lighting during the live preview. Palette-switch and device-reset regression testing remains open. The validation DLL cancels its preview and releases captured textures on an editor palette change, a detected palette change for the selected character, a match change, or a D3D device reset.
+The maintainer also confirmed that neither group turned black under hit lighting during the live preview. Palette-switch and device-reset regression testing remains open. The validation DLL cancels its preview and releases captured textures on an editor palette change, a detected palette change for the selected character, a match change, or a D3D device reset.
 
-The palette switch test passed on Player 1 Peacock. During the two-texture preview the user switched from Color 10 to Color 1 and saw neither overlay carryover nor black rendering. After returning to Color 10, a read-only snapshot showed zero overlay records.
+The palette switch test passed on Player 1 Peacock. During the two-texture preview the maintainer switched from Color 10 to Color 1 and saw neither overlay carryover nor black rendering. After returning to Color 10, a read-only snapshot showed zero overlay records.
 
 The experimental palette codec adds schema version 2 only for documents with a second overlay. It keeps the existing binary color prefix and version 1 serialization for ordinary files. Version 2 requires two disjoint band assignments. The current editor rejects live application of version 2 before modifying palette data until the renderer can resolve and bind both resources without the manual probe.
 
@@ -86,7 +86,7 @@ The validation preview can resolve its second texture from the installed game ar
 
 The current probe still captures the first native overlay to identify the target feature texture. Production integration still needs a reliable mapping from character and palette to the draw resource, automatic tint and sampler settings, and the normal Apply and Load entry points.
 
-Live archive-backed validation passed on Player 1 Peacock Color 10. The user saw Water on the hat and Ravenous Veins on the dress. The preview recorded 940 substituted draws using Ravenous Veins loaded directly from sprites.gfs, without the second capture pass.
+Live archive-backed validation passed on Player 1 Peacock Color 10. The maintainer saw Water on the hat and Ravenous Veins on the dress. The preview recorded 940 substituted draws using Ravenous Veins loaded directly from sprites.gfs, without the second capture pass.
 
 ## Saved assignment preview
 
@@ -94,7 +94,7 @@ The validation native probe accepts a paletteFile field together with slot and s
 
 The normal Load and Auto-load entry points still reject two-overlay files before modifying live state. This diagnostic path does not yet replace target draw identification or expose production editing controls.
 
-Live saved-assignment validation on Peacock Color 10 rendered Water on bands 1 and 2, and Ravenous Veins on bands 15 and 21. The user confirmed all four groups. The shader preview recorded 949 substituted draws and the native probe verified restoration.
+Live saved-assignment validation on Peacock Color 10 rendered Water on bands 1 and 2, and Ravenous Veins on bands 15 and 21. The maintainer confirmed all four groups. The shader preview recorded 949 substituted draws and the native probe verified restoration.
 
 ## Current limit and target identification
 

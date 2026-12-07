@@ -150,7 +150,7 @@ state. Its type is a one-hot kind-0x20 flag (23/24/25 = A/B/C, latest load wins)
 its count is integer `0x63` in 0–3. Values seen are exactly 0/1 for the flags and
 integers 0–3 for the count.
 
-**Labels.** The user reported in game: A purple, B green, C orange. Cross-reference
+**Labels.** The maintainer reported in game: A purple, B green, C orange. Cross-reference
 with the stock palettes: `sprites/valentine_<n>p.dds` is a 16×48 texture, one row per
 palette band, and the runner's `groups.json` names Valentine's bands. Bands 41
 `liquid`, 42 `liquida` and 43 `liquidb` are purple, green and orange respectively in
@@ -170,7 +170,7 @@ not been observed, and a next round *within* the same match has not been sampled
 ## Squigly: stance charges
 
 **Archive.** The authored stance names are **Whip** and **Dragon**. "Punch" and "kick"
-do not appear; which is which must come from the user's in-game check.
+do not appear; which is which must come from the maintainer's in-game check.
 
 | Move family | Flag 15 | Flag 16 | Counter |
 | --- | --- | --- | --- |
@@ -285,7 +285,7 @@ normals; they are generic movement or attack state, not resources.
 
 ## Runtime correlation plan (Phase 1, not yet run)
 
-Run `read-character-resources.ps1` during one controlled script per resource; the user
+Run `read-character-resources.ps1` during one controlled script per resource; the maintainer
 performs every in-game action. Each trace is kept in `build/resource-samples/`.
 
 - **Valentine:** idle baseline → load each vial in turn → throw each loaded vial → the
@@ -299,7 +299,7 @@ performs every in-game action. Each trace is kept in `build/resource-samples/`.
 
 For each resource the evidence must establish: storage (own entity versus a context
 entity), value domain, meaning per value, transitions, resets, and counterexamples,
-across both mirror directions, before Phase 2 (choosing semantics with the user).
+across both mirror directions, before Phase 2 (choosing semantics with the maintainer).
 
 ## Black Dahlia runtime evidence
 
@@ -325,7 +325,7 @@ What a native comparison can express (a float against a constant, no arithmetic)
 - Loaded type of a chamber needs `mod 10` and is not expressible; this is the
   packed-field stop condition. Type digit meanings (beyond 1 = default) are unlabelled.
 
-Trace `dahlia-run2` (1412 samples). The user loaded, in order, regular, buckshot, laser,
+Trace `dahlia-run2` (1412 samples). The maintainer loaded, in order, regular, buckshot, laser,
 fire, ice, electric (cylinder `654321`, first load in the rightmost digit), then fired six
 shots; they came out in load order. Type digits, user-labelled:
 1 = regular, 2 = buckshot, 3 = laser, 4 = fire, 5 = ice, 6 = electric.
@@ -350,10 +350,10 @@ palettes save and reload (see the color-zero note in PAL-FORMAT). Catalog: `Pall
 | `valentine/vial-count` | `0x63` integer 0-3, both mirrors | ≥ v, < v+1 |
 | `squigly/punch-charge`, `squigly/kick-charge` | flags 15/16, both mirrors | flag ≠ 0 |
 | `black-dahlia/rounds` | `0x63` millions digit, both mirrors | ≥ v·10⁶, < (v+1)·10⁶ |
-| `black-dahlia/next-round` | `0x63 mod 10`, labels from the user's load order | DLL-computed gate |
+| `black-dahlia/next-round` | `0x63 mod 10`, labels from the maintainer's load order | DLL-computed gate |
 
 `black-dahlia/next-round` meets the packed-field stop condition for a native
-comparison. At the user's request it is computed instead by the DLL, using the
+comparison. At the maintainer's request it is computed instead by the DLL, using the
 synchronized evaluator-entry observer already used by shared-phase moves: the gate is
 written only when its value changes, into a node the DLL allocated, never into game
 state, and the redirect table is not rewritten. The game's own gun display uses

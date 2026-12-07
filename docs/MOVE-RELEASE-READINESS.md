@@ -42,7 +42,7 @@ found authored paths from unique origins to every shared member in 14 of the 15
 contextual families. The sole exception remains Dio Scalpels states 216–218:
 the authored incoming paths belong to Alpha Blade and Flat Line, while airborne
 Scalpels returns to generic fall. Those memberships do not establish Scalpels
-ownership and must not seed a transformation. The user's confirmed exclusion of
+ownership and must not seed a transformation. The maintainer's confirmed exclusion of
 ordinary post-Scalpels falling is consistent with that boundary. No inferred path
 or additional resource probe was introduced. The local audit report is excluded
 from source because it contains extracted game metadata.

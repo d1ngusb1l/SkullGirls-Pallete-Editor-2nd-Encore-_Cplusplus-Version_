@@ -1,4 +1,4 @@
 #!/bin/sh
-# Blocks commits that add prompts, private files, secrets, binaries or local paths.
+# Blocks commits that add task notes, private files, secrets, binaries or local paths.
 # Enable once per clone:  git config core.hooksPath .githooks
 exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(git rev-parse --show-toplevel)/scripts/check-release-hygiene.ps1" -Staged
