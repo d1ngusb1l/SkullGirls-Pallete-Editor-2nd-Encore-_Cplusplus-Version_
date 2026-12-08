@@ -19,6 +19,7 @@
 #include <map>
 #include <vector>
 #include "LineEffects.h"
+#include "DrawStateSnapshot.h"
 
 namespace LineEffects {
 using Microsoft::WRL::ComPtr;
@@ -231,11 +232,12 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(!effect)return draw();
     IDirect3DPixelShader9* replacement=Replacement(device,variant);
     if(!replacement)return draw();
-    ComPtr<IDirect3DStateBlock9> state;
-    if(FAILED(device->CreateStateBlock(D3DSBT_ALL,state.GetAddressOf())) || FAILED(state->Capture()))return draw();
-    if(!Bind(device,replacement,*effect)){state->Apply();return draw();}
+    // Save exactly what Bind sets: the pixel shader, c35-c36, and the s6 texture and sampler states.
+    DrawStateSnapshot state(device);
+    if(!state.PixelShader() || !state.PixelConstants(35,2) || !state.Texture(6) || !state.Samplers(6))return draw();
+    if(!Bind(device,replacement,*effect)){state.Restore();return draw();}
     const auto result=draw();
-    state->Apply();
+    state.Restore();
     return result;
 }
 }

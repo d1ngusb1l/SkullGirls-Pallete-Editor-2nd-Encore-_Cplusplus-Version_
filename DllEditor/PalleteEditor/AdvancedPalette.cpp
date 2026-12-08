@@ -8,6 +8,7 @@
 #include <set>
 #include <map>
 #include <array>
+#include <optional>
 #include <functional>
 #include <algorithm>
 
@@ -44,6 +45,23 @@ std::map<std::string,std::string> attemptResults;
 std::map<std::string,std::string> preparedColors;
 std::map<std::string,ULONGLONG> retryAfter;
 ULONGLONG nextCheck=0;
+// Parsed auto-load files keyed by path and modification time. Auto-load is checked every 250 ms
+// on the render thread; an entry that is waiting (fighter not visible yet) or failing would
+// otherwise re-read and re-parse its file on every check.
+struct ParsedFile {std::optional<PaletteData::Document> document;std::string error;};
+std::map<std::string,ParsedFile> parsedFiles;
+PaletteData::Document ReadCached(const std::filesystem::path& path,const std::string& fingerprint) {
+    auto found=parsedFiles.find(fingerprint);
+    if(found==parsedFiles.end()) {
+        ParsedFile parsed;
+        try {parsed.document=PaletteData::ReadFile(path);}
+        catch(const std::exception& e) {parsed.error=e.what();}
+        if(parsedFiles.size()>=64)parsedFiles.clear();
+        found=parsedFiles.emplace(fingerprint,std::move(parsed)).first;
+    }
+    if(!found->second.document)throw std::runtime_error(found->second.error);
+    return *found->second.document;
+}
 Character Model(int slot) {
     DWORD root=OverlayEditor::Word(OverlayEditor::base+0x85ea4c);
     DWORD actor=OverlayEditor::Word(root+0x5e8+4*slot);
@@ -64,18 +82,29 @@ void Sync() {
     int slot=PlayableCharactersManager::GetCurrentCharacterIndex();
     if(slot>=0) PlayableCharactersManager::LoadCharacter(slot);
 }
+// Live fighters, read once per frame by Tick: actor, palette object and palette number per slot.
+struct SlotActor {DWORD actor=0,palette=0;int number=0;bool valid=false;};
+using SlotActors=std::array<SlotActor,6>;
+SlotActors ReadSlotActors(const std::vector<DWORD>& current) {
+    SlotActors actors{};
+    for(int slot=0;slot<6;slot++) {
+        auto& value=actors[slot];
+        value.actor=current[1+2*slot];value.palette=current[2+2*slot];
+        if(!value.actor || !value.palette)continue;
+        try {value.number=OverlayEditor::Read(value.actor+0x330,1)[0];value.valid=true;}catch(...) {}
+    }
+    return actors;
+}
 // Every frame: each slot's live shadow colors (trail ownership) and its applied trail effect,
 // keyed like OverlayEditor::SuperShadowKey so palette switches take effect immediately.
-void PushTrailEffects(DWORD root) {
+void PushTrailEffects(const SlotActors& actors) {
     using namespace OverlayEditor;
     std::array<TrailShadowEffects::SlotInput,6> input{};
     for(int slot=0;slot<6;slot++) {
         try {
-            const DWORD actor=Word(root+0x5e8+4*slot);
-            if(!actor)continue;
-            const DWORD palette=Word(actor+0x328);
-            if(!palette)continue;
-            const int number=Read(actor+0x330,1)[0];
+            if(!actors[slot].valid)continue;
+            const DWORD palette=actors[slot].palette;
+            const int number=actors[slot].number;
             const DWORD entry=Word(palette+0xc)+4*number;
             const DWORD shadow=Word(entry);
             if(!shadow)continue;
@@ -89,18 +118,16 @@ void PushTrailEffects(DWORD root) {
 }
 // Every frame: each slot's palette colors (line-effect ownership) and applied line effect, keyed
 // like OverlayEditor::LineEffectsKey. The color set is rebuilt only when the colors change.
-void PushLineEffects(DWORD root) {
+void PushLineEffects(const SlotActors& actors) {
     using namespace OverlayEditor;
     struct Cache {std::vector<unsigned char> raw;std::shared_ptr<const ::LineEffects::ColorSet> colors;};
     static std::array<Cache,6> cache;
     std::array<::LineEffects::SlotInput,6> input{};
     for(int slot=0;slot<6;slot++) {
         try {
-            const DWORD actor=Word(root+0x5e8+4*slot);
-            if(!actor)continue;
-            const DWORD palette=Word(actor+0x328);
-            if(!palette)continue;
-            const int number=Read(actor+0x330,1)[0];
+            if(!actors[slot].valid)continue;
+            const DWORD palette=actors[slot].palette;
+            const int number=actors[slot].number;
             const DWORD count=Word(palette+0x4);
             const DWORD colors=Word(Word(palette+0x8)+4*number);
             if(!colors || count<2 || count>4096)continue;
@@ -273,7 +300,7 @@ void ForgetMatch() {
     overlayDrafts.clear();
     OverlayEditor::ForgetMatch();identity.clear();attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();nextCheck=0;
 }
-void ResetAutoLoad() {attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();nextCheck=0;}
+void ResetAutoLoad() {attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();parsedFiles.clear();nextCheck=0;}
 void PaletteChanged() {
 #ifdef SGPE_DLL_VALIDATION
     CancelOverlayDrawPreview();
@@ -306,7 +333,9 @@ bool Save(const std::string& path,bool legacy) {
     } catch(const std::exception& e) {Status=std::string("Save failed: ")+e.what();return false;}
 }
 void Tick() {
-    MoveContextHost::Register();
+    // The hook table never changes, so build it once instead of on every frame.
+    static bool hostRegistered=false;
+    if(!hostRegistered){MoveContextHost::Register();hostRegistered=true;}
     try {
         auto& process=ProcessManager::instance();if(!process.s_SG_Process)return;
         OverlayEditor::Bind(process.s_SG_Process,process.s_BaseAddress);OverlayEditor::Tick();
@@ -324,8 +353,9 @@ void Tick() {
             PaletteChanged();
             Sync();
         }
-        PushTrailEffects(root);
-        PushLineEffects(root);
+        const auto actors=ReadSlotActors(current);
+        PushTrailEffects(actors);
+        PushLineEffects(actors);
         auto now=GetTickCount64();if(now<nextCheck)return;nextCheck=now+250;
 #ifdef SGPE_DLL_VALIDATION
         if(!LiveOverlays::Busy() && TickOverlayProbe())return;
@@ -361,7 +391,7 @@ void Tick() {
                     std::error_code error;auto time=std::filesystem::last_write_time(path,error);
                     auto fingerprint=PaletteData::PathText(path)+(error?":missing":":"+std::to_string(time.time_since_epoch().count()));
                     if(attempted.count(key) && attempted[key]==fingerprint){if(attemptResults.count(key))entry.Status=attemptResults[key];continue;}
-                    auto document=PaletteData::ReadFile(path);
+                    auto document=ReadCached(path,fingerprint);
                     if(document.secondOverlay) {
                         if(!preparedColors.count(key) || preparedColors[key]!=fingerprint) {
                             // Validate the complete assignment before any early color write.
