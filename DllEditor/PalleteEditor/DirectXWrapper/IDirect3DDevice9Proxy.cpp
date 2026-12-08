@@ -140,6 +140,7 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
     CancelOverlayDrawPreview();
 #endif
     LiveOverlays::Cancel();
+    RendererTrace::OverlayDrawValidation::ReleaseDevice();
     TrailShadowEffects::ReleaseDevice();
     LineEffects::ReleaseDevice();
 	if (callbacks[PRERESET])

@@ -36,12 +36,17 @@ inline std::map<std::pair<int,int>, RenderEffect> effects;
 
 inline PaletteTextureMatch::VisibilityHistory visibility;
 inline bool watchVisibility=false;
+// Palette textures already recorded this frame. A fighter's palette is drawn many times per frame
+// with the same contents, so it is read and recorded once per frame instead of on every draw.
+inline std::vector<IDirect3DBaseTexture9*> recordedThisFrame;
 bool WatchingVisibility(){return watchVisibility;}
 bool VisiblePalette(const PaletteTextureMatch::Rows& expected) {
     watchVisibility=true;return visibility.Contains(expected);
 }
 void RecordPalette(IDirect3DBaseTexture9* base) {
     if(!watchVisibility || !base || base->GetType()!=D3DRTYPE_TEXTURE)return;
+    if(std::find(recordedThisFrame.begin(),recordedThisFrame.end(),base)!=recordedThisFrame.end())return;
+    recordedThisFrame.push_back(base);
     auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
     if(FAILED(texture->GetLevelDesc(0,&desc)) || desc.Width!=16 || desc.Height!=256 || desc.Format!=D3DFMT_A8R8G8B8 || desc.Pool!=D3DPOOL_MANAGED)return;
     D3DLOCKED_RECT lock{};if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return;
@@ -88,12 +93,13 @@ void Cancel() {
 }
 void Clear() {
     Cancel();
-    visibility.Clear();watchVisibility=false;
+    visibility.Clear();watchVisibility=false;recordedThisFrame.clear();
     effects.clear();
 }
 
 inline void Tick(IDirect3DDevice9* device) {
     visibility.Advance();
+    recordedThisFrame.clear();
     for(auto& [slot,effect]:effects) {
         try {
             effect.visible=effect.active();

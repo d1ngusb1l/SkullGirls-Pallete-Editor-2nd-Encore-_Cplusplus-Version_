@@ -207,7 +207,7 @@ int MainLoop() {
 
 	}
 	OptionsProcessing();
-	Sleep(10);
+	// Runs on the render thread once per frame (Drawing::Draw), so it must never sleep.
 	return 0;
 
 }

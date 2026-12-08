@@ -9,8 +9,18 @@ inline PaletteData::MoveContextService service;
 inline PaletteData::ResourceGateService resources;
 inline std::recursive_mutex mutex;
 inline std::map<std::string,std::unique_ptr<PaletteData::MoveRouteTable>> tables;
+// Observe runs inside the game's palette evaluator, many times per frame, and makes dozens of reads
+// per call. These are reads of this process's own memory, so they are done directly under a
+// structured exception guard instead of through a ReadProcessMemory system call each. An
+// unreadable address still returns false, as ReadProcessMemory did. No C++ objects live in this
+// function, as __try requires.
+inline bool ReadFault(DWORD code) {
+    return code==EXCEPTION_ACCESS_VIOLATION || code==EXCEPTION_GUARD_PAGE || code==EXCEPTION_IN_PAGE_ERROR;
+}
 inline bool Read(uintptr_t address,void* out,size_t count) {
-    SIZE_T done=0;return address && ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(address),out,count,&done) && done==count;
+    if(!address)return false;
+    __try {memcpy(out,reinterpret_cast<const void*>(address),count);return true;}
+    __except(ReadFault(GetExceptionCode())?EXCEPTION_EXECUTE_HANDLER:EXCEPTION_CONTINUE_SEARCH) {return false;}
 }
 inline bool Word(uintptr_t address,DWORD& value){return Read(address,&value,4);}
 inline bool Write(uintptr_t address,float value) {

@@ -1,7 +1,9 @@
 #pragma once
 #include <wrl/client.h>
 #include <string_view>
+#include <map>
 #include "LiveOverlays.h"
+#include "DrawStateSnapshot.h"
 #include "../../../PalleteEditor/Data/PaletteDocument.h"
 
 #ifdef SGPE_DLL_VALIDATION
@@ -19,6 +21,10 @@ inline unsigned drawsReplaced=0;
 inline int captureSlot=0;
 inline std::string targetFeature;
 inline unsigned tint[2]{};
+// Pixel shaders already checked against the native lit PaletteGradient shader. Hashing the 10.8 KB
+// shader on every character draw is avoided; cleared with device resources.
+inline std::map<IDirect3DPixelShader9*,bool> targetShaders;
+inline void ReleaseDevice(){targetShaders.clear();}
 }
 }
 
@@ -132,8 +138,13 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     UINT size=0;
     if(FAILED(device->GetPixelShader(shader.GetAddressOf())) || !shader ||
        FAILED(shader->GetFunction(nullptr,&size)) || size!=10812)return draw();
-    std::vector<unsigned char> bytes(size);
-    if(FAILED(shader->GetFunction(bytes.data(),&size)) || Identity(bytes)!="4f2d54bdda78e7fd")return draw();
+    auto target=targetShaders.find(shader.Get());
+    if(target==targetShaders.end()) {
+        std::vector<unsigned char> bytes(size);
+        const bool matches=SUCCEEDED(shader->GetFunction(bytes.data(),&size)) && Identity(bytes)=="4f2d54bdda78e7fd";
+        target=targetShaders.emplace(shader.Get(),matches).first;
+    }
+    if(!target->second)return draw();
     LiveOverlays::RecordPalette(currentPalette.Get());
     LiveOverlays::Observe(currentFeature,overlay,currentPalette.Get());
     if(captureSlot && Pointer(currentFeature.Get())==targetFeature) {
@@ -149,13 +160,16 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     auto* secondTexture=live?live->secondary.Get():second.Get();
     auto* selector=live?live->bands.Get():bandMap.Get();
     auto* shaderOverride=live?live->shader.Get():replacement.Get();
-    ComPtr<IDirect3DStateBlock9> state;
-    if(FAILED(device->CreateStateBlock(D3DSBT_ALL,state.GetAddressOf())) || FAILED(state->Capture()))return draw();
-    if(live && FAILED(device->SetTexture(3,live->primary.Get()))){state->Apply();return draw();}
+    // Save exactly what is set below: s3-s5 textures, s4 and s5 sampler states and the pixel shader.
+    DrawStateSnapshot state(device);
+    if(!state.Texture(3) || !state.Texture(4) || !state.Texture(5) || !state.Samplers(4) ||
+       !state.Sampler(5,D3DSAMP_MINFILTER) || !state.Sampler(5,D3DSAMP_MAGFILTER) ||
+       !state.Sampler(5,D3DSAMP_MIPFILTER) || !state.Sampler(5,D3DSAMP_SRGBTEXTURE) || !state.PixelShader())return draw();
+    if(live && FAILED(device->SetTexture(3,live->primary.Get()))){state.Restore();return draw();}
     for(auto setting:{D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV,D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER,D3DSAMP_SRGBTEXTURE}) {
         DWORD value=0;
         if(FAILED(device->GetSamplerState(3,setting,&value)) || FAILED(device->SetSamplerState(4,setting,value))) {
-            state->Apply();
+            state.Restore();
             return draw();
         }
     }
@@ -166,9 +180,9 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
         SUCCEEDED(device->SetSamplerState(5,D3DSAMP_MIPFILTER,D3DTEXF_NONE)) &&
         SUCCEEDED(device->SetSamplerState(5,D3DSAMP_SRGBTEXTURE,FALSE)) &&
         SUCCEEDED(device->SetPixelShader(shaderOverride));
-    if(!bound){state->Apply();return draw();}
+    if(!bound){state.Restore();return draw();}
     const auto result=draw();
-    state->Apply();
+    state.Restore();
     if(!live && SUCCEEDED(result))++drawsReplaced;
     return result;
 }

@@ -11,6 +11,7 @@
 #include <map>
 #include <vector>
 #include "TrailShadowEffects.h"
+#include "DrawStateSnapshot.h"
 
 namespace TrailShadowEffects {
 using Microsoft::WRL::ComPtr;
@@ -190,11 +191,13 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(FAILED(device->GetTexture(1,palette.GetAddressOf())) || !palette)return draw();
     const auto effect=ResolveOwner(palette.Get());
     if(!effect)return draw();
-    ComPtr<IDirect3DStateBlock9> state;
-    if(FAILED(device->CreateStateBlock(D3DSBT_ALL,state.GetAddressOf())) || FAILED(state->Capture()))return draw();
-    if(!Bind(device,*effect)){state->Apply();return draw();}
+    // Save exactly what Bind sets: s2/s3 textures and sampler states, c4-c8 and c9-c10.
+    DrawStateSnapshot state(device);
+    if(!state.Texture(2) || !state.Texture(3) || !state.Samplers(2) || !state.Samplers(3) ||
+       !state.PixelConstants(4,5) || !state.PixelConstants(9,2))return draw();
+    if(!Bind(device,*effect)){state.Restore();return draw();}
     const auto result=draw();
-    state->Apply();
+    state.Restore();
     return result;
 }
 }
