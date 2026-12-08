@@ -17,7 +17,7 @@ In **Advanced → Overlay textures**, use **Add second texture** for two indepen
 
 The **Sprite preview** can generate one local animation asset for the 18 playable characters. Click **Prepare combined sprite asset**, and select `characters-foits.gfs` in the local game's `data01` folder. The editor builds the asset itself; Python is not required. The generated `sprite-preview.bin` stays beside the game and is not included in this package; no game artwork is uploaded or distributed.
 
-Online palette sending, receiving, and the editor's Steam lobby/chat tools are disabled at build time in 1.0.1. The DLL does not register those callbacks or link to Steam's API library. There is no setting to turn sharing back on. The game's own online play is unchanged. Palette assignments and auto-load remain local, and the Steam-dependent "only my side" option is unavailable.
+Online palette sending, receiving, and the editor's Steam lobby/chat tools are disabled at build time (since 1.0.1). The DLL does not register those callbacks or link to Steam's API library. There is no setting to turn sharing back on. The game's own online play is unchanged. Palette assignments and auto-load remain local, and the Steam-dependent "only my side" option is unavailable.
 
 Legacy `.pal` files remain supported. Older editors can read the color prefix of V1 files, but re-saving in an older editor removes the new effects block. Use **Export legacy colors only** for stricter legacy tools. See `PAL-FORMAT.md`.
 

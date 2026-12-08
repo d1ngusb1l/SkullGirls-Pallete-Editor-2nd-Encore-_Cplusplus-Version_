@@ -2,7 +2,7 @@
 
 Palette editing and Autoload run locally. The DLL builds with palette sharing and the editor's Steam lobby and chat tools disabled.
 
-V1 release assets are prepared with `scripts/prepare-release.ps1` from a clean committed tree. It rebuilds the DLL and standalone EXE, runs offline checks, and creates `dist/v1.0.1/` containing both complete packages, raw assets matching earlier release conventions, source ZIP/tar.gz archives, release notes, and SHA-256 checksums. It does not create a tag or publish a release. See [release notes and validation status](release-docs/RELEASE-NOTES.md) and [DLL installation](release-docs/INSTALL-DLL.md).
+V1 release assets are prepared with `scripts/prepare-release.ps1` from a clean committed tree. It rebuilds the DLL and standalone EXE, runs offline checks, and creates `dist/v<version>/` (the version comes from `ReleaseVersion.h`) containing both complete packages, raw assets matching earlier release conventions, source ZIP/tar.gz archives, release notes, and SHA-256 checksums. It does not create a tag or publish a release. See [release notes and validation status](release-docs/RELEASE-NOTES.md) and [DLL installation](release-docs/INSTALL-DLL.md).
 
 This fork brings the current advanced palette features into one editor, with compatible `.pal` saving and full-palette auto-loading. The standalone editor and DLL target Skullgirls game build **26588330**.
 
@@ -42,7 +42,7 @@ Install Visual Studio 2022 with **Desktop development with C++**, the v143 tools
 
 ```powershell
 ./scripts/build.ps1          # Win32 Release build and offline compatibility tests
-./scripts/build.ps1 -Package # Also produce dist/PaletteEditor-1.0.1.zip
+./scripts/build.ps1 -Package # Also produce dist/PaletteEditor-<version>.zip
 ./scripts/build-dll.ps1      # Current in-game DLL editor
 ./scripts/prepare-release.ps1 # Complete V1 release assets, from a clean commit
 ```

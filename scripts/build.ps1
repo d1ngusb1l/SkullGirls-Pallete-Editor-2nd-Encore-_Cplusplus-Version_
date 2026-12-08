@@ -1,6 +1,12 @@
-param([switch]$Package,[string]$Version='1.0.1')
+param([switch]$Package,[string]$Version='')
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path -Parent $PSScriptRoot
+# Defaults to the version in ReleaseVersion.h so packages match the binaries' version resource.
+if(!$Version){
+    $versionHeader=Get-Content -LiteralPath (Join-Path $repoRoot 'ReleaseVersion.h') -Raw
+    if($versionHeader -notmatch '#define SGPE_VERSION "(\d+\.\d+\.\d+)"'){throw 'ReleaseVersion.h must contain a numeric release version.'}
+    $Version=$Matches[1]
+}
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 if(!(Test-Path -LiteralPath $vswhere)) { throw 'Install Visual Studio 2022 with Desktop development with C++ and the Windows SDK.' }
 $msbuild=@(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe')[0]

@@ -1,6 +1,12 @@
-param([switch]$Validation,[switch]$Package,[switch]$RequireOverlayShader,[string]$Version='1.0.1')
+param([switch]$Validation,[switch]$Package,[switch]$RequireOverlayShader,[string]$Version='')
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path -Parent $PSScriptRoot
+# Defaults to the version in ReleaseVersion.h so packages match the binaries' version resource.
+if(!$Version){
+    $versionHeader=Get-Content -LiteralPath (Join-Path $repoRoot 'ReleaseVersion.h') -Raw
+    if($versionHeader -notmatch '#define SGPE_VERSION "(\d+\.\d+\.\d+)"'){throw 'ReleaseVersion.h must contain a numeric release version.'}
+    $Version=$Matches[1]
+}
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $msbuild=@(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe')[0]
 if(!$msbuild){throw 'Install Visual Studio 2022 with Desktop development with C++.'}
