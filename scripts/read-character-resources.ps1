@@ -18,7 +18,7 @@
 # 0x2F-0x33 and the flag words at +0x2C4) instead of the candidate list. Use it when the
 # archive gives no lead; keep runs short, since frame timers make most samples change.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','MsFortune','RoboFortune')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','MsFortune','RoboFortune','BigBand','Cerebella','Peacock','Parasoul','Eliza')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [switch]$Scan,
     [string]$OutputPath='',
@@ -36,6 +36,13 @@ $candidates=@{
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
     MsFortune   =@{self=@();context=@{}}                                        # headless: no lead, use -Scan
     RoboFortune =@{self=@();context=@{}}                                        # head drone count: c.HK_Until3Heads, use -Scan
+    # Lingering taunt effects: flag words are always recorded; add -Scan for variables.
+    # Leads per character come from scripts/find-taunt-leads.py.
+    BigBand     =@{self=@();context=@{}}                                        # Lvl 1 Blockbuster extra hits; Taunt_End sets flags 25/68
+    Cerebella   =@{self=@();context=@{}}                                        # next Lock n' Load cat chance
+    Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
+    Parasoul    =@{self=@();context=@{}}                                        # next Egret Call quote
+    Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
 }
 $selected=$candidates[$Character]
 if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan

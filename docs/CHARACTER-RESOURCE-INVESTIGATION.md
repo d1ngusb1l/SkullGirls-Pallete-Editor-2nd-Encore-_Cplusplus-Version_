@@ -20,7 +20,8 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune, BigBand, Cerebella, Peacock, Parasoul, Eliza; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/find-taunt-leads.py INVENTORY [character ...]` | Offline: from the inventory above, every flag and own variable that a taunt animation (or taunt child table) writes, with the other moves that read or clear it. Prints a short report and writes `taunt-leads.json` beside the inventory. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -395,3 +396,58 @@ variables `0x34`–`0xB0`), each 20–40 seconds in Training, mirror match:
 A candidate is a flag bit or integer variable that changes exactly at those moments and
 nowhere else. If a state lives only on a helper outside the six-slot table, the sampler
 cannot see it and the request stops at the ownership condition, as Umbrella's Hunger did.
+
+## Lingering taunt effects (awaiting archive leads and captures)
+
+Requested: a rule that is active while a character's taunt effect lasts after the taunt
+animation ends, not only during the taunt (the whole-move Taunt trigger already covers the
+animation). Known lingering effects in 2nd Encore (community documentation, not verified
+here):
+
+| Character | Effect after a completed taunt | Expected end |
+| --- | --- | --- |
+| Big Band | Extra hits on Level 1 Blockbusters | Next Level 1 Blockbuster |
+| Robo-Fortune | Headrone Salvo fires twice the missiles | Next Headrone Salvo |
+| Squigly | Shun Goku Satsu becomes available | Use of the super (to check) |
+| Cerebella | Higher cat chance on the next Lock n' Load | Next Lock n' Load |
+| Peacock | Next full Shadow of Impending Doom drops a Tenrai Ha | Next full Lvl 3 item |
+| Parasoul | Next Egret Call line changes | Next Egret Call |
+| Eliza | Sekhmet boost; Lady of Slaughter restores HP | To check |
+
+Not lingering, so out of scope: Annie (counter stance during the taunt), Ms. Fortune and
+Valentine (heal on completion), Double and Fukua (give the opponent meter), Filia and
+Painwheel (a hit). Beowulf's taunt raises Hype, which already has a resource trigger.
+Marie, Black Dahlia and Umbrella are not covered by the source; the archive step below
+checks them too.
+
+**Archive lead.** `Taunt_End` sets flags 25 and 68 on Big Band (roster survey). The other
+characters have none yet.
+
+**Hypothesis.** A completed taunt sets a flag (or variable) on the fighter's own entity;
+the move it changes reads it and clears it. If so, each effect becomes a one-value Flag
+entry in `PalleteEditor/Data/CharacterResources.h` (like the install supers), with no new
+runtime code. An effect stored on a helper, or only as a counter the fighter never
+clears, stops at the ownership or meaning check instead.
+
+**Step 1, offline archive leads** (no game process needed):
+
+```
+python scripts/investigate-foit-resources.py GAME build/foit-inventory bigband robofortune squigly cerebella peacock parasoul eliza marie blackdahlia umbrella
+python scripts/find-taunt-leads.py build/foit-inventory
+```
+
+A good lead is written at the end of the taunt and read by only a few other moves,
+including the one the effect changes (for example Headrone Salvo for Robo-Fortune).
+
+**Step 2, sampler runs** (Training, mirror match, 30–40 s each;
+`read-character-resources.ps1 -Character NAME -Seconds 40 -Scan`):
+
+1. Idle baseline; a few normals and specials: the candidate stays unchanged.
+2. Interrupt a taunt by getting hit (if possible): the candidate stays unchanged.
+3. Complete the taunt: the candidate changes when the taunt completes.
+4. Act normally, block and get hit: it keeps its value.
+5. Use the move the effect changes: it returns to baseline (or record that it does not).
+6. Player 2 alone repeats step 3: only that fighter's candidate changes.
+
+Promote a candidate only once runs 1–6 match. Still to check afterwards: tag out and back,
+round and match reset.
