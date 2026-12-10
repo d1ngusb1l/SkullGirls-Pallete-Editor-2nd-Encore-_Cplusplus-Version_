@@ -10,6 +10,10 @@
 #   F8  next step          F7  redo this step (the earlier take is kept and marked)
 #   F9  marker              F10 looked right     F11 looked wrong
 #
+# -ChatControl also accepts the same commands from build/test-pass/control/command.txt
+# ("next", "redo", "marker", "pass", "fail"; read and deleted within a frame) and keeps the
+# current step in build/test-pass/control/status.json, so a helper can drive the run from chat.
+#
 # Each step is one gzip'd JSON-lines file in the format of capture-battle-stats.ps1, so
 # analyze-battle-stats.py reads the battle steps directly. At the end the bundle is zipped:
 # build/test-pass/<time>.zip. Share that zip; nothing else is needed.
@@ -21,6 +25,7 @@ param(
     [string]$OutputRoot="$PSScriptRoot/../../build/test-pass",
     [ValidateRange(10,200)][int]$IntervalMs=33,
     [switch]$NoSpeech,
+    [switch]$ChatControl,
     [switch]$NoOffline
 )
 $ErrorActionPreference='Stop'
@@ -61,6 +66,13 @@ if($handle -eq [IntPtr]::Zero){throw 'Could not open the game read-only.'}
 $recorder=New-Object TestPassRecorder
 $recorder.ModuleBase=$moduleBase;$recorder.IntervalMs=$IntervalMs
 $recorder.UseProcess($handle)
+$controlDir=Join-Path $root 'control'
+if($ChatControl){
+    New-Item -ItemType Directory -Force $controlDir | Out-Null
+    $recorder.ControlPath=Join-Path $controlDir 'command.txt'
+    if(Test-Path -LiteralPath $recorder.ControlPath){Remove-Item -LiteralPath $recorder.ControlPath}
+}
+function Write-Status($Fields){if($ChatControl){[IO.File]::WriteAllText((Join-Path $controlDir 'status.json'),(ConvertTo-TestPassJson $Fields))}}
 $recorder.Log=[Action[string]]{param($t)Write-Host "  $t" -ForegroundColor Yellow}
 if(!$recorder.SupportedBuild()){[void][TestPassNative]::CloseHandle($handle);throw 'Unsupported game build (expected 26588330); nothing recorded.'}
 
@@ -82,6 +94,7 @@ try {
         $take[$step.id]=1+[int]$take[$step.id]
         $n=$take[$step.id]
         Announce "[$($index+1)/$($queue.Count)] $($step.id)  ($([string]::Join(', ',@($step.covers))))" @($step.do) $step.say
+        Write-Status ([ordered]@{state='recording';index=$index+1;total=$queue.Count;step=$step.id;take=$n;session=$sessionData.id;sessionSetup=$sessionData.setup;do=@($step.do);bundle=$bundle})
         $part=0;$outcome=''
         do {
             ++$part
@@ -102,6 +115,7 @@ try {
     }
 } finally {
     [void][TestPassNative]::CloseHandle($handle)
+    Write-Status ([ordered]@{state='finished';bundle=$bundle;zip="$bundle.zip"})
     $summary=[ordered]@{format='sgpe-test-pass-bundle';version=1;gameBuild=26588330;utc=$stamp;plan=(Split-Path -Leaf $Plan)
         session=$Session;from=$From;files=$results;palettes=$palLog}
     [IO.File]::WriteAllText((Join-Path $bundle 'session.json'),(ConvertTo-TestPassJson $summary))

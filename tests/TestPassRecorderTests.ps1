@@ -112,6 +112,18 @@ $outcome=$r.RunStep((Join-Path $temp 'none.jsonl.gz'),'{"id":"T3"}',60)
 Check ($outcome -eq 'next' -and !(Test-Path (Join-Path $temp 'none.jsonl.gz'))) 'Waiting for a match should skip on F8 without a file.'
 $g.W32($root+0x168,4)
 
+# Chat control: commands from a file act like keys and the file is consumed.
+$control=Join-Path $temp 'command.txt';$r.ControlPath=$control
+$g.Now=0;$g.KeyScript.Clear()
+$g.Events.Add((New-Object 'Collections.Generic.KeyValuePair[long,Action[SimulatedGame]]' 100,([Action[SimulatedGame]]{param($s)[IO.File]::WriteAllText($control,"fail`nmarker")}.GetNewClosure())))
+$g.Events.Add((New-Object 'Collections.Generic.KeyValuePair[long,Action[SimulatedGame]]' 300,([Action[SimulatedGame]]{param($s)[IO.File]::WriteAllText($control,"next")}.GetNewClosure())))
+$outcome=$r.RunStep((Join-Path $temp 'chat.jsonl.gz'),'{"id":"T4"}',60)
+Check ($outcome -eq 'next' -and !(Test-Path $control)) "Control file next was not honored ($outcome)."
+$reader=New-Object IO.StreamReader((New-Object IO.Compression.GZipStream([IO.File]::OpenRead((Join-Path $temp 'chat.jsonl.gz')),[IO.Compression.CompressionMode]::Decompress)))
+$chat=$reader.ReadToEnd();$reader.Close()
+Check ($chat.Contains('"verdict":"fail"') -and $chat.Contains('"type":"marker"')) 'Control file verdict or marker missing.'
+$r.ControlPath=$null
+
 # ---- test palettes ------------------------------------------------------------------------
 $plan=Get-Content -Raw -LiteralPath "$scripts/test-pass-plan.json" | ConvertFrom-Json
 $snapshot=@(($r.SnapshotPalettes() | ConvertFrom-Json) | ForEach-Object {$_})

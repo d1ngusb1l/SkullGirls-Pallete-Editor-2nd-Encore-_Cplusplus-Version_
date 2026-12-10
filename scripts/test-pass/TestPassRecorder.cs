@@ -158,12 +158,25 @@ public class TestPassRecorder {
     void Pause(int ms){if(Sleep!=null)Sleep(ms);else System.Threading.Thread.Sleep(ms);}
     void Say(string text){if(Log!=null)Log(text);}
 
+    // Optional command file (chat-driven runs): one word per line, "next", "redo", "marker",
+    // "pass" or "fail". Read and deleted on the next poll; acts like the matching key.
+    public string ControlPath;
+
     bool lastRedo,lastNext,lastMarker,lastPass,lastFail;
-    // Edge-detected key presses since the previous poll.
+    // Edge-detected key presses (and control-file commands) since the previous poll.
     void PollKeys(out bool redo,out bool next,out bool marker,out bool pass,out bool fail) {
         bool r=KeyDown(KeyRedo),n=KeyDown(KeyNext),m=KeyDown(KeyMarker),p=KeyDown(KeyPass),f=KeyDown(KeyFail);
         redo=r&&!lastRedo;next=n&&!lastNext;marker=m&&!lastMarker;pass=p&&!lastPass;fail=f&&!lastFail;
         lastRedo=r;lastNext=n;lastMarker=m;lastPass=p;lastFail=f;
+        if(ControlPath!=null && File.Exists(ControlPath)) {
+            string text="";
+            try { text=File.ReadAllText(ControlPath); File.Delete(ControlPath); } catch { return; }
+            foreach(var raw in text.Split(new[]{'\n','\r',' ',','},StringSplitOptions.RemoveEmptyEntries)) {
+                var word=raw.Trim().ToLowerInvariant();
+                if(word=="next")next=true; else if(word=="redo")redo=true; else if(word=="marker")marker=true;
+                else if(word=="pass")pass=true; else if(word=="fail")fail=true;
+            }
+        }
     }
     // Waits (polling keys) for an active match, then records until F8 (next), F7 (redo),
     // the match ends, or maxSeconds pass. Returns "next", "redo", "timeout", "match-ended"
