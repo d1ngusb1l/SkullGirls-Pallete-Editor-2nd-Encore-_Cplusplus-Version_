@@ -13,7 +13,7 @@ inline void SelectTransformationPalette(const Character& c) {
 }
 inline nlohmann::json TransformationPreset(const Character& c,const TransformSettings& settings) {
     ValidateTransformation(c,AppearanceData(c),settings);
-    if(settings.hypeLevel>=0 || !settings.moveId.empty() || !settings.resourceId.empty())throw std::runtime_error("Typed predicates require a .pal save; legacy presets cannot represent them.");
+    if(settings.hypeLevel>=0 || !settings.moveId.empty() || !settings.resourceId.empty() || Combined(settings))throw std::runtime_error("Typed predicates require a .pal save; legacy presets cannot represent them.");
     return {{"version",2},{"character",c.Char_Name},{"trigger",settings.activationTag.empty()?TransformTrigger(c):"tag:"+settings.activationTag},{"activationTag",settings.activationTag},
             {"previewMode",(int)settings.mode},{"links",settings.links},{"shadeMask",settings.shadeMask}};
 }
@@ -37,6 +37,54 @@ inline std::string ruleTriggerSelectionKey;
 inline char ruleMoveFilter[97]{};
 inline int ruleMoveCategory=0;
 inline const char* ruleMoveCategories[]={"All moves","Normal","Special","Super","Throw","Attack"};
+// Adds one condition for this character. dllOnly lists what a toggle can start or stop on.
+inline bool ConditionPicker(const Character& c,bool dllOnly,PaletteData::Condition& picked) {
+    bool chosen=false;
+    if(ImGui::BeginCombo("##add","Add condition")) {
+        auto offer=[&](const std::string& label,const PaletteData::Condition& condition,bool disabled) {
+            ImGui::BeginDisabled(disabled);
+            if(ImGui::Selectable(label.c_str())){picked=condition;chosen=true;}
+            ImGui::EndDisabled();
+        };
+        if(!dllOnly)for(const auto& entry:nativeTriggers)offer(std::string("Tag: ")+entry.label,PaletteData::TagCondition(entry.tag),false);
+        if(c.Char_Name=="Beowulf")for(int level=0;level<4;++level)offer("Hype level "+std::to_string(level),PaletteData::HypeCondition(level),false);
+        for(const auto& resource:PaletteData::CharacterResources())if(c.Char_Name==resource.character)
+            for(const auto& entry:resource.values)offer(std::string(resource.label)+": "+entry.label,PaletteData::ResourceCondition(resource.id,entry.value),resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported());
+        for(const auto& move:PaletteData::CharacterMoves())if(move.character==c.Char_Name && !(dllOnly && move.contextual))
+            offer("Move: "+move.label,PaletteData::MoveCondition(move.id),move.contextual && !ContextSupported());
+        ImGui::EndCombo();
+    }
+    return chosen;
+}
+inline void ConditionList(const char* id,const Character& c,bool dllOnly,std::vector<PaletteData::Condition>& list) {
+    ImGui::PushID(id);int erase=-1;
+    for(int i=0;i<(int)list.size();++i) {
+        ImGui::PushID(i);ImGui::BulletText("%s",PaletteData::ConditionLabel(list[i]).c_str());ImGui::SameLine();
+        if(ImGui::SmallButton("Remove"))erase=i;ImGui::PopID();
+    }
+    if(erase>=0)list.erase(list.begin()+erase);
+    PaletteData::Condition picked;
+    if(list.size()<PaletteData::MaxRuleConditions && ConditionPicker(c,dllOnly,picked) && std::find(list.begin(),list.end(),picked)==list.end())list.push_back(picked);
+    ImGui::PopID();
+}
+// Collapsed by default so the rule editor keeps its current layout.
+inline void DrawRuleConditions(const Character& c,TransformSettings& rule) {
+    if(!ImGui::TreeNode("Combined and toggle conditions"))return;
+    ImGui::TextWrapped("Also require (all must hold at the same time as the trigger):");
+    ConditionList("also",c,false,rule.conditions);
+    bool toggle=rule.toggle.has_value();
+    ImGui::BeginDisabled(!toggle && !ContextSupported());
+    if(ImGui::Checkbox("Toggle: turn on at start, stay on until stop",&toggle)){if(toggle)rule.toggle=PaletteData::Toggle{};else rule.toggle.reset();}
+    ImGui::EndDisabled();
+    if(!ContextSupported())ImGui::TextDisabled("Toggles need the in-game (DLL) editor.");
+    if(rule.toggle) {
+        ImGui::TextUnformatted("Start when all of these hold:");ConditionList("start",c,true,rule.toggle->start);
+        ImGui::TextUnformatted("Stop when all of these hold (stop wins):");ConditionList("stop",c,true,rule.toggle->stop);
+        ImGui::TextWrapped("Tags cannot start or stop a toggle yet. Add a tag above to show the toggled colors only during it.");
+    }
+    if(Combined(rule))rule.mode=TransformMode::Automatic;
+    ImGui::TreePop();
+}
 inline void DrawTransformationEditor(const Character& c,const std::set<int>& sourceBands={}) {
     try {
         auto data=AppearanceData(c); auto live=CurrentColorAssignment(c,data);
@@ -67,7 +115,8 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             const auto move=PaletteData::FindCharacterMove(rule.moveId);
             const int currentCategory=move?1:rule.hypeLevel>=0 || !rule.resourceId.empty()?2:0;
             if(ruleTriggerSelectionKey!=rule.id){ruleTriggerSelectionKey=rule.id;ruleTriggerCategory=currentCategory;ruleMoveFilter[0]=0;ruleMoveCategory=0;}
-            const std::string triggerLabel=move?move->label:rule.hypeLevel>=0?"Beowulf Hype level "+std::to_string(rule.hypeLevel):
+            const bool noPrimary=!move && rule.hypeLevel<0 && rule.resourceId.empty() && rule.activationTag.empty() && Combined(rule);
+            const std::string triggerLabel=noPrimary?"None (conditions below)":move?move->label:rule.hypeLevel>=0?"Beowulf Hype level "+std::to_string(rule.hypeLevel):
                 !rule.resourceId.empty()?PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue):NativeTriggerLabel(rule.activationTag);
             ImGui::Combo("Trigger type",&ruleTriggerCategory,"General\0Character moves\0Resources\0");
             if(ruleTriggerCategory!=currentCategory)ImGui::TextWrapped("Current trigger: %s. Choose a replacement below.",triggerLabel.c_str());
@@ -75,7 +124,8 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             if(ImGui::BeginCombo("Trigger",ruleTriggerCategory==currentCategory?triggerLabel.c_str():"Choose trigger")) {
                 if(ruleTriggerCategory==0) {
                     for(const auto& entry:nativeTriggers)if(ImGui::Selectable(entry.label,currentCategory==0 && rule.activationTag==entry.tag)){rule.activationTag=entry.tag;rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
-                    if(TransformTrigger(c)!="preview-only" && ImGui::Selectable("Legacy character trigger",currentCategory==0 && rule.activationTag.empty())){rule.activationTag.clear();rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
+                    if(Combined(rule) && ImGui::Selectable("None (conditions below)",noPrimary)){rule.activationTag.clear();rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
+                    if(TransformTrigger(c)!="preview-only" && ImGui::Selectable("Legacy character trigger",currentCategory==0 && rule.activationTag.empty() && !noPrimary)){rule.activationTag.clear();rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
                 } else if(ruleTriggerCategory==1) {
                     bool any=false;
                     for(const auto& entry:PaletteData::CharacterMoves())if(entry.character==c.Char_Name) {
@@ -116,6 +166,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             }
             if(rule.hypeLevel>=0)ImGui::TextWrapped("Completed Hype amount only: level %d. Fractional progress stays in the lower level; this does not track a persistent boost after spending.",rule.hypeLevel);
             if(ruleTriggerCategory==0)ImGui::TextDisabled("Tags follow authored move phases; confirm them for the chosen fighter.");
+            DrawRuleConditions(c,rule);
             if(rule.mode!=TransformMode::Automatic) {
                 ImGui::TextWrapped("Imported live override: %s. Preserved from the old previewMode field; this affects the live palette, not the isolated viewer.",rule.mode==TransformMode::NormalPreview?"forced normal":"forced transformed");
                 if(ImGui::Button("Use trigger instead of imported override"))rule.mode=TransformMode::Automatic;

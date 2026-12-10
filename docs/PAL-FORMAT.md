@@ -262,3 +262,47 @@ sample closes every gate. It requires the synchronized DLL host.
 The provider is restricted to build 26588330 and checks actor ownership before Apply.
 Sampled values, gate addresses and local viewer simulation are never serialized.
 Evidence: CHARACTER-RESOURCE-INVESTIGATION.md.
+
+## V9 combined and toggle conditions
+
+A document with a rule that carries `conditions` or `toggle` saves as schema **9**;
+other documents keep V3–V8, and a V9 document without one is rejected. V1–V8 remain
+readable and their rules are unchanged. A rule's existing trigger (`activationTag` or
+`predicate`) is its primary condition and may be left empty when the rule has
+`conditions` or `toggle`.
+
+```json
+"conditions": [{"provider": "character-resource", "resource": "valentine/vial-count", "value": 3}],
+"toggle": {"start": [{"provider": "beowulf-hype", "level": 3}],
+           "stop":  [{"provider": "beowulf-hype", "level": 0}]}
+```
+
+Each entry has the shape of a `predicate` object (`beowulf-hype`, `character-move`,
+`character-resource`) or `{"provider": "animation-tag", "tag": "ATTACK"}`, and the
+same allowlists apply.
+
+| Field | Meaning |
+| --- | --- |
+| `conditions` | 1–4 entries that must all hold together with the primary trigger. |
+| `toggle.start` | 1–4 entries; when all hold, the rule turns on and stays on. |
+| `toggle.stop` | 1–4 entries; when all hold, the rule turns off. Stop wins when both hold. |
+
+A rule is active when its toggle is on (if it has one), its primary trigger holds and
+every entry of `conditions` holds. Within one rule (primary plus `conditions`, and each
+toggle list separately) at most one move, at most one tag and one value per resource
+or Hype are allowed, and no entry may repeat. Toggle lists accept Hype, character
+resources and moves without shared phases; tags are rejected there. A combined rule
+cannot use `legacyTrigger` or a non-automatic `previewMode`. Unknown providers, extra
+fields, other characters' entries and V1–V8 files carrying either key are rejected.
+Legacy transformation presets cannot carry them.
+
+Two rules may share a source and shades when any entry of one rule's set (primary plus
+`conditions`) is mutually exclusive with any entry of the other's, using the existing
+Hype, move and resource exclusivity. Toggle state never counts as exclusive.
+
+Natively, a combined rule is one comparison chain per record (the game ANDs linked
+comparisons). A toggle adds a DLL-owned gate at the head of the chain; the DLL
+evaluates start/stop at the appearance evaluator entry and writes 1 or 0 only when the
+latch changes. Latch state, gate addresses and samples are never serialized; a
+re-applied palette starts with its toggles off. Toggles require the synchronized DLL
+host. Details and checks: COMBINED-CONDITIONS.md.
