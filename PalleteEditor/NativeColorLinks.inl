@@ -13,8 +13,17 @@ struct TransformSettings {
     std::string moveId;
     std::string resourceId; // allowlisted character resource (schema 8)
     int resourceValue=-1;
+    std::vector<PaletteData::Condition> conditions; // also required at the same time (schema 9)
+    std::optional<PaletteData::Toggle> toggle;      // latched start/stop, evaluated by the DLL (schema 9)
     bool operator==(const TransformSettings&) const = default;
 };
+// Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
+inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
+    PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;
+    return rule;
+}
+inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
 struct ColorAssignment {
     Original original;
     std::map<int,int> staticLinks;
@@ -163,10 +172,37 @@ inline void ValidateCharacterMoveSupport(const Character& c,const AppearanceCont
     if(move->animationCount<1 || !std::isfinite(animation) || animation<0 || animation>=move->animationCount || std::floor(animation)!=animation)throw std::runtime_error("Unavailable: current animation is outside the mapped table.");
     if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(entity+0x330)!=data.actor || Word(data.actor+0x328)!=data.palette)throw std::runtime_error("Unavailable: move actor changed.");
 }
+// Runtime availability of one condition of a combined or toggle rule.
+inline void ValidateRuntimeCondition(const Character& c,const AppearanceContext& data,const PaletteData::Condition& condition) {
+    PaletteData::ValidateCondition(condition,c.Char_Name);
+    if(!condition.tag.empty()){if(!KnownNativeTrigger(condition.tag))throw std::runtime_error("Unknown native animation trigger.");return;}
+    if(!condition.moveId.empty()){ValidateCharacterMoveSupport(c,data,condition.moveId);return;}
+    if(condition.hypeLevel>=0) {
+        const auto sample=ReadHypeProvider(c,data);
+        if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
+        return;
+    }
+    const auto& resource=PaletteData::RequireCharacterResource(condition.resourceId,condition.resourceValue,c.Char_Name);
+    if(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())throw std::runtime_error("Unsupported: this resource requires the synchronized DLL host.");
+    const auto sample=ReadResourceProvider(c,data,condition.resourceId);
+    if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
+}
 inline void ValidateTransformation(const Character& c,const AppearanceContext& data,const TransformSettings& settings) {
     if(settings.links.empty()) throw std::runtime_error("Add at least one transformed color link.");
     ValidateLinks(data,settings.links,settings.shadeMask);
     if((int)settings.mode<0 || (int)settings.mode>2) throw std::runtime_error("Invalid transformation preview mode.");
+    if(Combined(settings)) {
+        if(settings.mode!=TransformMode::Automatic)throw std::runtime_error("Combined and toggle conditions cannot use a live override.");
+        const auto rule=RuleValue(settings);PaletteData::ValidateCombinedRule(rule);
+        auto all=PaletteData::RuleConditionSet(rule);
+        if(settings.toggle) {
+            if(!ContextSupported())throw std::runtime_error("Unsupported: toggle rules require the synchronized DLL host.");
+            all.insert(all.end(),settings.toggle->start.begin(),settings.toggle->start.end());
+            all.insert(all.end(),settings.toggle->stop.begin(),settings.toggle->stop.end());
+        }
+        for(const auto& condition:all)ValidateRuntimeCondition(c,data,condition);
+        return;
+    }
     if(!settings.resourceId.empty() || settings.resourceValue!=-1) {
         if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
@@ -253,6 +289,68 @@ inline DWORD TransformCondition(const Character& c,const TransformSettings& sett
     }
     throw std::runtime_error("No validated automatic trigger for this character and palette.");
 }
+inline DWORD ConditionNode(const Bytes& node){const DWORD memory=Allocate(node.size());Write(memory,node);return memory;}
+// DLL-owned literal at +4 (starts 0.0), compared >= 1.0, then the rest of the chain.
+inline DWORD GateNode(DWORD next) {
+    Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;Put(node,28,next);node[32]=0x13;return ConditionNode(node);
+}
+// Comparisons of kind-1 variable `variable`, head first, ending in `next`.
+inline DWORD ComparisonChain(int variable,const std::vector<std::pair<int,float>>& comparisons,DWORD next) {
+    for(auto it=comparisons.rbegin();it!=comparisons.rend();++it) {
+        Bytes node(48);node[0]=1;Put(node,4,variable);memcpy(node.data()+20,&it->second,4);
+        node[24]=1;Put(node,28,next);node[32]=static_cast<unsigned char>(it->first);next=ConditionNode(node);
+    }
+    return next;
+}
+// One record's complete graph for a combined or toggle rule. Native linked comparisons are
+// ANDed, so each condition is a segment of one chain. The tag node goes last: chaining
+// after its opcode is untested, while the comparison opcodes already chain live (Hype,
+// moves, Annie). A toggle puts its latch gate first. Every record owns all its nodes and
+// gates; nothing is shared between records (native teardown frees them per record).
+inline DWORD CombinedCondition(const Character& c,const TransformSettings& settings,int rangeIndex,ColorAssignment& installing) {
+    auto set=PaletteData::RuleConditionSet(RuleValue(settings));
+    std::stable_partition(set.begin(),set.end(),[](const auto& condition){return condition.tag.empty();});
+    DWORD next=0;
+    for(auto it=set.rbegin();it!=set.rend();++it) {
+        const auto& condition=*it;
+        if(!condition.tag.empty()) {
+            auto node=NativeTagCondition(condition.tag);Put(node,28,next);next=ConditionNode(node);
+        } else if(condition.hypeLevel>=0) {
+            std::vector<std::pair<int,float>> comparisons;
+            for(const auto& comparison:PaletteData::HypeComparisons(condition.hypeLevel))comparisons.push_back({comparison.opcode,comparison.rhs});
+            next=ComparisonChain(0x64,comparisons,next);
+        } else if(!condition.moveId.empty()) {
+            const auto move=PaletteData::FindCharacterMove(condition.moveId);
+            if(!move || move->character!=c.Char_Name || rangeIndex<0 || rangeIndex>=(int)move->ranges.size())throw std::runtime_error("Unsupported character move predicate.");
+            if(move->contextual) {
+                if(!moveContextHooks.table)throw std::runtime_error("Move context table provider missing.");
+                if(!installing.contextTable)installing.contextTable=moveContextHooks.table(c.Char_Name);
+                const int route=installing.contextTable?installing.contextTable->Find(condition.moveId):-1;
+                if(route<0)throw std::runtime_error("Move is absent from its context table.");
+                next=GateNode(next);installing.contextGates.push_back({next+4,route});
+            }
+            const auto range=move->ranges[rangeIndex];
+            next=ComparisonChain(0x27,{{0x13,(float)range.first},{0x14,(float)range.second}},next);
+        } else {
+            const auto& resource=PaletteData::RequireCharacterResource(condition.resourceId,condition.resourceValue,c.Char_Name);
+            if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
+                Bytes node(48);node[0]=0x20;float flag=(float)(resource.variable+condition.resourceValue-1);memcpy(node.data()+4,&flag,4);
+                node[24]=1;Put(node,28,next);node[32]=0x15;next=ConditionNode(node);
+            } else if(resource.encoding==PaletteData::ResourceEncoding::Count) {
+                std::vector<std::pair<int,float>> comparisons;
+                for(const auto& comparison:PaletteData::ResourceComparisons(resource,condition.resourceValue))comparisons.push_back({comparison.opcode,comparison.rhs});
+                next=ComparisonChain(resource.variable,comparisons,next);
+            } else {
+                next=GateNode(next);installing.resourceGates.push_back({next+4,condition.resourceId,condition.resourceValue});
+            }
+        }
+    }
+    if(settings.toggle) {
+        next=GateNode(next);PaletteData::ResourceGate gate;gate.address=next+4;gate.toggle=settings.toggle;installing.resourceGates.push_back(gate);
+    }
+    if(!next)throw std::runtime_error("Combined rule has no condition.");
+    return next;
+}
 inline ColorAssignment CurrentColorAssignment(const Character& c,const AppearanceContext& data) {
     DWORD address=ColorLinkAddress(c,data);
     auto found=colorAssignments.find(address);
@@ -280,8 +378,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     std::vector<PaletteData::Transformation> rules;
     for(const auto& settings:assignment.transformations) {
         ValidateTransformation(c,data,settings);
-        rules.push_back({settings.links,settings.shadeMask,(int)settings.mode,settings.activationTag,"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
-        rules.back().resourceId=settings.resourceId;rules.back().resourceValue=settings.resourceValue;
+        rules.push_back(RuleValue(settings));
     }
     PaletteData::ValidateRuleConflicts(rules);
     ValidateLinks(data,assignment.staticLinks,assignment.staticMask);
@@ -299,7 +396,12 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
         if(entry.conditionRule>=0) {
             // The reproduced cleanup crash freed a gate referenced by two
             // records. Each record must own its complete independent graph.
-            const auto& settings=assignment.transformations.at(entry.conditionRule);const auto move=PaletteData::FindCharacterMove(settings.moveId);
+            const auto& settings=assignment.transformations.at(entry.conditionRule);
+            if(Combined(settings)) {
+                PaletteData::RedirectPut(entry.bytes.data()+12,CombinedCondition(c,settings,entry.conditionRange,installing));entry.bytes[16]=1;
+                records.insert(records.end(),entry.bytes.begin(),entry.bytes.end());continue;
+            }
+            const auto move=PaletteData::FindCharacterMove(settings.moveId);
             DWORD gate=0;
             const auto resource=PaletteData::FindCharacterResource(settings.resourceId);
             if(resource && resource->encoding==PaletteData::ResourceEncoding::ComputedDigit) {
