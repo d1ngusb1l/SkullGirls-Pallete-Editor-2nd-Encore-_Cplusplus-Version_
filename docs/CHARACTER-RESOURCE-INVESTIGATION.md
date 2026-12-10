@@ -377,6 +377,13 @@ names suggest at least empty (starving), full (satiated) and overstuffed states.
 The variable or flag that holds Hunger, and whether it lives on her own entity or on a
 helper, is unknown (**Hypothesis:** helper-owned, reached through a context pointer).
 
+**Replay leads (2026-12-10, recorded rounds, own entity).** During Hungern Rush
+(animations 209–217) var `0x36` went 1.5 → 0.5 → 1.5 and var `0x7A` 0 → −10 → 0 at
+each of four events; `0x6F`/`0x70`/`0x71` pulsed 0 → 4 → 0; flag 69 was set for a
+while after. Feeding Time only moved the generic super pulses (`0x47`, `0x48`, `0x86`).
+`0x36` is the strongest Hunger candidate but is unconfirmed: its 1.5 baseline and the
+drop could equally be a move state. The sampler scan starts at `0x30` to include it.
+
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native
 overlay vector (`[palette+0x14]+12*index`). The new vector holds only the editor's
@@ -404,7 +411,7 @@ and refuse editor bands that overlap Hungern's; (c) if both textures must show a
 once, route the Hunger record through the existing two-texture draw substitution.
 
 **Trace procedure.** `scripts/read-character-resources.ps1 -Character Umbrella -Seconds 60`
-scans kind-1 variables `0x40`–`0xBF` on her entity and on every non-self context
+scans kind-1 variables `0x30`–`0xBF` on her entity and on every non-self context
 pointer, records each context's animation and flag words, and records her current
 palette's native overlay records. In Training, with no palette overlay applied:
 idle baseline; feed Hungern until full, then overstuffed; let Hunger drain to empty
