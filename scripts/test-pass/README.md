@@ -1,0 +1,93 @@
+# Combined in-game test pass
+
+One guided run that does every in-game check and capture the open work needs, and
+produces one zip to share. It covers:
+
+| PR | What the pass does |
+| --- | --- |
+| #19 install supers | Star Power / Hatred Install recolor only while installed, ends on timer, deactivate and tag out, mirror independence. Captures Robo-Fortune's Lvl 3 Det Mode. |
+| #20 Umbrella Hunger | Captures full → overstuffed → starving and tag out/in, in both mirror directions, then again with a palette shader. Records her palette's native overlay records. |
+| #21 resources | Scans Ms. Fortune head off/on, Beowulf chair throw/pickup/recall, Robo-Fortune heads 1–3, Black Dahlia empower, each with a player-2-only repeat. |
+| #22 combined + toggle conditions | All seven Training checks from `docs/COMBINED-CONDITIONS.md` (V3–V8 palettes unchanged, Valentine attack + 3 vials, Beowulf jumping + Hype 2, Hype 3 → 0 toggle, toggle + attack, reload, line effect on a toggle). |
+| #23 lingering taunts | The six-phase captures for Robo-Fortune and Big Band, plus the offline archive lead run. |
+| #24 battle stats | The attack, defend and tag captures, plus the ranking. |
+
+Still pending (no probe or build yet): independent group colors (spare-row redirect probe),
+battle-stat rule checks once their memory locations are found, and threads that have not
+landed. Their steps get added to `test-pass-plan.json` when they exist.
+
+## What you do
+
+About an hour in total. You can stop after any session and continue later with `-Session`.
+
+1. **Build** this branch's DLL (`scripts/build-dll.ps1`) and install it in the game as usual
+   (`DllEditor/README.md`). It already contains #19–#23.
+2. **Game closed**, once:
+
+       powershell -ExecutionPolicy Bypass -File scripts/test-pass/install-test-autoload.ps1 -GameDir "<folder with SkullGirls.exe>"
+
+   This points Autoload at the test palettes for Annie, Painwheel, Beowulf, Valentine and
+   Umbrella on their first two colors. Your settings are backed up.
+3. **Start the game**, go to Training with the session A teams (Annie, Painwheel,
+   Robo-Fortune on both sides; player 1 first color, player 2 second color). Then, from the
+   repository folder:
+
+       powershell -ExecutionPolicy Bypass -File scripts/test-pass/record-test-pass.ps1
+
+4. **Play through the prompts.** The window (and a voice) tells you each step. Stay in the game:
+
+   | Key | |
+   | --- | --- |
+   | F8 | step done, next |
+   | F7 | redo this step |
+   | F9 | marker (when a step asks for one) |
+   | F10 / F11 | it looked right / wrong (checks with a test palette) |
+
+   Test palettes swap in by themselves at each step, and each test turns the fighter one
+   solid, obvious color while the condition holds. When a new session starts, go back to
+   character select and pick its teams; the recorder waits for the match.
+5. **Game closed** again, put your Autoload settings back:
+
+       powershell -ExecutionPolicy Bypass -File scripts/test-pass/install-test-autoload.ps1 -GameDir "<folder>" -Restore
+
+6. **Share** the zip the recorder printed (`build/test-pass/<time>.zip`).
+
+Options: `-Session B` runs one session, `-From B3` starts at a step, `-NoSpeech` mutes the
+voice, `-NoOffline` skips the Python extras. Python is optional; with it the zip also holds
+`report.md`, the taunt archive leads and the battle-stat ranking.
+
+## What it records
+
+Read-only on the game (`PROCESS_VM_READ` only). About 30 times a second it stores the changed
+dwords of the match root, every fighter actor and entity, the heap blocks the root points at,
+and any helper object a fighter's context pointers reach (Hungern, head drones, the chair).
+Each step is its own file in the format of `capture-battle-stats.ps1`, so
+`analyze-battle-stats.py` reads the battle steps directly. Each file's header also holds the
+fighters' live palettes and native overlay records.
+
+`analyze-test-pass.py <zip>` lists the F10/F11 verdicts, then for each step and fighter the
+flag bits and own variables that changed, with fields that change in most steps (timers)
+filtered out as noise.
+
+## Files
+
+| File | |
+| --- | --- |
+| `test-pass-plan.json` | Sessions, steps, prompts and test palette recipes. Add new probes here. |
+| `record-test-pass.ps1` | The guided recorder. |
+| `TestPassRecorder.cs` | Recorder core (compiled at run time; memory access is injectable for tests). |
+| `TestPassPal.ps1` | Builds test `.pal` files from a fighter's live palette and a recipe. |
+| `install-test-autoload.ps1` | Adds or removes the Autoload rows (game closed). |
+| `analyze-test-pass.py` | Bundle report. |
+
+Tests: `tests/TestPassRecorderTests.ps1` (recorder against a simulated game, palette writer,
+plan consistency; `-PalOut DIR` writes the test palettes), `tests/TestPassPalDecode.vcxproj`
+(`TestPassPalDecode.exe DIR` decodes those with the editor's codec), `tests/TestPassAnalysisTests.py`.
+
+## Adding a probe
+
+Add a step to a session in `test-pass-plan.json` (`id`, `say`, `do`, `covers`, optional
+`pals`, `reapply`, `battle`). A rule check needs a recipe: `character`, and `rules` with
+`color` (RRGGBB), an optional `tag`, `predicate`, `conditions`, `toggle`, `lineEffects` and
+`sources` (`all`, `even`, `odd`), or an `overlay`. Recipes use the `.pal` JSON shapes from
+`docs/PAL-FORMAT.md`; run the tests to check the result decodes.
