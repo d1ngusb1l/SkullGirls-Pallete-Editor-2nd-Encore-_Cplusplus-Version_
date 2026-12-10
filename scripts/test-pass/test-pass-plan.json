@@ -945,6 +945,10 @@
     "RoboFortune": [
       "robofortune-det-mode",
       "battle-stats"
+    ],
+    "Umbrella": [
+      "",
+      "umbrella-overlay"
     ]
   }
 }

@@ -52,6 +52,7 @@ if(Test-Path -LiteralPath $config) {
 }
 $rows=@(@($settings.AutoLoadPals) | Where-Object {$_ -and !($characters -contains $_.CharName -and $palettes -contains [int]$_.PalNumber)})
 foreach($c in $characters){foreach($n in $palettes){
+    if($Training -and !(@($planData.training.$c)[$n])){continue}   # "" = native colors, no row
     $rows+=[ordered]@{CharName=$c;PalNumber=$n;PathToPal=(Join-Path $autoload ("{0}-p{1}.pal" -f $c,$n));Enabled=$true}
 }}
 $settings.AutoLoadPals=$rows

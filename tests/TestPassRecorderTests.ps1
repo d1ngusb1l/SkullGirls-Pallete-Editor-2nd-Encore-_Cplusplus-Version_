@@ -184,7 +184,7 @@ foreach($s in $plan.sessions) {
     foreach($a in $assignments){if($a.Value){Check ($plan.recipes.($a.Value).character -eq $a.Name) "Recipe $($a.Value) assigned to $($a.Name)."}}
     foreach($step in $s.steps){Check ($step.id -and $step.say -and @($step.do).Count -gt 0) "Step $($step.id) is incomplete."}
 }
-foreach($t in $plan.training.PSObject.Properties){foreach($id in @($t.Value)){$c=$plan.recipes.$id.character;Check ($c -eq $t.Name -or $c -eq '*') "Training recipe $id does not fit $($t.Name)."}}
+foreach($t in $plan.training.PSObject.Properties){foreach($id in @($t.Value | Where-Object {$_})){$c=$plan.recipes.$id.character;Check ($c -eq $t.Name -or $c -eq '*') "Training recipe $id does not fit $($t.Name)."}}
 $ids=@($plan.sessions | ForEach-Object {$_.steps} | ForEach-Object {$_.id})
 Check (($ids | Sort-Object -Unique).Count -eq $ids.Count) 'Step ids are not unique.'
 

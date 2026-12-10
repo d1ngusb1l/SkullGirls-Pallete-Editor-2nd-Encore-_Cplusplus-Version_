@@ -47,7 +47,8 @@ foreach($palette in $snapshot) {
     $character=[string]$palette.character;$number=[int]$palette.paletteIndex
     $list=$planData.training.$character
     if(!$list -or $number -ge @($list).Count){continue}
-    $recipeId=@($list)[$number];$recipe=$planData.recipes.$recipeId
+    $recipeId=@($list)[$number];if(!$recipeId){continue}   # "" = keep native colors
+    $recipe=$planData.recipes.$recipeId
     if(!$recipe){throw "Plan refers to unknown recipe '$recipeId'."}
     $file=Join-Path $autoload ("{0}-p{1}.pal" -f $character,$number)
     $nativeFile=Join-Path $autoload ("native-{0}-p{1}.json" -f $character,$number)
