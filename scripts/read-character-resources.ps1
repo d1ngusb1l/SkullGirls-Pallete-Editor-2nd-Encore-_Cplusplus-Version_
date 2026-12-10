@@ -43,9 +43,9 @@ $candidates=@{
     BlackDahlia =@{self=@(0x63,0x92,0x98,0xA8,0xB0,0x3F,0x9F);context=@{}}  # ammo word; gunshots write 0x63 mod 10 to 0x98/0xA8/0xB0
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
     Annie       =@{self=@(0x63);context=@{}}                                   # Star Power: flag 25 for the install, 0x63 timer (100 down to 0)
-    Painwheel   =@{self=@();context=@{}}                                        # install: s.HatredInstall sets flag 24
+    Painwheel   =@{self=@();context=@{}}                                        # Hatred Install: flag 25 (flag 24 never set), 0x8F = 64
     MsFortune   =@{self=@();context=@{}}                                        # headless: no lead, use -Scan
-    RoboFortune =@{self=@();context=@{}}                                        # head drone count: c.HK_Until3Heads, use -Scan; Lvl 3 Det Mode: flags 29/30 lead only
+    RoboFortune =@{self=@();context=@{}}                                        # head drone count: c.HK_Until3Heads, use -Scan; Lvl 3 Det Mode: flag 29 (flag 30 = detonation tick)
     # Lingering taunt effects: flag words are always recorded; add -Scan for variables.
     # Leads per character come from scripts/find-taunt-leads.py.
     BigBand     =@{self=@();context=@{}}                                        # Lvl 1 Blockbuster extra hits; Taunt_End sets flags 25/68

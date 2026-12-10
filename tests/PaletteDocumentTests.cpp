@@ -285,7 +285,7 @@ int main() {
             Require(NextLatch(false,true,false) && NextLatch(true,false,false) && !NextLatch(true,false,true) && !NextLatch(false,true,true) && !NextLatch(false,false,false),"Latch transitions changed.");
         }
         // Install supers: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"}}) {
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
             const auto install=FindCharacterResource(id);
             Require(install && install->encoding==ResourceEncoding::Flag && install->values.size()==1 && install->values[0].value==1,"Install super is not a single flag value.");
             auto active=multiple;active.character=character;active.transformations={resourceRule("install",id.c_str(),1,{{1,2}})};

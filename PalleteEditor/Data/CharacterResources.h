@@ -56,10 +56,14 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,25,0,
             {{1,"Active"}},
             "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
-        // Painwheel: archive lead only (set by the activation move); awaiting a recording.
-        {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,24,0,
+        // Painwheel: the same flag 25 (flag 24 from the archive was never set in game).
+        {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,25,0,
             {{1,"Active"}},
-            "While the Hatred Install is active."},
+            "While the Hatred Install is active, including through a tag out."},
+        // Robo-Fortune: Lvl 3 Det Mode is flag 29 (flag 30 marks the detonation for one tick).
+        {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
+            {{1,"Active"}},
+            "While Det Mode is active. Ends when she detonates."},
     };
     return resources;
 }
