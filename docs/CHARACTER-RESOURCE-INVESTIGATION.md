@@ -397,12 +397,14 @@ Steps A2/A3, Annie's own entity, per-tick deltas at about 30 Hz.
 | During the install | 0 | 1 | counts down about 2.86/s (about 35 s) |
 | `s.StarPowerDeactivate` (animation 238) | | 0 on the same tick `0x63` reaches 0 | 0 |
 | Player-2 Annie (slot 3), idle | unchanged | unchanged | unchanged |
+| Step A4: player-2 Annie activates, timer runs out | on 20.4–22.8 s | on 21.9–57.9 s (about 36 s) | 100 at 21.9 s, 0 at 57.9 s |
+| Step A4: player-1 Annie, idle after an earlier install | **stuck on** for the whole step | 0 | 0 |
 
-Flag 14 is the activation move only; the install is flag 25, with `0x63` as its timer.
+Flag 14 starts with the activation move and can stay set after the install ends, so it
+is not usable; the install is flag 25, with `0x63` as its timer, in both mirror directions.
 Bit 26 of the same word toggles every frame and is unrelated. Also held through the
 install: `0x8F` = 64, `0x9A`/`0x9B`/`0x9C` = 253/143/61 (likely a tint colour), `0xAC` = 1.
-Not yet captured: the timer running out, tag out during the install, and the
-second mirror direction with player 2 activating.
+Not yet captured: tag out during the install.
 
 **Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
 `RoboFortune`; flag words cover bits 0–127):
