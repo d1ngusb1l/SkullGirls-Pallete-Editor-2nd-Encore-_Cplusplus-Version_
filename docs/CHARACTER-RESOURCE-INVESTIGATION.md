@@ -365,3 +365,50 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Umbrella: Hunger and the Hungern shaders (research in progress)
+
+Requested together: a rule condition on Umbrella's Hunger, and a fix for palette
+overlays hiding the shaders the game itself puts on Hungern. Nothing is enabled yet.
+
+**Archive leads.** Children `Hunger_Manager_Loop` and `Hungern_Stand_Idle_Satiated/Starving`;
+root moves `HungernRush_Ascend_Empty/Full/Overstuffed` and `j.HP_Overstuffed_Loop`. The
+names suggest at least empty (starving), full (satiated) and overstuffed states.
+The variable or flag that holds Hunger, and whether it lives on her own entity or on a
+helper, is unknown (**Hypothesis:** helper-owned, reached through a context pointer).
+
+**Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
+by `OverlayEditor::Apply`, which writes a new header over the palette number's native
+overlay vector (`[palette+0x14]+12*index`). The new vector holds only the editor's
+records, so every native record of that palette, including any Umbrella's palettes
+carry for Hungern, stops being read until the overlay is removed. The Chowder
+catalog's `umbrella_veins` (Ravenous Veins), `umbrella_crack` and `umbrellawater`
+come from Umbrella's palettes, which makes them the likely Hungern records.
+
+**Constraint on any fix.** The character draw binds one Chowder texture for all
+records (see MULTIPLE-OVERLAYS: two records on disjoint bands both showed the first
+record's texture). Simply keeping the native records next to the editor's would make
+the two textures compete for that binding while both are active. The fix depends on
+facts the runtime trace must supply first:
+
+1. How many native records Umbrella's palettes carry, their textures and bands, and
+   whether they are always present or change with Hunger.
+2. Whether the records carry a native condition (bytes `+84..+95` are zeroed by the
+   editor's record builder and are recorded raw for this reason).
+3. Whether Hungern's bands are separate from her own, so a palette overlay can keep
+   off them.
+
+Candidate fixes, chosen after the trace: (a) keep conditional native records and
+order them so the Hunger texture wins only while active; (b) keep the native records
+and refuse editor bands that overlap Hungern's; (c) if both textures must show at
+once, route the Hunger record through the existing two-texture draw substitution.
+
+**Trace procedure.** `scripts/read-character-resources.ps1 -Character Umbrella -Seconds 60`
+scans kind-1 variables `0x40`–`0xBF` on her entity and on every non-self context
+pointer, records each context's animation and flag words, and records her current
+palette's native overlay records. In Training, with no palette overlay applied:
+idle baseline; feed Hungern until full, then overstuffed; let Hunger drain to empty
+(starving); tag out and in; one run in each mirror direction. A second run with a
+palette overlay applied shows what the override removes. Running
+`scripts/investigate-foit-resources.py GAME OUT --all` alongside gives the variables
+`Hunger_Manager_Loop` writes, to cross-check the scan.
