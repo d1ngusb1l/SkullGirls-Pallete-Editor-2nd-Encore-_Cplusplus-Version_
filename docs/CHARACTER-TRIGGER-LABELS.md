@@ -39,10 +39,11 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Squigly: Kick (Whip) charge | Stored |
 | Black Dahlia: Rounds left | Empty, 1–6 rounds |
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
-| Annie: Star Power (candidate) | Active |
+| Annie: Star Power | Active |
 | Painwheel: Hatred Install (candidate) | Active |
 
-The two install-super entries are archive leads awaiting runtime confirmation; see
+Annie's Star Power follows the recorded install flag; Painwheel's Hatred Install is an
+archive lead awaiting a recording. See
 "Install supers" in the investigation. Robo-Fortune's Lvl 3 Det Mode is not available yet.
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
