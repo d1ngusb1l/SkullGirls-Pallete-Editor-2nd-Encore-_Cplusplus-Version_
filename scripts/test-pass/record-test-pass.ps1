@@ -35,7 +35,7 @@ $queue=@();$started=!$From
 foreach($s in $sessions){foreach($step in $s.steps){if(!$started -and $step.id -like "$From*"){$started=$true};if($started){$queue+=,@($s,$step)}}}
 if(!$queue){throw "No step matches '$From'."}
 
-$root=[IO.Path]::GetFullPath((Join-Path (Get-Location) $OutputRoot))
+$root=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($OutputRoot)){$OutputRoot}else{Join-Path (Get-Location) $OutputRoot}))
 $autoload=Join-Path $root 'autoload'
 $stamp=[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 $bundle=Join-Path $root $stamp

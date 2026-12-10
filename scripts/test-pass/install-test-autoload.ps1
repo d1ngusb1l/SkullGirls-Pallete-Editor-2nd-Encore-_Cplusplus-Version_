@@ -35,7 +35,7 @@ if($Restore) {
 }
 
 $planData=Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json
-$root=[IO.Path]::GetFullPath((Join-Path (Get-Location) $OutputRoot))
+$root=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($OutputRoot)){$OutputRoot}else{Join-Path (Get-Location) $OutputRoot}))
 $autoload=Join-Path $root 'autoload'
 $characters=Get-TestPassCharacters $planData
 $palettes=@($planData.palettes | ForEach-Object {[int]$_})
