@@ -41,9 +41,11 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
 | Annie: Star Power | Active |
 | Painwheel: Hatred Install | Active |
+| Robo-Fortune: Det Mode (Lvl 3) | Active |
 
-Star Power and Hatred Install follow the recorded install flag (flag 25). See
-"Install supers" in the investigation. Robo-Fortune's Lvl 3 Det Mode is not available yet.
+Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
+follows flag 29. See
+"Install supers" in the investigation.
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every

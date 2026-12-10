@@ -60,6 +60,10 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,25,0,
             {{1,"Active"}},
             "While the Hatred Install is active, including through a tag out."},
+        // Robo-Fortune: Lvl 3 Det Mode is flag 29 (flag 30 marks the detonation for one tick).
+        {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
+            {{1,"Active"}},
+            "While Det Mode is active. Ends when she detonates."},
     };
     return resources;
 }

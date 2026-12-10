@@ -376,7 +376,7 @@ persistent state, like the resources above.
 | --- | --- | --- | --- |
 | Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 25 ≠ 0 (runtime, below) |
 | Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 25 ≠ 0 (runtime, below) |
-| Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | none yet: the active-mode bit is unknown |
+| Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | `robofortune/det-mode`, flag 29 ≠ 0 (runtime, below) |
 
 **Hypothesis.** The activation move sets the flag on the fighter's own entity and it
 stays set until the install ends (timer, deactivate move, or being hit out of it). Flags
@@ -420,6 +420,22 @@ Player-1 Painwheel, two installs, each starting with animation 231.
 - Step A6 (player-2 Painwheel only, slot 4) matches: flag 25 on 8.2–21.9 s and 27.2–39.9 s,
   animation 231 at each start, `0x8F` 0 → 64 → 0; player 1's Painwheel unchanged.
 
+### Robo-Fortune runtime evidence (test-pass recorder, end of A6 and A7)
+
+Player-1 Robo-Fortune (slot 2).
+
+- Det Mode starts during animation 195: flag 29 sets, own `0x8F` 0 → 64, `0x4C` 0 → 2,
+  `0x4B` 0 → 2.02.
+- It stays on through the start of A7 (flag 29, `0x8F` = 64, `0x6A` = 4). Flag 30 sets at
+  1.7 s; at 1.8 s flags 29 and 30 clear together and `0x8F` returns to 0. Animations
+  199 → 200 → 201 (1.8–3.8 s) are the explosion.
+- After it: `0x3B` 0 → 2 → 3, `0x3E` 1 → 2, `0xB0` 15225 → 360 → 0, `0x6A` 3 → 2.
+- Player-2 Robo-Fortune (slot 5) unchanged.
+
+Det Mode is flag 29 for its whole duration; flag 30 is a one-tick detonation marker, and
+flag 25 is not involved. `0x8F` = 64 is common to all three installs. Not captured: Det
+Mode ending without a detonation, a tag out during it, and the player-2 direction.
+
 **Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
 `RoboFortune`; flag words cover bits 0–127):
 
@@ -429,8 +445,6 @@ Player-1 Painwheel, two installs, each starting with animation 231.
 4. End it each available way (timer runs out; Annie's deactivate; KO; tag out if allowed):
    the bit returns to 0 at the end and not earlier.
 5. Mirror match, player 2 activates alone: only that fighter's bit changes.
-6. Robo-Fortune: activate Det Mode, then diff the flag words between baseline and the
-   install to find the active bit; record whether the explosion clears it.
 
-Promote a candidate (and add Robo-Fortune) only once runs 1–5 match; otherwise correct the
+Keep an entry only while runs 1–5 match; otherwise correct the
 bit in `PalleteEditor/Data/CharacterResources.h` from the trace.

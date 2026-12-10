@@ -31,7 +31,7 @@ $candidates=@{
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
     Annie       =@{self=@(0x63);context=@{}}                                   # Star Power: flag 25 for the install, 0x63 timer (100 down to 0)
     Painwheel   =@{self=@();context=@{}}                                        # Hatred Install: flag 25 (flag 24 never set), 0x8F = 64
-    RoboFortune =@{self=@();context=@{}}                                        # Lvl 3 Det Mode: flags 29/30 lead only
+    RoboFortune =@{self=@();context=@{}}                                        # Lvl 3 Det Mode: flag 29 (flag 30 = detonation tick)
 }
 $selected=$candidates[$Character]
 $contextFields=@(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4)
