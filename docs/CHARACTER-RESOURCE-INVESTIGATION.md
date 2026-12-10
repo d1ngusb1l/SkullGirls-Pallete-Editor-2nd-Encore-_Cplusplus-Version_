@@ -365,3 +365,37 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Install supers (candidates, awaiting runtime confirmation)
+
+Requested: a rule that is active while a character's install super lasts. Installs
+outlive their activation move, so whole-move triggers cannot express them; they need a
+persistent state, like the resources above.
+
+| Character | Install | Archive lead | Catalog entry |
+| --- | --- | --- | --- |
+| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 14 ≠ 0 |
+| Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 24 ≠ 0 |
+| Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | none yet: the active-mode bit is unknown |
+
+**Hypothesis.** The activation move sets the flag on the fighter's own entity and it
+stays set until the install ends (timer, deactivate move, or being hit out of it). Flags
+0, 5, 12 and 13 are generic for most characters, so flag 14 in particular must be shown
+not to toggle during ordinary moves. Nothing above is runtime-verified; the entries ship
+in a draft change only so that the in-game readout (Transformation rules shows
+"Star Power: Available: … is Active/none") can be used as a second check.
+
+**Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
+`RoboFortune`; flag words cover bits 0–127):
+
+1. Idle baseline, then normals and specials without the install: candidate bit stays 0.
+2. Activate the install: the bit goes to 1 when the install starts.
+3. Keep acting (normals, specials, getting hit, blocking) during the install: bit stays 1.
+4. End it each available way (timer runs out; Annie's deactivate; KO; tag out if allowed):
+   the bit returns to 0 at the end and not earlier.
+5. Mirror match, player 2 activates alone: only that fighter's bit changes.
+6. Robo-Fortune: activate Det Mode, then diff the flag words between baseline and the
+   install to find the active bit; record whether the explosion clears it.
+
+Promote a candidate (and add Robo-Fortune) only once runs 1–5 match; otherwise correct the
+bit in `PalleteEditor/Data/CharacterResources.h` from the trace.

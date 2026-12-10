@@ -14,7 +14,7 @@
 # Helpers and projectiles outside the six-slot table are not enumerated: no list of
 # them is established. Raw output, including process pointers, belongs in ignored build/.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','RoboFortune')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [string]$OutputPath='',
     [string]$GamePath=''
@@ -29,6 +29,9 @@ $candidates=@{
     Squigly     =@{self=@(0x63,0x64,0x65);context=@{}}                          # stance progress/cap; flags 15,16
     BlackDahlia =@{self=@(0x63,0x92,0x98,0xA8,0xB0,0x3F,0x9F);context=@{}}  # ammo word; gunshots write 0x63 mod 10 to 0x98/0xA8/0xB0
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
+    Annie       =@{self=@(0x63);context=@{}}                                   # install: s.StarPower sets flag 14
+    Painwheel   =@{self=@();context=@{}}                                        # install: s.HatredInstall sets flag 24
+    RoboFortune =@{self=@();context=@{}}                                        # Lvl 3 Det Mode: flags 29/30 lead only
 }
 $selected=$candidates[$Character]
 $contextFields=@(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4)
