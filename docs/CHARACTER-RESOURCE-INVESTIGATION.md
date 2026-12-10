@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, Parasoul; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -365,3 +365,46 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Parasoul: tears (Misc section, awaiting in-game checks)
+
+**Replay-log evidence** (combined test pass, `scripts/test-pass/analyze-replay-logs.py`
+on recorded Training rounds; entity = `root+0x1D4+4*slot`, variable = float at
+`entity+4*id`):
+
+- Tear Toss (animations 186-209): Parasoul's own kind-1 `0x63` and `0x64` both go
+  0 → 1 as the tear lands; `0x8E` pulses to 48 shortly after.
+- Napalm Pillar (Quake, animations 183-185): several tear helper objects, reached through
+  the context pointers `+0x2D4…+0x2E4`, flip their own `0xFD`/`0xFE` 0 → 1 → 0 as
+  the tears detonate.
+- `0x47`/`0x48` pulses and `0x86` 0 → 1 occur in other supers too: generic markers,
+  not tear state.
+
+**Hypothesis.** `0x63` is the number of Parasoul's tears on screen. Only 0 and 1 were
+observed; higher counts, the decrement on detonation or expiry, and which of `0x63`
+and `0x64` is the count (the other may be a "tear exists" flag) are unproven.
+
+**Enabled as (Misc trigger type):**
+
+| Condition | Basis | Encoding |
+| --- | --- | --- |
+| `parasoul/tear-count` 0-5 | own `0x63`, replay lead | ≥ v, < v+1 (character resource, `misc` flag) |
+| Tear detonation (Napalm Pillar) | `parasoul/quake` move | whole-move predicate |
+
+Detonation is mapped to Parasoul's detonating move because the helpers' `0xFD`/`0xFE`
+live outside her entity, where native predicates cannot read. Tears set off another
+way are not covered; a DLL-computed gate over the helpers would be needed for that.
+
+The "Misc" trigger type is a display group: misc resources save as ordinary
+`character-resource` predicates (schema V8) and move-backed entries as
+`character-move` predicates, so files stay readable by 1.2.x. New entries go in
+`CharacterResources.h` (`misc=true`) or `MiscConditions.h`.
+
+**Sampler:** `read-character-resources.ps1 -Character Parasoul` reads own `0x63`,
+`0x64`, `0x8E` and `0xFD`/`0xFE` through every context pointer.
+
+**In-game checks before merging:** toss 1, 2, 3 and more tears and watch the
+"Tears on screen" readout under Transformation rules; let tears expire; detonate them
+with Napalm Pillar and with a Tear Shot; get hit while tears are out; tag out and back;
+mirror Parasoul on the other team; new round. If the readout says unavailable or
+sticks, run the sampler for 60 s during the same steps and share the JSON.

@@ -14,7 +14,7 @@
 # Helpers and projectiles outside the six-slot table are not enumerated: no list of
 # them is established. Raw output, including process pointers, belongs in ignored build/.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Parasoul')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [string]$OutputPath='',
     [string]$GamePath=''
@@ -29,6 +29,9 @@ $candidates=@{
     Squigly     =@{self=@(0x63,0x64,0x65);context=@{}}                          # stance progress/cap; flags 15,16
     BlackDahlia =@{self=@(0x63,0x92,0x98,0xA8,0xB0,0x3F,0x9F);context=@{}}  # ammo word; gunshots write 0x63 mod 10 to 0x98/0xA8/0xB0
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
+    # Replay-log leads: own 0x63/0x64 0->1 on Tear Toss (tear count), 0x8E pulse; tear helpers
+    # reached through context pointers flip 0xFD/0xFE 0->1->0 when Napalm Pillar detonates them.
+    Parasoul    =@{self=@(0x63,0x64,0x8E);context=@{'0x2D4'=@(0xFD,0xFE);'0x2D8'=@(0xFD,0xFE);'0x2DC'=@(0xFD,0xFE);'0x2E0'=@(0xFD,0xFE);'0x2E4'=@(0xFD,0xFE)}}
 }
 $selected=$candidates[$Character]
 $contextFields=@(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4)

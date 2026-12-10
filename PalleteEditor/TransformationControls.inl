@@ -65,11 +65,13 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             if(ImGui::InputText("Rule name",name,sizeof(name)))rule.name=name;
             ImGui::Checkbox("Enabled",&rule.enabled);
             const auto move=PaletteData::FindCharacterMove(rule.moveId);
-            const int currentCategory=move?1:rule.hypeLevel>=0 || !rule.resourceId.empty()?2:0;
+            const auto resourceEntry=PaletteData::FindCharacterResource(rule.resourceId);
+            const auto miscMove=PaletteData::FindMiscMoveCondition(rule.moveId);
+            const int currentCategory=miscMove || (resourceEntry && resourceEntry->misc)?3:move?1:rule.hypeLevel>=0 || !rule.resourceId.empty()?2:0;
             if(ruleTriggerSelectionKey!=rule.id){ruleTriggerSelectionKey=rule.id;ruleTriggerCategory=currentCategory;ruleMoveFilter[0]=0;ruleMoveCategory=0;}
-            const std::string triggerLabel=move?move->label:rule.hypeLevel>=0?"Beowulf Hype level "+std::to_string(rule.hypeLevel):
+            const std::string triggerLabel=miscMove?miscMove->label:move?move->label:rule.hypeLevel>=0?"Beowulf Hype level "+std::to_string(rule.hypeLevel):
                 !rule.resourceId.empty()?PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue):NativeTriggerLabel(rule.activationTag);
-            ImGui::Combo("Trigger type",&ruleTriggerCategory,"General\0Character moves\0Resources\0");
+            ImGui::Combo("Trigger type",&ruleTriggerCategory,"General\0Character moves\0Resources\0Misc\0");
             if(ruleTriggerCategory!=currentCategory)ImGui::TextWrapped("Current trigger: %s. Choose a replacement below.",triggerLabel.c_str());
             if(ruleTriggerCategory==1){ImGui::Combo("Move category",&ruleMoveCategory,ruleMoveCategories,6);ImGui::InputText("Find move",ruleMoveFilter,sizeof(ruleMoveFilter));}
             if(ImGui::BeginCombo("Trigger",ruleTriggerCategory==currentCategory?triggerLabel.c_str():"Choose trigger")) {
@@ -87,10 +89,26 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                         ImGui::EndDisabled();
                     }
                     if(!any)ImGui::TextDisabled("No mapped moves match this character/filter.");
+                } else if(ruleTriggerCategory==3) {
+                    for(const auto& resource:PaletteData::CharacterResources())if(resource.misc && c.Char_Name==resource.character) {
+                        ImGui::BeginDisabled(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported());
+                        for(const auto& entry:resource.values) {
+                            const std::string label=std::string(resource.label)+": "+entry.label;
+                            if(ImGui::Selectable(label.c_str(),rule.resourceId==resource.id && rule.resourceValue==entry.value)){rule.resourceId=resource.id;rule.resourceValue=entry.value;rule.hypeLevel=-1;rule.activationTag.clear();rule.moveId.clear();rule.mode=TransformMode::Automatic;}
+                        }
+                        ImGui::EndDisabled();
+                    }
+                    for(const auto& entry:PaletteData::MiscMoveConditions())if(c.Char_Name==entry.character) {
+                        const auto target=PaletteData::FindCharacterMove(entry.moveId);if(!target)continue;
+                        ImGui::BeginDisabled(target->contextual && !ContextSupported());
+                        if(ImGui::Selectable(entry.label,rule.moveId==entry.moveId)){rule.moveId=entry.moveId;rule.activationTag.clear();rule.hypeLevel=-1;rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
+                        ImGui::EndDisabled();
+                    }
+                    if(!PaletteData::HasMiscConditions(c.Char_Name))ImGui::TextDisabled("No misc condition is researched for this character yet.");
                 } else {
                     bool any=c.Char_Name=="Beowulf";
                     if(any)for(int level=0;level<4;++level)if(ImGui::Selectable(("Hype level "+std::to_string(level)).c_str(),rule.hypeLevel==level)){rule.hypeLevel=level;rule.activationTag.clear();rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
-                    for(const auto& resource:PaletteData::CharacterResources())if(c.Char_Name==resource.character) {
+                    for(const auto& resource:PaletteData::CharacterResources())if(!resource.misc && c.Char_Name==resource.character) {
                         any=true;
                         const bool computed=resource.encoding==PaletteData::ResourceEncoding::ComputedDigit;
                         ImGui::BeginDisabled(computed && !ContextSupported());
@@ -110,7 +128,8 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                 if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextWrapped("Roster additions await gameplay checks. Moves with shared phases require the synchronized DLL host. An unknown move origin keeps the transformation inactive.");ImGui::EndTooltip();}
                 if(move && move->contextual)ImGui::TextDisabled("%s",moveContextHooks.status?moveContextHooks.status(c.ID):"Requires synchronized DLL host");
             }
-            if(const auto resource=PaletteData::FindCharacterResource(rule.resourceId)) {
+            if(miscMove)ImGui::TextWrapped("%s",miscMove->note);
+            if(const auto resource=resourceEntry) {
                 ImGui::TextWrapped("%s",resource->note);
                 if(resource->encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())ImGui::TextDisabled("Unsupported here: requires the synchronized DLL host.");
             }
