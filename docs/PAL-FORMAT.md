@@ -276,7 +276,7 @@ is reserved for combined and toggle conditions, developed separately.) A rule ca
 | Field | Meaning |
 | --- | --- |
 | `stat` | `hp`, `meter`, `undizzy` or `combo`. |
-| `subject` | `self` (this fighter, or its team for team stats) or `opponent` (the other team; its point fighter for `hp`). |
+| `subject` | `self` (this fighter; its team for `meter`) or `opponent` (the other team's point fighter; its team for `meter`). |
 | `compare` | `>=`, `<=`, `>`, `<`, `==` or `!=`. |
 | `value` | Whole number in the stat's unit, below. |
 
@@ -284,8 +284,8 @@ is reserved for combined and toggle conditions, developed separately.) A rule ca
 | --- | --- | --- | --- |
 | `hp` | percent of maximum health | 0–100 | own health / opposing point fighter's health |
 | `meter` | tenths of a bar (25 = 2.5 bars) | 0–50 | own team meter / opposing team meter |
-| `undizzy` | undizzy points | 0–999 | undizzy built on own team / built on the opponent |
-| `combo` | hits | 0–999 | combo landed by own team / combo landed on own team |
+| `undizzy` | undizzy points | 0–999 | undizzy on own fighter / on opposing point fighter |
+| `combo` | hits | 0–999 | combo landed on opposing point / combo landed on own fighter |
 
 All five fields are required and no others are allowed. Unknown stats, subjects or
 comparisons, out-of-range or fractional values, comparisons that can never hold or
@@ -301,7 +301,7 @@ the same source and shades. Any other overlap is rejected, including disabled ru
 At runtime the DLL reads the stat at the appearance evaluator entry and writes 1 or 0
 into a gate node it owns, as for Black Dahlia's next round; an unreadable or
 out-of-range sample closes the gate. It requires the synchronized DLL host and build
-26588330. A stat is offered for live rules only once its memory location is verified
-(`BattleStatLayout` in `Data/BattleStats.h`); until then Apply refuses it and files
-carrying it still load and save. Sampled values and gate addresses are never
+26588330. A stat is offered for live rules only while its memory location is marked
+verified (`BattleStatLayout` in `Data/BattleStats.h`); otherwise Apply refuses it and
+files carrying it still load and save. Sampled values and gate addresses are never
 serialized. Evidence: BATTLE-STAT-INVESTIGATION.md.
