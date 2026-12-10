@@ -366,7 +366,7 @@ checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
 
-## Install supers (candidates, awaiting runtime confirmation)
+## Install supers
 
 Requested: a rule that is active while a character's install super lasts. Installs
 outlive their activation move, so whole-move triggers cannot express them; they need a
@@ -374,16 +374,35 @@ persistent state, like the resources above.
 
 | Character | Install | Archive lead | Catalog entry |
 | --- | --- | --- | --- |
-| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 14 ≠ 0 |
+| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 25 ≠ 0 (runtime, below) |
 | Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 24 ≠ 0 |
 | Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | none yet: the active-mode bit is unknown |
 
 **Hypothesis.** The activation move sets the flag on the fighter's own entity and it
 stays set until the install ends (timer, deactivate move, or being hit out of it). Flags
-0, 5, 12 and 13 are generic for most characters, so flag 14 in particular must be shown
-not to toggle during ordinary moves. Nothing above is runtime-verified; the entries ship
-in a draft change only so that the in-game readout (Transformation rules shows
+0, 5, 12 and 13 are generic for most characters, so a candidate must be shown
+not to toggle during ordinary moves. Painwheel's flag 24 is still only an archive lead; the entries ship
+in a draft change so that the in-game readout (Transformation rules shows
 "Star Power: Available: … is Active/none") can be used as a second check.
+
+### Annie runtime evidence (test-pass recorder, 2026-12-10)
+
+Steps A2/A3, Annie's own entity, per-tick deltas at about 30 Hz.
+
+| Observation | Flag 14 | Flag 25 | `0x63` |
+| --- | --- | --- | --- |
+| Baseline | 0 | 0 | 0 |
+| `s.StarPower` (animation 237) starts | 1, clears about 2.5 s later | 0 | 0 |
+| About 1.4 s after activation | | 1 (one tick after `0x63`) | 100 |
+| During the install | 0 | 1 | counts down about 2.86/s (about 35 s) |
+| `s.StarPowerDeactivate` (animation 238) | | 0 on the same tick `0x63` reaches 0 | 0 |
+| Player-2 Annie (slot 3), idle | unchanged | unchanged | unchanged |
+
+Flag 14 is the activation move only; the install is flag 25, with `0x63` as its timer.
+Bit 26 of the same word toggles every frame and is unrelated. Also held through the
+install: `0x8F` = 64, `0x9A`/`0x9B`/`0x9C` = 253/143/61 (likely a tint colour), `0xAC` = 1.
+Not yet captured: the timer running out, tag out during the install, and the
+second mirror direction with player 2 activating.
 
 **Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
 `RoboFortune`; flag words cover bits 0–127):

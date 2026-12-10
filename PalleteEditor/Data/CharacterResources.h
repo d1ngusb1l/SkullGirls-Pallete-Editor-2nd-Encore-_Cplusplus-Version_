@@ -51,11 +51,12 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
-        // Install supers: archive leads only (flag set by the activation move); awaiting the
-        // read-only sampler run in docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers".
-        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,14,0,
+        // Install supers (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers").
+        // Annie: flag 25 is set for the whole install (flag 14 covers only the activation move).
+        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,25,0,
             {{1,"Active"}},
-            "While the Star Power install is active."},
+            "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
+        // Painwheel: archive lead only (set by the activation move); awaiting a recording.
         {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,24,0,
             {{1,"Active"}},
             "While the Hatred Install is active."},
