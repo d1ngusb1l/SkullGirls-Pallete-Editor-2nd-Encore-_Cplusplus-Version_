@@ -6,7 +6,8 @@
 #include <vector>
 
 // Allowlisted character resources for build 26588330 (PE 0x6AF3723F, image 0x8BD000).
-// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Every entry is read from the
+// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Headless and chairless entries are
+// candidates pending runtime confirmation (see that document). Every entry is read from the
 // fighter's own entity (the evaluating entity of its palette); nothing else is reachable.
 namespace PaletteData {
 // How a resource value compiles:
@@ -50,6 +51,14 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
+        // Candidates from replayed-round correlation (Dec 2026), awaiting the -Scan captures in
+        // docs/CHARACTER-RESOURCE-INVESTIGATION.md "Requested states without archive leads".
+        {"ms-fortune/headless","MsFortune","Headless",ResourceEncoding::Flag,20,0,
+            {{1,"Head off"}},
+            "While Ms. Fortune's head is detached. Candidate: set at the head spike; the pick-up has not been observed."},
+        {"beowulf/chairless","Beowulf","Chairless",ResourceEncoding::Flag,21,0,
+            {{1,"No chair"}},
+            "While Beowulf's chair is thrown and not yet recalled or picked up. Candidate."},
     };
     return resources;
 }
