@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -365,3 +365,33 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Requested states without archive leads (awaiting captures)
+
+Requested: rules for Ms. Fortune headless, Beowulf without his chair, Robo-Fortune's head
+drone count and Black Dahlia's empower. The move catalog only shows move-scoped names
+(`s.HK_Headless`, `c.HK_NoChair`/`s.Pick_Up_Chair`/`s.Chair_Recall`, `c.HK_Until3Heads`,
+`s.Empower`/`Empower_Success`/`s.HP_Empowered`); the persistent state behind each is not
+decoded yet, so **no catalog entry is added**.
+
+| Request | Leads | Ownership risk |
+| --- | --- | --- |
+| Ms. Fortune headless | `s.HK_Headless`, `c.HP_Headless_Assist`; the survey found no persistent variable | The head is a helper; the fighter may still keep a flag |
+| Beowulf chairless | `c.HK_NoChair*`, `j.HP_NoChair*`, `s.ChairToss_*`, `s.Chair_Recall*`, `s.Pick_Up_Chair*` | The chair is a child entity with its own variables (its `0x64` is not Hype) |
+| Robo-Fortune head drones | `c.HK_Until3Heads*`; child `Head_*` | Heads are helpers; the cap of 3 suggests a counter on the fighter |
+| Black Dahlia empower | `s.Empower`, `Empower_Success`, `s.HP/c.HP_Empowered`, `s.ThrowEmpowered` | Choosing the empowered variant suggests a fighter flag or variable |
+
+**Sampler runs** (`read-character-resources.ps1 -Scan`, flag words bits 0–127 and own
+variables `0x34`–`0xB0`), each 20–40 seconds in Training, mirror match:
+
+1. Ms. Fortune: idle, lose the head (`s.HK_Headless` throw), act headless, pick it back up;
+   then player 2 alone.
+2. Beowulf: idle with chair, throw the chair, act chairless, pick it up; throw again, recall;
+   then player 2 alone.
+3. Robo-Fortune: idle, place heads one at a time up to 3, let them detonate or expire;
+   then player 2 alone.
+4. Black Dahlia: idle, empower, use an empowered move, empower again and wait; then player 2.
+
+A candidate is a flag bit or integer variable that changes exactly at those moments and
+nowhere else. If a state lives only on a helper outside the six-slot table, the sampler
+cannot see it and the request stops at the ownership condition, as Umbrella's Hunger did.
