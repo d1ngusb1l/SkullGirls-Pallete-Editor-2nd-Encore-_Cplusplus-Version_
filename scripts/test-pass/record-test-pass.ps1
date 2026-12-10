@@ -5,6 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/test-pass/record-test-pass.ps1
 #   ... -Session B            only one session (A, B or C)
 #   ... -From B3              start at a step and continue from there
+#   ... -Quick                only the essential steps ("core" in the plan)
 #
 # Keys (work while the game has focus):
 #   F8  next step          F7  redo this step (the earlier take is kept and marked)
@@ -26,6 +27,7 @@ param(
     [ValidateRange(10,200)][int]$IntervalMs=33,
     [switch]$NoSpeech,
     [switch]$ChatControl,
+    [switch]$Quick,
     [switch]$NoOffline
 )
 $ErrorActionPreference='Stop'
@@ -37,7 +39,7 @@ $planData=Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json
 $sessions=@($planData.sessions | Where-Object {($Session -and $_.id -eq $Session) -or (!$Session -and !$_.onlyWhenNamed)})   # onlyWhenNamed: retests run with -Session
 if(!$sessions){throw "No session '$Session' in the plan."}
 $queue=@();$started=!$From
-foreach($s in $sessions){foreach($step in $s.steps){if(!$started -and $step.id -like "$From*"){$started=$true};if($started){$queue+=,@($s,$step)}}}
+foreach($s in $sessions){foreach($step in $s.steps){if(!$started -and $step.id -like "$From*"){$started=$true};if($started -and (!$Quick -or $step.core)){$queue+=,@($s,$step)}}}
 if(!$queue){throw "No step matches '$From'."}
 
 $root=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($OutputRoot)){$OutputRoot}else{Join-Path (Get-Location) $OutputRoot}))

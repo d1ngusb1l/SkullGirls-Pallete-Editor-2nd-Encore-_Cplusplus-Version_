@@ -55,7 +55,7 @@ About an hour in total. You can stop after any session and continue later with `
 
 Session R (install-super retest after the #19 fix) runs only on request: rerun the Autoload install with the game closed (it adds Robo-Fortune), then `-Session R`.
 
-Options: `-Session B` runs one session, `-From B3` starts at a step, `-NoSpeech` mutes the
+Options: `-Quick` runs only the essential steps (marked `core` in the plan: one capture per state, no player-2 repeats of scans, one battle capture pair), `-Session B` runs one session, `-From B3` starts at a step, `-NoSpeech` mutes the
 voice, `-NoOffline` skips the Python extras. Python is optional; with it the zip also holds
 `report.md`, the taunt archive leads and the battle-stat ranking.
 

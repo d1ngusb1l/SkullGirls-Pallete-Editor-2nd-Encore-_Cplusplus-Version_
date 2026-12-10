@@ -220,7 +220,8 @@
           "do": [
             "Point Annie, then tag Painwheel and Robo-Fortune in once each: a few normals and specials, block a few hits.",
             "Nobody should turn green. F10 if right, F11 if not."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A2-star-power",
@@ -233,7 +234,8 @@
           "do": [
             "Point Annie. Activate Star Power and keep attacking, blocking and getting hit until it runs out on its own.",
             "Annie should be solid green for exactly the install, then normal. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A3-star-power-ends",
@@ -270,7 +272,8 @@
           "do": [
             "Point Painwheel. Activate Hatred Install and fight until it ends. Then activate it again and tag out and back in.",
             "Green exactly while installed. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A6-hatred-install-p2",
@@ -293,7 +296,8 @@
           "seconds": 60,
           "do": [
             "Point Robo-Fortune. Enter Lvl 3 Det Mode, let it play out, then idle a few seconds. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A8-robo-heads",
@@ -304,7 +308,8 @@
           "seconds": 60,
           "do": [
             "Robo-Fortune: put out 1, then 2, then 3 heads (drones), pausing a second between each. Let them expire or get used. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A9-robo-heads-p2",
@@ -348,7 +353,8 @@
           "seconds": 30,
           "do": [
             "Complete one taunt. Press F9 the moment it ends."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A13-robo-taunt-fight",
@@ -370,7 +376,8 @@
           "seconds": 30,
           "do": [
             "Use Headrone Salvo once (the move the taunt buffs). Press F9 when it fires."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A15-robo-taunt-p2",
@@ -394,7 +401,8 @@
           "do": [
             "Training settings: meter empty (not infinite), health refill on.",
             "Wait two seconds, then land three separate combos of 8+ hits. Between combos wait until health refilled and undizzy is empty. After the second combo spend one super. Press F9 right after each combo."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "A17-battle-defend",
@@ -418,7 +426,8 @@
           "battle": true,
           "do": [
             "Tag in a different character three times, a few seconds apart."
-          ]
+          ],
+          "core": true
         }
       ]
     },
@@ -456,7 +465,8 @@
           "do": [
             "Jump at Hype 0, 1, 2 and 3.",
             "Green only in the air at Hype 2. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "B3-toggle",
@@ -471,7 +481,8 @@
           "do": [
             "Build Hype to 3, spend it down to 1, then to 0. Attack at each stage. Tag Beowulf out and back in while the toggle is on.",
             "Green half plus rainbow outline from Hype 3 until Hype 0; magenta half only on attacks while on. Stays on through the tag. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "B4-toggle-reload",
@@ -500,7 +511,8 @@
           "seconds": 60,
           "do": [
             "Beowulf: throw the chair, pick it up again; throw it and recall it. Press F9 at each change. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "B6-chair-p2",
@@ -523,7 +535,8 @@
           "do": [
             "Point Valentine. Attack with 0, 1, 2 and 3 vials loaded, and stand idle at 3 vials. Then player 2's Valentine attacks with 3 vials.",
             "Green only while attacking with 3 vials, each side on its own. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "B8-head",
@@ -534,7 +547,8 @@
           "seconds": 60,
           "do": [
             "Point Ms. Fortune: take her head off, fight a little, put it back on. Press F9 at each change. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "B9-head-p2",
@@ -566,7 +580,8 @@
           "seconds": 90,
           "do": [
             "Point Umbrella, no palette shader. Feed Hungern to full, then overstuffed, then let it drain to starving. Tag out and back in. Press F9 at each Hunger state."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "C2-hunger-p2",
@@ -592,7 +607,8 @@
           "do": [
             "Umbrella now has a Space overlay. Repeat: full, overstuffed, starving, tag out and in, F9 at each state.",
             "Note whether Hungern's own shader shows: F10 if it does, F11 if it's hidden."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "C4-empower",
@@ -603,7 +619,8 @@
           "seconds": 60,
           "do": [
             "Point Black Dahlia: empower, use the empowered move, empower again and let it go. F9 at each change. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "C5-empower-p2",
@@ -647,7 +664,8 @@
           "seconds": 30,
           "do": [
             "Complete one taunt. Press F9 the moment it ends."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "C9-bigband-fight",
@@ -669,7 +687,8 @@
           "seconds": 30,
           "do": [
             "Use a Level 1 Blockbuster once. Press F9 when it hits."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "C11-bigband-taunt-p2",
@@ -699,7 +718,8 @@
           "seconds": 60,
           "do": [
             "Point Parasoul: place 1, then 2, then 3 tears (Napalm Toss / Pulse), pausing a second between each. Press F9 after each one. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "D2-detonate",
@@ -710,7 +730,8 @@
           "seconds": 45,
           "do": [
             "Place tears, then detonate them (Napalm Pillar / Egret Call). Press F9 at the detonation. Do it twice. Capture only."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "D3-tears-p2",
@@ -746,7 +767,8 @@
           "do": [
             "Point Annie. Activate Star Power and fight until it runs out on its own.",
             "Green exactly for the install, normal right after. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "R2-star-power-tag",
@@ -758,7 +780,8 @@
           "do": [
             "Activate Star Power, tag Annie out, wait, tag her back in. Then deactivate early.",
             "Green stays with the install (while she is in) and ends on deactivate. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "R3-star-power-p2",
@@ -770,7 +793,8 @@
           "do": [
             "Control player 2: Star Power on player 2's Annie only.",
             "Only player 2's Annie turns green. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "R4-hatred-install",
@@ -782,7 +806,8 @@
           "do": [
             "Point Painwheel. Hatred Install until it ends; again with a tag out and back in; then player 2's Painwheel once.",
             "Green exactly while installed, per fighter. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "R5-det-mode-explode",
@@ -794,7 +819,8 @@
           "do": [
             "Point Robo-Fortune. Enter Lvl 3 Det Mode and let it explode.",
             "Green for the whole Det Mode, off at the explosion. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "R6-det-mode-no-detonation",
@@ -806,7 +832,8 @@
           "do": [
             "Enter Det Mode and end it without a detonation (get hit out of it, or whatever ends it early). Then enter it again and tag Robo-Fortune out.",
             "Green ends with Det Mode both times. F10 / F11."
-          ]
+          ],
+          "core": true
         },
         {
           "id": "R7-det-mode-p2",
@@ -818,7 +845,8 @@
           "do": [
             "Control player 2: player 2's Robo-Fortune enters Det Mode.",
             "Only player 2's Robo turns green. F10 / F11."
-          ]
+          ],
+          "core": true
         }
       ]
     }
