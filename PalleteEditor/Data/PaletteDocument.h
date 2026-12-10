@@ -14,6 +14,7 @@
 #include "CharacterMoves.h"
 #include "CharacterResources.h"
 #include "RuleConditions.h"
+#include "BattleStats.h"
 
 // Portable, versioned values only. No native pointers, handles or cache bytes.
 namespace PaletteData {
@@ -32,9 +33,11 @@ struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbo
 // lineEffects (schema 7): line effect drawn while this rule is active, replacing the palette's base one.
 // resourceId/resourceValue (schema 8): allowlisted character resource, see CharacterResources.h.
 // conditions/toggle (schema 9): see RuleConditions.h. The fields above are the primary condition.
+// stat (schema 10): numeric health/meter/undizzy/combo comparison, see BattleStats.h. A stat
+// rule stands alone for now: it cannot be combined or toggled.
 struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId;
     std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1;
-    std::vector<Condition> conditions; std::optional<Toggle> toggle; };
+    std::vector<Condition> conditions; std::optional<Toggle> toggle; std::optional<StatCondition> stat; };
 inline bool Combined(const Transformation& rule){return !rule.conditions.empty() || rule.toggle.has_value();}
 // The primary trigger as a condition, when it is a typed predicate or a tag.
 inline std::optional<Condition> PrimaryCondition(const Transformation& rule) {
@@ -56,6 +59,7 @@ inline std::string RuleMoveId(const Transformation& rule) {
 }
 inline void ValidateCombinedRule(const Transformation& rule) {
     if(!Combined(rule))return;
+    if(rule.stat)throw std::runtime_error("Battle stat conditions cannot be combined or toggled yet.");
     if(rule.previewMode!=0 || !rule.legacyTrigger.empty())throw std::runtime_error("Combined and toggle conditions cannot use a legacy trigger or live override.");
     if(rule.conditions.size()>MaxRuleConditions)throw std::runtime_error("A rule can have at most 4 extra conditions.");
     for(const auto& c:rule.conditions)ValidateCondition(c);
@@ -157,13 +161,18 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
             if(!resource || !FindResourceValue(*resource,rule.resourceValue))throw std::runtime_error("Unknown character resource or value.");
             if(rule.previewMode!=0 || !rule.activationTag.empty() || !rule.legacyTrigger.empty() || !rule.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
         }
+        if(rule.stat) {
+            ValidateStatCondition(*rule.stat);
+            if(rule.previewMode!=0 || !rule.activationTag.empty() || !rule.legacyTrigger.empty() || !rule.moveId.empty() || rule.hypeLevel!=-1 || !rule.resourceId.empty())
+                throw std::runtime_error("Battle stat conditions cannot combine with other triggers or live overrides.");
+        }
         if(!rule.moveId.empty() && (!FindCharacterMove(rule.moveId) || rule.previewMode!=0 || rule.hypeLevel!=-1 || !rule.activationTag.empty() || !rule.legacyTrigger.empty()))throw std::runtime_error("Unknown or mixed character move predicate.");
         for(size_t other=0;other<index;++other) {
             const auto& previous=rules[other];
             // Different values of one discrete resource never hold at once. A rule needs every
             // condition in its set, so one exclusive pair keeps the two rules apart. Toggle
             // state is not considered: two toggles may be on together.
-            bool exclusive=false;
+            bool exclusive=rule.stat && previous.stat && StatConditionsExclusive(*rule.stat,*previous.stat);
             for(const auto& a:RuleConditionSet(rule))for(const auto& b:RuleConditionSet(previous))exclusive=exclusive || ConditionsExclusive(a,b);
             if(exclusive || !(rule.shadeMask&previous.shadeMask))continue;
             for(const auto& link:rule.links)if(previous.links.count(link.first))throw std::runtime_error("Rules overlap on native band "+std::to_string(link.first)+". Use disjoint shades or mutually exclusive triggers.");
@@ -191,7 +200,7 @@ inline Json WriteLineEffects(const LineEffects& l) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,9,"palette version");
+    const int version=Integer(j.at("version"),1,10,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -252,6 +261,14 @@ inline Document Decode(const Json& j) {
                 if(resource->character!=d.character)throw std::runtime_error("Character resource is unsupported for this character.");
                 value.resourceValue=Integer(predicate.at("value"),0,64,"character resource value");
                 if(!FindResourceValue(*resource,value.resourceValue))throw std::runtime_error("Character resource value is out of range.");
+            } else if(predicate.at("provider")=="battle-stat") {
+                if(version<10)throw std::runtime_error("Battle stat conditions require palette schema version 10.");
+                if(predicate.size()!=5 || !predicate.at("stat").is_string() || !predicate.at("subject").is_string() || !predicate.at("compare").is_string())
+                    throw std::runtime_error("Invalid battle stat predicate.");
+                StatCondition condition;
+                condition.stat=predicate.at("stat").get<std::string>();condition.subject=predicate.at("subject").get<std::string>();
+                condition.compare=predicate.at("compare").get<std::string>();condition.value=Integer(predicate.at("value"),0,999,"battle stat value");
+                ValidateStatCondition(condition);value.stat=condition;
             } else if(predicate.size()!=2)throw std::runtime_error("Unsupported predicate provider.");
             else if(predicate.at("provider")=="character-move") {
                 if(version<5)throw std::runtime_error("Character moves require palette schema version 5.");
@@ -273,7 +290,7 @@ inline Document Decode(const Json& j) {
             }
             ValidateCombinedRule(value);
         }
-        if(!Combined(value) && value.moveId.empty() && value.hypeLevel<0 && value.resourceId.empty() && value.previewMode==0 && value.activationTag.empty() && (value.legacyTrigger.empty() || value.legacyTrigger=="preview-only"))
+        if(!Combined(value) && value.moveId.empty() && !value.stat && value.hypeLevel<0 && value.resourceId.empty() && value.previewMode==0 && value.activationTag.empty() && (value.legacyTrigger.empty() || value.legacyTrigger=="preview-only"))
             throw std::runtime_error("Automatic transformation has no trigger.");
         if(e.contains("lineEffects")) {
             if(version<7) throw std::runtime_error("Rule line effects require palette schema version 7.");
@@ -315,6 +332,8 @@ inline Document Decode(const Json& j) {
         throw std::runtime_error("Palette schema version 8 requires a character resource rule.");
     if(version==9 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return Combined(rule);}))
         throw std::runtime_error("Palette schema version 9 requires a combined or toggle rule.");
+    if(version==10 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.stat.has_value();}))
+        throw std::runtime_error("Palette schema version 10 requires a battle stat rule.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
     if(d.superShadow && d.superShadow->tintBand) band(d.superShadow->tintBand);
     if(d.overlay) { for(int value:d.overlay->bands) band(value); if(d.overlay->tintBand) band(d.overlay->tintBand); }
@@ -336,12 +355,13 @@ inline Json Encode(const Document& d) {
     if(d.rainbow) effects["rainbow"]={{"bands",d.rainbow->bands},{"speed",d.rainbow->speed},{"interval",d.rainbow->interval}};
     if(d.colorLinks) effects["colorLinks"]={{"links",d.colorLinks->links},{"shadeMask",d.colorLinks->shadeMask}};
     effects.erase("transformation"); effects["transformations"]=Json::array();
-    bool resources=false,moves=false,lineRules=false,characterResources=false,combined=false;
+    bool resources=false,moves=false,lineRules=false,characterResources=false,combined=false,stats=false;
     for(const auto& rule:d.transformations) { effects["transformations"].push_back({{"id",rule.id},{"name",rule.name},{"enabled",rule.enabled},
         {"links",rule.links},{"shadeMask",rule.shadeMask},{"previewMode",rule.previewMode},{"activationTag",rule.activationTag},{"legacyTrigger",rule.legacyTrigger}});
         if(rule.hypeLevel>=0){resources=true;effects["transformations"].back()["predicate"]={{"provider","beowulf-hype"},{"level",rule.hypeLevel}};}
         if(!rule.moveId.empty()){moves=true;effects["transformations"].back()["predicate"]={{"provider","character-move"},{"move",rule.moveId}};}
         if(!rule.resourceId.empty()){characterResources=true;effects["transformations"].back()["predicate"]={{"provider","character-resource"},{"resource",rule.resourceId},{"value",rule.resourceValue}};}
+        if(rule.stat){stats=true;effects["transformations"].back()["predicate"]={{"provider","battle-stat"},{"stat",rule.stat->stat},{"subject",rule.stat->subject},{"compare",rule.stat->compare},{"value",rule.stat->value}};}
         if(rule.lineEffects){lineRules=true;effects["transformations"].back()["lineEffects"]=WriteLineEffects(*rule.lineEffects);}
         if(!rule.conditions.empty()){combined=true;effects["transformations"].back()["conditions"]=WriteConditionList(rule.conditions);}
         if(rule.toggle){combined=true;effects["transformations"].back()["toggle"]={{"start",WriteConditionList(rule.toggle->start)},{"stop",WriteConditionList(rule.toggle->stop)}};}
@@ -352,7 +372,7 @@ inline Json Encode(const Document& d) {
             {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
     }
     if(d.lineEffects) effects["lineEffects"]=WriteLineEffects(*d.lineEffects);
-    Json j={{"format","skullgirls-palette"},{"version",combined?9:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    Json j={{"format","skullgirls-palette"},{"version",stats?10:combined?9:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }

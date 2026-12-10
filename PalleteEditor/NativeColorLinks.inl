@@ -15,12 +15,13 @@ struct TransformSettings {
     int resourceValue=-1;
     std::vector<PaletteData::Condition> conditions; // also required at the same time (schema 9)
     std::optional<PaletteData::Toggle> toggle;      // latched start/stop, evaluated by the DLL (schema 9)
+    std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
@@ -157,6 +158,27 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
         return {HypeAvailability::Available,value,std::string("Available: ")+resource->label+" is "+text+"."};
     } catch(...) {return {};}
 }
+// Capability check for a battle-stat condition: build, located stat, active match, actor
+// ownership and an in-domain sample, then an ownership recheck. Reads only.
+inline ResourceSnapshot ReadStatProvider(const Character& c,const AppearanceContext& data,const PaletteData::StatCondition& condition) {
+    try{PaletteData::ValidateStatCondition(condition);}catch(const std::exception& e){return {HypeAvailability::Unsupported,-1,std::string("Unsupported: ")+e.what()};}
+    if(!PaletteData::BattleStatLocated(condition))
+        return {HypeAvailability::Unsupported,-1,"Unsupported: this stat's memory location is not verified for this game build yet."};
+    try {
+        const DWORD pe=Word(base+0x3c);
+        if(pe>0x10000 || Word(base+pe+8)!=0x6af3723f || Word(base+pe+24+56)!=0x8bd000)return {HypeAvailability::Unsupported,-1,"Unsupported: battle stats require game build 26588330."};
+        const DWORD root=Word(base+0x85ea4c);
+        if(!root || Word(root+0x168)!=4 || c.ID<0 || c.ID>=6 || Word(root+0x5e8+4*c.ID)!=data.actor)return {};
+        auto word=[](uintptr_t address,uint32_t& out){try{out=Word((DWORD)address);return true;}catch(...){return false;}};
+        auto real=[](uintptr_t address,float& out){try{auto bytes=Read((DWORD)address,4);memcpy(&out,bytes.data(),4);return true;}catch(...){return false;}};
+        const auto value=PaletteData::ReadBattleStat(root,c.ID,condition,word,real);
+        if(!value)return {HypeAvailability::Unavailable,-1,"Unavailable: stat sample unreadable or outside the expected range."};
+        if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(data.actor+0x328)!=data.palette)return {};
+        const auto stat=PaletteData::FindBattleStat(condition.stat);
+        char text[64];snprintf(text,sizeof(text),"%.1f %s",*value/stat->scale,stat->unit);
+        return {HypeAvailability::Available,(int)std::lround(*value),std::string("Available: ")+(condition.subject=="self"?stat->selfLabel:stat->opponentLabel)+" is "+text+"."};
+    } catch(...) {return {};}
+}
 inline void ValidateCharacterMoveSupport(const Character& c,const AppearanceContext& data,const std::string& id) {
     const auto move=PaletteData::FindCharacterMove(id);
     if(!move || move->character!=c.Char_Name)throw std::runtime_error("Unsupported: no mapped move for this character.");
@@ -203,6 +225,14 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
         for(const auto& condition:all)ValidateRuntimeCondition(c,data,condition);
         return;
     }
+    if(settings.stat) {
+        if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty() || !settings.resourceId.empty() || settings.resourceValue!=-1)
+            throw std::runtime_error("Battle stat conditions cannot combine with other triggers or live overrides.");
+        if(!ContextSupported())throw std::runtime_error("Unsupported: battle stat conditions require the synchronized DLL host.");
+        const auto sample=ReadStatProvider(c,data,*settings.stat);
+        if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
+        return;
+    }
     if(!settings.resourceId.empty() || settings.resourceValue!=-1) {
         if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
@@ -226,6 +256,10 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
         throw std::runtime_error("Automatic activation is validated for Annie and Filia Color 30 only. Use a manual preview here.");
 }
 inline DWORD TransformCondition(const Character& c,const TransformSettings& settings,int rangeIndex=0,DWORD contextGate=0) {
+    if(settings.stat) {
+        if(!contextGate)throw std::runtime_error("Missing battle stat gate.");
+        return contextGate;
+    }
     if(!settings.resourceId.empty()) {
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
         if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
@@ -404,7 +438,13 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
             const auto move=PaletteData::FindCharacterMove(settings.moveId);
             DWORD gate=0;
             const auto resource=PaletteData::FindCharacterResource(settings.resourceId);
-            if(resource && resource->encoding==PaletteData::ResourceEncoding::ComputedDigit) {
+            if(settings.stat) {
+                // DLL-owned gate, as for computed resources: literal operand compared >= 1.0, starts closed.
+                Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;node[32]=0x13;
+                gate=Allocate(node.size());Write(gate,node);
+                PaletteData::ResourceGate statGate;statGate.address=gate+4;statGate.stat=settings.stat;
+                installing.resourceGates.push_back(statGate);
+            } else if(resource && resource->encoding==PaletteData::ResourceEncoding::ComputedDigit) {
                 // DLL-owned gate: literal operand at +4, compared >= 1.0. Starts closed.
                 Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;node[32]=0x13;
                 gate=Allocate(node.size());Write(gate,node);
