@@ -40,10 +40,9 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Rounds left | Empty, 1–6 rounds |
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
 | Annie: Star Power | Active |
-| Painwheel: Hatred Install (candidate) | Active |
+| Painwheel: Hatred Install | Active |
 
-Annie's Star Power follows the recorded install flag; Painwheel's Hatred Install is an
-archive lead awaiting a recording. See
+Star Power and Hatred Install follow the recorded install flag (flag 25). See
 "Install supers" in the investigation. Robo-Fortune's Lvl 3 Det Mode is not available yet.
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.

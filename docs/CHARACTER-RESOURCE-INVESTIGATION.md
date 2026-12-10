@@ -375,13 +375,13 @@ persistent state, like the resources above.
 | Character | Install | Archive lead | Catalog entry |
 | --- | --- | --- | --- |
 | Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 25 ≠ 0 (runtime, below) |
-| Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 24 ≠ 0 |
+| Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 25 ≠ 0 (runtime, below) |
 | Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | none yet: the active-mode bit is unknown |
 
 **Hypothesis.** The activation move sets the flag on the fighter's own entity and it
 stays set until the install ends (timer, deactivate move, or being hit out of it). Flags
 0, 5, 12 and 13 are generic for most characters, so a candidate must be shown
-not to toggle during ordinary moves. Painwheel's flag 24 is still only an archive lead; the entries ship
+not to toggle during ordinary moves. The entries ship
 in a draft change so that the in-game readout (Transformation rules shows
 "Star Power: Available: … is Active/none") can be used as a second check.
 
@@ -405,6 +405,20 @@ is not usable; the install is flag 25, with `0x63` as its timer, in both mirror 
 Bit 26 of the same word toggles every frame and is unrelated. Also held through the
 install: `0x8F` = 64, `0x9A`/`0x9B`/`0x9C` = 253/143/61 (likely a tint colour), `0xAC` = 1.
 Not yet captured: tag out during the install.
+
+### Painwheel runtime evidence (test-pass recorder step A5)
+
+Player-1 Painwheel, two installs, each starting with animation 231.
+
+- Flag 24 (the archive lead) was never set.
+- Flag 25 was on 13.3–27.1 s and 34.6–51.3 s, one span per install. During the second
+  install the maintainer tagged out and back in; flag 25 held until the install ended.
+- Own `0x8F` goes 0 → 64 at activation and back to 0 at each end, exactly as for Annie
+  in step A4. Flag 25 with `0x8F` = 64 looks like a shared "install active" marker.
+- `0x4C` is nonzero only during installs but not constant; `0x63` is unrelated here.
+  Flag 78 was on 25.9–27.1 s, just before the first end (likely the end animation).
+- Step A6 (player-2 Painwheel only, slot 4) matches: flag 25 on 8.2–21.9 s and 27.2–39.9 s,
+  animation 231 at each start, `0x8F` 0 → 64 → 0; player 1's Painwheel unchanged.
 
 **Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
 `RoboFortune`; flag words cover bits 0–127):
