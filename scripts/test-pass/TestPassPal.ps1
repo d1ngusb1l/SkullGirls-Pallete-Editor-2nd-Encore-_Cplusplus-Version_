@@ -51,7 +51,7 @@ function New-TestPal($Palette,$Recipe,[uint32[]]$BaseColors) {
     $usable=@(for($band=1;$band -lt $sizes.Count;++$band){if($sizes[$band] -gt 0){$band}})
     $rules=@();$overlay=$null;$markers=[ordered]@{};$version=3
     if($Recipe) {
-        if($Recipe.character -ne $character){throw "Recipe is for $($Recipe.character), fighter is $character."}
+        if($Recipe.character -ne '*' -and $Recipe.character -ne $character){throw "Recipe is for $($Recipe.character), fighter is $character."}
         $recipeRules=@($Recipe.rules | Where-Object {$_})
         if($recipeRules.Count -ge $usable.Count){throw "$character has too few groups for $($recipeRules.Count) marker groups."}
         $markerBands=@();for($k=0;$k -lt $recipeRules.Count;++$k){$markerBands+=$usable[$usable.Count-1-$k]}
@@ -66,13 +66,18 @@ function New-TestPal($Palette,$Recipe,[uint32[]]$BaseColors) {
         for($k=0;$k -lt $recipeRules.Count;++$k) {
             $r=$recipeRules[$k];$marker=$markerBands[$k];$color=Get-TestPassColor $r.color
             for($i=0;$i -lt $sizes[$marker];++$i){$colors[$starts[$marker]+$i]=$color}
-            $chosen=switch([string]$r.sources){'even'{@($sources|Where-Object {$_ % 2 -eq 0})}'odd'{@($sources|Where-Object {$_ % 2 -eq 1})}default{$sources}}
+            $chosen=switch -regex ([string]$r.sources){
+                '^even$'{@($sources|Where-Object {$_ % 2 -eq 0})}
+                '^odd$'{@($sources|Where-Object {$_ % 2 -eq 1})}
+                '^mod:(\d+)/(\d+)$'{$k=[int]$Matches[1];$n=[int]$Matches[2];@(for($i=0;$i -lt $sources.Count;++$i){if($i % $n -eq $k){$sources[$i]}})}   # k-th of n disjoint shares
+                default{$sources}}
+            if(!$chosen){throw "$character has too few groups for rule $($r.id)."}
             $links=@(foreach($s in $chosen){,@([int]$s,[int]$marker)})
             $rule=[ordered]@{id=[string]$r.id;name=[string]$r.name;enabled=$true;links=$links;shadeMask=255;previewMode=0
                 activationTag=$(if($r.tag){[string]$r.tag}else{''});legacyTrigger=''}
             if($r.predicate){
                 $rule.predicate=$r.predicate
-                switch([string]$r.predicate.provider){'character-resource'{$version=[Math]::Max($version,8)}'character-move'{$version=[Math]::Max($version,5)}'beowulf-hype'{$version=[Math]::Max($version,4)}}
+                switch([string]$r.predicate.provider){'character-resource'{$version=[Math]::Max($version,8)}'character-move'{$version=[Math]::Max($version,5)}'beowulf-hype'{$version=[Math]::Max($version,4)}'battle-stat'{$version=[Math]::Max($version,10)}}
             }
             if($r.lineEffects){$rule.lineEffects=$r.lineEffects;$version=[Math]::Max($version,7)}
             if($r.conditions){$rule.conditions=@($r.conditions);$version=[Math]::Max($version,9)}

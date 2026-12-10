@@ -196,6 +196,77 @@
           }
         }
       ]
+    },
+    "battle-stats": {
+      "character": "*",
+      "note": "One fifth of the fighter per rule (sources mod:k/5).",
+      "rules": [
+        {
+          "id": "own-hp-half",
+          "name": "Test: own health <= 50%",
+          "color": "FF0000",
+          "sources": "mod:0/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "hp",
+            "subject": "self",
+            "compare": "<=",
+            "value": 50
+          }
+        },
+        {
+          "id": "meter-1",
+          "name": "Test: team meter >= 1 bar",
+          "color": "00FF00",
+          "sources": "mod:1/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "meter",
+            "subject": "self",
+            "compare": ">=",
+            "value": 10
+          }
+        },
+        {
+          "id": "combo-5",
+          "name": "Test: combo on opponent >= 5 hits",
+          "color": "FFFF00",
+          "sources": "mod:2/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "combo",
+            "subject": "self",
+            "compare": ">=",
+            "value": 5
+          }
+        },
+        {
+          "id": "undizzy-100",
+          "name": "Test: undizzy on opponent >= 100",
+          "color": "00FFFF",
+          "sources": "mod:3/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "undizzy",
+            "subject": "opponent",
+            "compare": ">=",
+            "value": 100
+          }
+        },
+        {
+          "id": "opp-hp-half",
+          "name": "Test: opponent health <= 50%",
+          "color": "FF00FF",
+          "sources": "mod:4/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "hp",
+            "subject": "opponent",
+            "compare": "<=",
+            "value": 50
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -857,5 +928,23 @@
     "Local custom textures: assessed, not built.",
     "Parasoul tear rules: session D only captures tear placement and detonation; checks get added when that work lands.",
     "Other open threads: add their steps here when they land."
-  ]
+  ],
+  "training": {
+    "Beowulf": [
+      "beowulf-hype-levels",
+      "beowulf-toggle"
+    ],
+    "Annie": [
+      "annie-star-power",
+      "battle-stats"
+    ],
+    "Painwheel": [
+      "painwheel-hatred-install",
+      "battle-stats"
+    ],
+    "RoboFortune": [
+      "robofortune-det-mode",
+      "battle-stats"
+    ]
+  }
 }

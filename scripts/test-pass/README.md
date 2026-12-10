@@ -1,5 +1,37 @@
 # Combined in-game test pass
 
+## Slim pass (use this)
+
+Replays do the capturing, and Training is only for what needs eyes. This branch's DLL
+contains #19–#24, so one build covers every check.
+
+1. **Captures from replays, unattended.** Start the logger, then play the chosen replay
+   rounds (for example with ReplayLab's `rlrun`, or from the replay menu). It writes one
+   file per match into `build/test-pass/log-<time>/`, re-attaches when the game restarts,
+   and stops when `build/test-pass/control/stop` exists. Before each round, write its name
+   to `build/test-pass/control/label.txt` so the file is labeled.
+
+       powershell -ExecutionPolicy Bypass -File scripts/test-pass/log-matches.ps1 -GamePath "<SkullGirls.exe>"
+
+   Replays need the game started with `-enablereplays`. Replay fighters keep their recorded
+   palette numbers, so Autoload test palettes don't apply there; the logger reads memory only.
+2. **Training checks, about 5 minutes.** With the game closed, run
+   `install-test-autoload.ps1 -GameDir "<game folder>" -Training`. Start Training with the
+   test characters on palettes 1 and 2, then run `write-training-pals.ps1`. The plan's
+   `training` list sets the recipes: Beowulf Hype levels (palette 1) and Hype toggle
+   (palette 2); Annie Star Power, Painwheel Hatred Install, Robo-Fortune Det Mode (palette 1);
+   and five battle-stat rules on palette 2 of Annie, Painwheel and Robo-Fortune, each
+   recoloring a fifth of the fighter (red: own health <= 50 %, green: team meter >= 1 bar,
+   yellow: combo on opponent >= 5 hits, cyan: undizzy on opponent >= 100, magenta: opponent
+   health <= 50 %).
+3. Afterwards, run `install-test-autoload.ps1 -GameDir "<game folder>" -Restore`.
+
+`analyze-test-pass.py` reads the logger's files like step files.
+
+## Original guided pass
+
+The step-by-step run below is kept for reference.
+
 One guided run that does every in-game check and capture the open work needs, and
 produces one zip to share. It covers:
 

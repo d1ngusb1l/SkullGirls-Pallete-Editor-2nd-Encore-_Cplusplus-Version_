@@ -128,18 +128,25 @@ $r.ControlPath=$null
 $plan=Get-Content -Raw -LiteralPath "$scripts/test-pass-plan.json" | ConvertFrom-Json
 $snapshot=@(($r.SnapshotPalettes() | ConvertFrom-Json) | ForEach-Object {$_})
 if($PalOut){New-Item -ItemType Directory -Force $PalOut | Out-Null}
+# A recipe for any character ("*") gets a 16-group palette, like a real fighter's.
+$wide=$snapshot[0].PSObject.Copy();$wide.character='Painwheel';$wide.groupSizes=@(1)+@(2)*15
+$wide.colors=@([uint32]0)+@(1..30 | ForEach-Object {[uint32](0xFF000000L+$_)})
 foreach($recipeName in $plan.recipes.PSObject.Properties.Name) {
     $recipe=$plan.recipes.$recipeName
-    $palette=$snapshot[0].PSObject.Copy();$palette.character=$recipe.character
+    if($recipe.character -eq '*'){$palette=$wide.PSObject.Copy()}else{$palette=$snapshot[0].PSObject.Copy();$palette.character=$recipe.character}
+    $groups=[int[]]@($palette.groupSizes);$n=@($palette.colors).Count
     $pal=New-TestPal $palette $recipe $null
     $json=$pal.Json | ConvertFrom-Json
-    Check ($pal.Bytes.Count -eq 22+4*($count-1)+12+12+[Text.Encoding]::UTF8.GetByteCount($pal.Json)) "$recipeName has a wrong file length."
-    Check ([Text.Encoding]::ASCII.GetString($pal.Bytes,0,$recipe.character.Length) -eq $recipe.character) "$recipeName prefix name is wrong."
+    Check ($pal.Bytes.Count -eq 22+4*($n-1)+12+12+[Text.Encoding]::UTF8.GetByteCount($pal.Json)) "$recipeName has a wrong file length."
+    Check ([Text.Encoding]::ASCII.GetString($pal.Bytes,0,$palette.character.Length) -eq $palette.character) "$recipeName prefix name is wrong."
+    $used=@{}
     foreach($rule in @($json.effects.transformations)) {
         $marker=$pal.Markers[$rule.id]
-        Check ($marker -ge 1 -and $sizes[$marker] -gt 0) "$recipeName marker group is empty."
-        Check (@($rule.links | Where-Object {$_[1] -ne $marker -or $sizes[$_[0]] -eq 0 -or $_[0] -eq $marker}).Count -eq 0) "$recipeName links are wrong."
+        Check ($marker -ge 1 -and $groups[$marker] -gt 0) "$recipeName marker group is empty."
+        Check (@($rule.links | Where-Object {$_[1] -ne $marker -or $groups[$_[0]] -eq 0 -or $_[0] -eq $marker}).Count -eq 0) "$recipeName links are wrong."
+        if($rule.predicate.provider -eq 'battle-stat'){foreach($l in @($rule.links)){Check (!$used.ContainsKey([int]$l[0])) "$recipeName stat rules share group $($l[0]).";$used[[int]$l[0]]=1}}
     }
+    if($recipeName -eq 'battle-stats'){Check ($pal.Version -eq 10 -and @($json.effects.transformations).Count -eq 5) 'Battle stat recipe should be five schema 10 rules.'}
     if($PalOut){[IO.File]::WriteAllBytes((Join-Path $PalOut "$recipeName.pal"),$pal.Bytes)}
 }
 $neutral=New-TestPal $snapshot[1] $null $null
@@ -177,6 +184,7 @@ foreach($s in $plan.sessions) {
     foreach($a in $assignments){if($a.Value){Check ($plan.recipes.($a.Value).character -eq $a.Name) "Recipe $($a.Value) assigned to $($a.Name)."}}
     foreach($step in $s.steps){Check ($step.id -and $step.say -and @($step.do).Count -gt 0) "Step $($step.id) is incomplete."}
 }
+foreach($t in $plan.training.PSObject.Properties){foreach($id in @($t.Value)){$c=$plan.recipes.$id.character;Check ($c -eq $t.Name -or $c -eq '*') "Training recipe $id does not fit $($t.Name)."}}
 $ids=@($plan.sessions | ForEach-Object {$_.steps} | ForEach-Object {$_.id})
 Check (($ids | Sort-Object -Unique).Count -eq $ids.Count) 'Step ids are not unique.'
 

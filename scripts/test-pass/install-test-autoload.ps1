@@ -15,7 +15,8 @@ param(
     [string]$GameDir='',
     [string]$Plan="$PSScriptRoot/test-pass-plan.json",
     [string]$OutputRoot="$PSScriptRoot/../../build/test-pass",
-    [switch]$Restore
+    [switch]$Restore,
+    [switch]$Training   # only the characters of the plan's "training" list (write-training-pals.ps1)
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/TestPassPal.ps1"
@@ -37,7 +38,7 @@ if($Restore) {
 $planData=Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json
 $root=[IO.Path]::GetFullPath($(if([IO.Path]::IsPathRooted($OutputRoot)){$OutputRoot}else{Join-Path (Get-Location) $OutputRoot}))
 $autoload=Join-Path $root 'autoload'
-$characters=Get-TestPassCharacters $planData
+$characters=$(if($Training){@($planData.training.PSObject.Properties.Name)}else{Get-TestPassCharacters $planData})
 $palettes=@($planData.palettes | ForEach-Object {[int]$_})
 
 if(!(Test-Path -LiteralPath $backup) -and !(Test-Path -LiteralPath $absent)) {
