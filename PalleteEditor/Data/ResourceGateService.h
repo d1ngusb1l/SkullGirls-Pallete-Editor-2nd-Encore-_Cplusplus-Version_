@@ -1,5 +1,6 @@
 #pragma once
 #include "CharacterResources.h"
+#include "BattleStats.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -8,13 +9,15 @@
 #include <vector>
 
 namespace PaletteData {
-// One DLL-owned float gate per computed resource rule record. The native predicate
-// compares the gate with 1.0, so 0.0 keeps the rule inactive.
+// One DLL-owned float gate per computed resource or battle-stat rule record. The native
+// predicate compares the gate with 1.0, so 0.0 keeps the rule inactive. A gate carries either
+// a computed character resource (resource/value) or a battle-stat condition (stat).
 struct ResourceGate {
     uintptr_t address=0;
     std::string resource;
     int value=-1;
     bool state=false,known=false;
+    std::optional<StatCondition> stat;
 };
 struct ResourceBinding {
     uintptr_t actor=0,palette=0,headerAddress=0;
@@ -48,6 +51,11 @@ public:
         for(auto& binding:next) {
             if(!binding.actor || !binding.palette || !binding.headerAddress || binding.slot<0 || binding.slot>=6 || binding.paletteIndex<0 || binding.character.empty())throw std::runtime_error("Invalid resource gate binding.");
             for(auto& gate:binding.gates) {
+                if(gate.stat) {
+                    ValidateStatCondition(*gate.stat);
+                    if(!gate.address || !gate.resource.empty() || !BattleStatLocated(*gate.stat))throw std::runtime_error("Invalid battle stat gate.");
+                    gate.known=false;continue;
+                }
                 const auto resource=FindCharacterResource(gate.resource);
                 if(!gate.address || !resource || resource->encoding!=ResourceEncoding::ComputedDigit || resource->character!=binding.character || !FindResourceValue(*resource,gate.value))throw std::runtime_error("Invalid resource gate.");
                 gate.known=false;
@@ -61,6 +69,10 @@ public:
     const std::vector<ResourceBinding>& Bindings() const {return bindings;}
     // sample(entity,variable) returns the float at entity+4*variable, or nullopt if unreadable.
     template<class Sample,class HeaderLive,class Writer>void Observe(const ResourceFrame& frame,Sample sample,HeaderLive live,Writer write) {
+        Observe(frame,sample,[](const ResourceFrame&,const StatCondition&)->std::optional<double>{return std::nullopt;},live,write);
+    }
+    // stat(frame,condition) returns the stat in file units (see BattleStats.h), or nullopt.
+    template<class Sample,class StatSample,class HeaderLive,class Writer>void Observe(const ResourceFrame& frame,Sample sample,StatSample stat,HeaderLive live,Writer write) {
         if(!frame.actor || !frame.palette || !frame.entity || frame.slot<0 || frame.slot>=6 || !frame.character || frame.paletteIndex<0){Suspend();return;}
         bool ok=true;
         for(auto& binding:bindings)if(binding.slot==frame.slot && binding.actor==frame.actor && binding.palette==frame.palette) {
@@ -68,7 +80,10 @@ public:
             const bool valid=binding.character==frame.character && binding.paletteIndex==frame.paletteIndex;
             for(auto& gate:binding.gates) {
                 bool active=false;
-                if(valid) {
+                if(valid && gate.stat) {
+                    const std::optional<double> value=stat(frame,*gate.stat);
+                    active=value && StatConditionHolds(*gate.stat,*value);
+                } else if(valid) {
                     const auto& resource=*FindCharacterResource(gate.resource);
                     const std::optional<float> value=sample(frame.entity,resource.variable);
                     active=value && ComputedResourceActive(resource,gate.value,*value);
