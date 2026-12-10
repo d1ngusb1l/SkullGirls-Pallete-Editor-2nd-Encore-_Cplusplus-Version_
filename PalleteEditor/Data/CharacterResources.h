@@ -6,7 +6,8 @@
 #include <vector>
 
 // Allowlisted character resources for build 26588330 (PE 0x6AF3723F, image 0x8BD000).
-// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Every entry is read from the
+// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Install-super entries are archive
+// leads pending runtime confirmation (see that document). Every entry is read from the
 // fighter's own entity (the evaluating entity of its palette); nothing else is reachable.
 namespace PaletteData {
 // How a resource value compiles:
@@ -50,6 +51,14 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
+        // Install supers: archive leads only (flag set by the activation move); awaiting the
+        // read-only sampler run in docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers".
+        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,14,0,
+            {{1,"Active"}},
+            "While the Star Power install is active."},
+        {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,24,0,
+            {{1,"Active"}},
+            "While the Hatred Install is active."},
     };
     return resources;
 }
