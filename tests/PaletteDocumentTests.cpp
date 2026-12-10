@@ -283,6 +283,7 @@ int main() {
             vars.erase(0x63);Require(!EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"Unreadable sample reported a value.");
             Require(!EvaluateCondition(TagCondition("ATTACK"),variable,flag),"DLL claimed to evaluate a tag.");
             Require(NextLatch(false,true,false) && NextLatch(true,false,false) && !NextLatch(true,false,true) && !NextLatch(false,true,true) && !NextLatch(false,false,false),"Latch transitions changed.");
+        }
         // Install supers: single-value flags owned by their own fighter.
         for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"}}) {
             const auto install=FindCharacterResource(id);
