@@ -15,10 +15,10 @@
 //   meter   tenths of a super-meter bar, 0-50 (25 = 2.5 bars); team meter
 //   undizzy undizzy points as the game counts them, 0-999
 //   combo   hits in the current combo, 0-999
-// Subject: "self" is the palette's own fighter (or its team, for team stats); "opponent" is the
-// other team (its point fighter, for health). For combo, "self" counts the combo this fighter's
-// team is landing; "opponent" counts the combo landing on this team. For undizzy, "self" is the
-// undizzy built up on this team; "opponent" is the undizzy this team has built on the other.
+// Subject: "self" is the palette's own fighter (its team, for meter); "opponent" is the other
+// team's point fighter (its team, for meter). Combo is counted on the fighter being hit, so
+// "self" is the combo this fighter's team is landing on the opposing point and "opponent" is
+// the combo landing on this fighter.
 namespace PaletteData {
 struct StatCondition {
     std::string stat;
@@ -44,10 +44,10 @@ inline const std::vector<BattleStatDefinition>& BattleStats() {
             "Percent of maximum health. The opponent is the other team's point fighter."},
         {"meter","Meter","bars",0,50,10,true,"Own team meter","Opponent team meter",
             "Super meter, in bars (0-5). Meter is shared by a team."},
-        {"undizzy","Undizzy","points",0,999,1,false,"Undizzy on own team","Undizzy on opponent",
-            "Undizzy built up by the combo landing on that team. It decays once the combo ends."},
-        {"combo","Combo count","hits",0,999,1,false,"Combo landed by own team","Combo landed on own team",
-            "Hits in the current combo, as the on-screen counter shows; 0 when no combo is running."},
+        {"undizzy","Undizzy","points",0,999,1,false,"Undizzy on own fighter","Undizzy on opponent",
+            "Undizzy built up by combos on that fighter (+15/+20/+30 per light/medium/heavy hit). It decays once the combo ends; a counter hit lowers it."},
+        {"combo","Combo count","hits",0,999,1,false,"Combo landed on opponent","Combo landed on own fighter",
+            "Hits in the current combo, counted on the fighter being hit. The opponent is the other team's point fighter."},
     };
     return stats;
 }
@@ -105,48 +105,63 @@ inline std::string StatConditionLabel(const StatCondition& condition) {
     return std::string(condition.subject=="self"?stat->selfLabel:stat->opponentLabel)+" "+condition.compare+" "+number+" "+stat->unit;
 }
 
-// Where build 26588330 keeps each stat. A stat whose `located` is false is not offered for
-// live rules: the editor says so and Apply refuses it, so nothing reads an unverified address.
-// Fill these from scripts/capture-battle-stats.ps1 + scripts/analyze-battle-stats.py evidence.
-//   Actor: field of the fighter actor (match root +0x5E8 + 4*slot)
-//   Team:  field of the match root, team 0 at `offset`, team 1 at `offset + teamStride`
+// Where build 26588330 keeps each stat. Evidence: docs/BATTLE-STAT-INVESTIGATION.md (the
+// same reads the ReplayLab mod makes every tick in its CombatCapture::ReadFrame). Every stat
+// lives on the fighter entity (match root +0x1D4 + 4*slot, the same slot as the actor table at
+// +0x5E8). A stat whose `located` is false is not offered for live rules: the editor says so
+// and Apply refuses it, so nothing reads an unverified address.
 struct BattleStatField {
-    enum class Base { Actor, Team } base=Base::Actor;
     bool located=false;
-    int offset=0,teamStride=0;
+    int offset=0;           // field of the fighter entity
     bool isFloat=true;
-    int maxOffset=-1;      // Actor only: field holding the maximum (health), or -1
-    double rawPerUnit=1;   // raw value per file unit (e.g. raw meter per tenth of a bar)
+    bool teamMaximum=false; // team stat: the highest value among the subject team's fighters
+    bool received=false;    // counted on the fighter being hit: "self" reads the opposing point
+    int maxPointer=-1;      // maximum at *(entity+maxPointer)+maxOffset (health), or -1
+    int maxOffset=0;
+    double rawPerUnit=1;    // raw value per file unit (meter: 10 raw = a tenth of a bar)
+    double rawCap=-1;       // raw values above this (up to 1.25x) read as the cap; -1 none
+    bool negativeIsZero=false; // a negative raw value reads as 0 (undizzy after a counter hit)
 };
 struct BattleStatLayoutEntry { const char* stat; BattleStatField field; };
 struct BattleStatLayoutTable {
     std::vector<BattleStatLayoutEntry> entries;
-    int pointSlotOffset=-1;   // match root field (per team, 4 bytes apart) holding the point slot 0-2, or -1
+    int fighterTable=0x1d4;   // match root: six fighter entity pointers
+    int pointSlotOffset=-1;   // match root: per team (12 bytes apart) the point fighter's slot, or -1
 };
 // The table is const in production; tests substitute a layout through this reference.
 inline BattleStatLayoutTable& BattleStatLayout() {
     static BattleStatLayoutTable layout{{
-        {"hp",{BattleStatField::Base::Actor,false}},
-        {"meter",{BattleStatField::Base::Team,false}},
-        {"undizzy",{BattleStatField::Base::Team,false}},
-        {"combo",{BattleStatField::Base::Team,false}},
-    },-1};
+        // health float +0x100; maximum float at definition(+0x2E8)+0x100. Below zero after a KO.
+        {"hp",{true,0x100,true,false,false,0x2e8,0x100,1,-1,true}},
+        // super meter float +0x108, 100 per bar, capped at 500 (briefly overshoots to ~507).
+        // Shared per team: the HUD shows the fighter with the highest bar level.
+        {"meter",{true,0x108,true,true,false,-1,0,10,500,false}},
+        // undizzy float +0x98; copied to the incoming fighter; a counter hit pushes it negative.
+        {"undizzy",{true,0x98,true,false,false,-1,0,1,-1,true}},
+        // hits received in the current chain, int +0x36C on the fighter being hit.
+        {"combo",{true,0x36c,false,false,true,-1,0,1,-1,false}},
+    },0x1d4,0x19c};
     return layout;
 }
 inline const BattleStatField* FindBattleStatField(const std::string& stat) {
     for(const auto& entry:BattleStatLayout().entries)if(stat==entry.stat)return &entry.field;
     return nullptr;
 }
+// Whether the read needs the opposing point fighter (opponent stats, and own-team combos).
+inline bool BattleStatNeedsPoint(const BattleStatField& field,const StatCondition& condition) {
+    return !field.teamMaximum && ((condition.subject=="opponent")!=field.received);
+}
 inline bool BattleStatLocated(const StatCondition& condition) {
     const auto field=FindBattleStatField(condition.stat);
     if(!field || !field->located)return false;
-    // Opponent health needs the other team's point fighter.
-    return !(field->base==BattleStatField::Base::Actor && condition.subject=="opponent" && BattleStatLayout().pointSlotOffset<0);
+    return !(BattleStatNeedsPoint(*field,condition) && BattleStatLayout().pointSlotOffset<0);
 }
 // Converts a raw read to file units. Nullopt for unreadable, non-finite or impossible values.
 inline std::optional<double> BattleStatUnits(const BattleStatField& field,double raw,std::optional<double> maximum) {
-    if(!std::isfinite(raw) || raw<0 || field.rawPerUnit<=0)return std::nullopt;
-    if(field.maxOffset>=0) {
+    if(!std::isfinite(raw) || field.rawPerUnit<=0)return std::nullopt;
+    if(raw<0) {if(!field.negativeIsZero)return std::nullopt;raw=0;}
+    if(field.rawCap>=0 && raw>field.rawCap) {if(raw>field.rawCap*1.25)return std::nullopt;raw=field.rawCap;}
+    if(field.maxPointer>=0) {
         if(!maximum || !std::isfinite(*maximum) || *maximum<=0 || raw>*maximum)return std::nullopt;
         return 100.0*raw / *maximum;
     }
@@ -160,30 +175,43 @@ std::optional<double> ReadBattleStat(uintptr_t root,int slot,const StatCondition
     const auto field=FindBattleStatField(condition.stat);
     const auto stat=FindBattleStat(condition.stat);
     if(!root || slot<0 || slot>=6 || !field || !stat || !BattleStatLocated(condition))return std::nullopt;
+    const auto& layout=BattleStatLayout();
     const int team=slot<3?0:1,subjectTeam=condition.subject=="self"?team:1-team;
+    auto entity=[&](int index)->uintptr_t {uint32_t value=0;return word(root+layout.fighterTable+4*index,value)?value:0;};
     auto raw=[&](uintptr_t address)->std::optional<double> {
         if(field->isFloat){float value=0;if(!real(address,value))return std::nullopt;return value;}
         uint32_t value=0;if(!word(address,value))return std::nullopt;return static_cast<double>(static_cast<int32_t>(value));
     };
-    std::optional<double> value,maximum;
-    if(field->base==BattleStatField::Base::Team) {
-        value=raw(root+field->offset+field->teamStride*subjectTeam);
-    } else {
-        int actorSlot=slot;
-        if(condition.subject=="opponent") {
-            uint32_t point=0;
-            const int pointOffset=BattleStatLayout().pointSlotOffset;
-            if(pointOffset<0 || !word(root+pointOffset+4*subjectTeam,point) || point>2)return std::nullopt;
-            actorSlot=subjectTeam*3+static_cast<int>(point);
+    auto units=[&](uintptr_t fighter)->std::optional<double> {
+        const auto value=raw(fighter+field->offset);if(!value)return std::nullopt;
+        std::optional<double> maximum;
+        if(field->maxPointer>=0) {
+            uint32_t definition=0;
+            if(!word(fighter+field->maxPointer,definition) || !definition)return std::nullopt;
+            float top=0;if(!real(definition+field->maxOffset,top))return std::nullopt;maximum=top;
         }
-        uint32_t actor=0;
-        if(!word(root+0x5e8+4*actorSlot,actor) || !actor)return std::nullopt;
-        value=raw(actor+field->offset);
-        if(field->maxOffset>=0)maximum=raw(actor+field->maxOffset);
+        return BattleStatUnits(*field,*value,maximum);
+    };
+    std::optional<double> result;
+    if(field->teamMaximum) {
+        // Highest value among the subject team's present fighters; any bad sample fails closed.
+        for(int index=subjectTeam*3;index<subjectTeam*3+3;++index) {
+            const uintptr_t fighter=entity(index);if(!fighter)continue;
+            const auto value=units(fighter);if(!value)return std::nullopt;
+            if(!result || *value>*result)result=value;
+        }
+    } else {
+        int index=slot;
+        if(BattleStatNeedsPoint(*field,condition)) {
+            const int pointTeam=1-team;uint32_t point=0;
+            if(!word(root+layout.pointSlotOffset+12*pointTeam,point) || point<uint32_t(pointTeam*3) || point>=uint32_t(pointTeam*3+3))return std::nullopt;
+            index=static_cast<int>(point);
+        }
+        const uintptr_t fighter=entity(index);
+        if(!fighter)return std::nullopt;
+        result=units(fighter);
     }
-    if(!value)return std::nullopt;
-    const auto units=BattleStatUnits(*field,*value,maximum);
-    if(!units || (stat->capped && *units>stat->maximum+1e-6))return std::nullopt;
-    return units;
+    if(!result || (stat->capped && *result>stat->maximum+1e-6))return std::nullopt;
+    return result;
 }
 }

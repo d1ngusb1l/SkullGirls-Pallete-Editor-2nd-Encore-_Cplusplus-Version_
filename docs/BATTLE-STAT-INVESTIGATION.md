@@ -1,27 +1,44 @@
 # Battle-stat investigation
 
-Status: **conditions implemented, memory locations not yet found.** Health, meter,
-undizzy and combo count can be authored as rule conditions and saved (schema 10, see
-PAL-FORMAT.md), and the DLL can gate rules on them, but every entry of
-`BattleStatLayout` in `PalleteEditor/Data/BattleStats.h` is `located=false`. Until a
-stat is located from capture evidence, the editor says so and Apply refuses its rules.
-Nothing reads an unverified address.
+Status: **located; awaiting in-game checks.** All four stats are read from offsets that
+the ReplayLab mod (a separate in-game analysis mod for the same build) reads every tick
+in `CombatCapture.h::ReadFrame` and has validated against hundreds of replays (health
+crossing zero at every native KO, undizzy +15/+20/+30 per light/medium/heavy hit
+confirmed in game by the user, meter mirrored from the native HUD routine). No capture
+was needed. `BattleStatLayout` in `PalleteEditor/Data/BattleStats.h` holds them.
 
 Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 
-## What is needed per stat
+## Layout
 
-| Stat | Where it is expected | Fill in |
+`root = *(image+0x85EA4C)`, read only while `root+0x168 == 4` (a match). Fighter
+entity `e = *(root+0x1D4+4*slot)`, slots 0-2 team one, 3-5 team two; the same slot
+indexes the actor table at `root+0x5E8`, and `*(e+0x2E8)` is that actor.
+
+| Stat | Read | Notes |
 | --- | --- | --- |
-| `hp` | a field of each fighter actor (`root+0x5E8+4*slot`), with a sibling field holding the maximum | `offset`, `maxOffset`, float or int |
-| `meter` | team-wide; root or a team block the root points to | `offset`, `teamStride`, float or int, `rawPerUnit` (raw per tenth of a bar) |
-| `undizzy` | team-wide (built on the team being comboed) | `offset`, `teamStride`, float or int |
-| `combo` | team-wide (the team landing the combo) | `offset`, `teamStride`, float or int |
-| opponent `hp` | which team member is on point | `pointSlotOffset` |
+| health | float `e+0x100` / float `*(e+0x2E8)+0x100` | Percent of maximum. Below zero after a KO (read as 0 %). |
+| meter | float `e+0x108`, 100 per bar | Per fighter, 0-500; briefly overshoots to about 507 at five bars (capped). Team meter is the highest on the team, as the native HUD (0x633850) shows. |
+| undizzy | float `e+0x98` | +15/+20/+30 per light/medium/heavy hit, decays out of combo, copied to the incoming fighter, pushed negative by a counter hit (read as 0). |
+| combo | int `e+0x36C` | Hits received in the current chain, on the fighter being hit. ReplayLab ends a chain when byte `e+0x33D` (chain generation) changes or the count drops. |
+| point | int `root+0x19C+4*(team*3+member)` | Tag order; member 0 is the point fighter, as a global slot (team*3 to team*3+2). |
 
-These are expectations, not evidence. A stat that turns out to live behind a pointer
-(a team block) needs a new `Base` in `BattleStatField` and a matching read in
-`ReadBattleStat`, with a test.
+Subjects: health and undizzy read the palette's own fighter (`self`) or the opposing
+point (`opponent`); meter reads the own or opposing team; combo reads the opposing point
+(`self`: the combo this team is landing) or the own fighter (`opponent`: the combo
+landing on it). Any unreadable, non-finite or impossible value closes the rule's gate.
+
+## Open questions for the in-game check
+
+1. Whether `e+0x36C` returns to 0 when a combo ends or holds the last count until the
+   next chain starts. If it holds, a `combo >= N` rule stays on after the combo ends,
+   and the read needs a hitstun or chain-active test.
+2. Whether a fighter tagged out or KO'd stays in the `root+0x1D4` table with a stale
+   meter value (would only matter for the team meter maximum).
+
+## Fallback tools
+
+If a value turns out wrong in game, these locate it from scratch.
 
 ## Tools
 
@@ -30,7 +47,7 @@ These are expectations, not evidence. A stat that turns out to live behind a poi
 | `scripts/capture-battle-stats.ps1 -Label NAME -Seconds N [-GamePath EXE]` | Read-only. About 30 times a second it records every changed dword of the match root (0x2000 bytes), each fighter actor and entity (0x1000 bytes each) and up to 96 heap blocks the root points at (0x400 bytes each). F9 drops a numbered marker. Writes gzip'd JSON lines to ignored `build/battle-stat-captures/`. |
 | `scripts/analyze-battle-stats.py CAPTURE...` | Ranks fields that behave like each stat. Health is found first (falls from a constant maximum, refills to it); its falls are the hit times; combo, meter and undizzy candidates must move one-to-one with those hits. `tests/BattleStatAnalysisTests.py` checks it on a synthetic capture with frame counters, timers, positions and animation ids as distractors. |
 
-## Capture protocol
+## Capture protocol (fallback only)
 
 Training mode, your character as player 1 against the dummy. Leave health refill on
 and set meter to start empty (not infinite). Start the capture from a PowerShell window
@@ -56,7 +73,3 @@ Run the analyzer on each file and keep the output with the capture:
 A candidate is accepted only when the same field and type rank first in two captures of
 different characters, its values match what the HUD showed (for example the combo
 counter's final count), and the defend capture shows the second team at a fixed stride.
-
-## Results
-
-None yet.

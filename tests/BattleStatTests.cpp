@@ -102,46 +102,57 @@ int main() {
         auto upgraded=Encode(plain);Require(upgraded["version"]==3,"A document without stats was upgraded.");upgraded["version"]=10;
         Reject([&]{Decode(upgraded);},"Schema 10 without a battle stat rule decoded.");
 
-        // Memory reads with a substituted layout (the shipped layout is unlocated).
-        Require(!BattleStatLocated(Stat("hp","self","<=",30)),"Shipped layout claims a located stat without evidence.");
+        // Memory reads with the shipped layout (build 26588330), on a fake match.
+        // Fighter entity n at 0x20000+0x1000*n (root+0x1D4 table); its definition at 0x40000+0x1000*n.
+        for(const char* id:{"hp","meter","undizzy","combo"})Require(BattleStatLocated(Stat(id,"self",">=",1)) && BattleStatLocated(Stat(id,"opponent",">=",1)),"Shipped stat not located.");
         auto& layout=BattleStatLayout();const auto shipped=layout;
-        layout.entries={{"hp",{BattleStatField::Base::Actor,true,0x100,0,true,0x104,1}},
-                        {"meter",{BattleStatField::Base::Team,true,0x200,0x40,false,-1,100}},
-                        {"undizzy",{BattleStatField::Base::Team,true,0x210,0x40,true,-1,1}},
-                        {"combo",{BattleStatField::Base::Team,true,0x220,0x40,false,-1,1}}};
-        layout.pointSlotOffset=-1;
         Memory memory;const uintptr_t root=0x10000;
-        for(int slot=0;slot<6;++slot){memory.Word(root+0x5e8+4*slot,0x20000+0x1000*slot);memory.Real(0x20000+0x1000*slot+0x100,500);memory.Real(0x20000+0x1000*slot+0x104,1000);}
-        memory.Real(0x20000+0x100,250);              // slot 0 at 25 %
-        memory.Word(root+0x200,2500);memory.Word(root+0x240,4000);   // team meters, 100 raw per tenth
-        memory.Real(root+0x210,60);memory.Real(root+0x250,120);
-        memory.Word(root+0x220,7);memory.Word(root+0x260,0);
+        auto fighter=[](int n){return uintptr_t(0x20000+0x1000*n);};
+        for(int n=0;n<6;++n) {
+            memory.Word(root+0x1d4+4*n,(uint32_t)fighter(n));memory.Word(fighter(n)+0x2e8,0x40000+0x1000*n);memory.Real(0x40000+0x1000*n+0x100,1000);
+            memory.Real(fighter(n)+0x100,1000);memory.Real(fighter(n)+0x108,0);memory.Real(fighter(n)+0x98,0);memory.Word(fighter(n)+0x36c,0);
+        }
+        memory.Word(root+0x19c,0);memory.Word(root+0x19c+12,4);  // points: slot 0 and slot 4
         auto read=[&](int slot,StatCondition condition){
             return ReadBattleStat(root,slot,condition,[&](uintptr_t a,uint32_t& o){return memory.ReadWord(a,o);},[&](uintptr_t a,float& o){return memory.ReadReal(a,o);});
         };
+        memory.Real(fighter(0)+0x100,250);memory.Real(fighter(4)+0x100,100);
         Require(read(0,Stat("hp","self","<=",30))==25.0,"Own health percent wrong.");
-        Require(read(4,Stat("hp","self","<=",30))==50.0,"Team two health percent wrong.");
-        Require(!read(0,Stat("hp","opponent","<=",30)),"Opponent health read without a point-slot field.");
-        layout.pointSlotOffset=0x300;memory.Word(root+0x304,2);memory.Real(0x20000+0x1000*5+0x100,100);
         Require(read(0,Stat("hp","opponent","<=",30))==10.0,"Opponent point health wrong.");
-        memory.Word(root+0x304,3);Require(!read(0,Stat("hp","opponent","<=",30)),"Invalid point slot accepted.");
-        Require(read(1,Stat("meter","self",">=",25))==25.0 && read(1,Stat("meter","opponent",">=",25))==40.0,"Team meter wrong.");
-        Require(read(3,Stat("meter","self",">=",25))==40.0,"Team two meter wrong.");
-        Require(read(0,Stat("combo","self",">=",5))==7.0 && read(0,Stat("combo","opponent",">=",5))==0.0,"Combo counts wrong.");
-        Require(read(5,Stat("combo","opponent",">=",5))==7.0,"Team two incoming combo wrong.");
-        memory.Real(0x20000+0x100,1500);Require(!read(0,Stat("hp","self","<=",30)),"Health above maximum accepted.");
-        memory.Real(0x20000+0x100,std::numeric_limits<float>::quiet_NaN());Require(!read(0,Stat("hp","self","<=",30)),"NaN health accepted.");
-        memory.Real(0x20000+0x100,250);
-        memory.Word(root+0x200,6000);Require(!read(0,Stat("meter","self",">=",25)),"Meter above five bars accepted.");
-        memory.Word(root+0x200,0xffffffff);Require(!read(0,Stat("meter","self",">=",25)),"Negative meter accepted.");
-        memory.Word(root+0x200,2500);
-        memory.words.erase(root+0x220);Require(!read(0,Stat("combo","self",">=",5)),"Unreadable combo reported a value.");
-        memory.Word(root+0x220,7);
+        Require(read(4,Stat("hp","opponent","<=",30))==25.0 && read(5,Stat("hp","self","<=",30))==100.0,"Team two health wrong.");
+        memory.Word(root+0x19c+12,1);Require(!read(0,Stat("hp","opponent","<=",30)),"Point slot from the wrong team accepted.");
+        memory.Word(root+0x19c+12,5);memory.Word(root+0x1d4+20,0);Require(!read(0,Stat("hp","opponent","<=",30)),"Absent point fighter read.");
+        memory.Word(root+0x1d4+20,(uint32_t)fighter(5));memory.Word(root+0x19c+12,4);
+        memory.Real(fighter(0)+0x100,-40);Require(read(0,Stat("hp","self","<=",30))==0.0,"KO health below zero not read as 0 %.");
+        memory.Real(fighter(0)+0x100,1500);Require(!read(0,Stat("hp","self","<=",30)),"Health above maximum accepted.");
+        memory.Real(fighter(0)+0x100,std::numeric_limits<float>::quiet_NaN());Require(!read(0,Stat("hp","self","<=",30)),"NaN health accepted.");
+        memory.Real(fighter(0)+0x100,250);memory.Real(0x40000+0x100,0);Require(!read(0,Stat("hp","self","<=",30)),"Zero maximum accepted.");
+        memory.Real(0x40000+0x100,1000);
+        // Meter: per fighter 0-500 (100 per bar); the team shows its highest.
+        memory.Real(fighter(1)+0x108,250);memory.Real(fighter(2)+0x108,120);memory.Real(fighter(3)+0x108,400);
+        Require(read(0,Stat("meter","self",">=",25))==25.0 && read(2,Stat("meter","opponent",">=",25))==40.0,"Team meter wrong.");
+        Require(read(5,Stat("meter","self",">=",25))==40.0,"Team two meter wrong.");
+        memory.Real(fighter(3)+0x108,506.7f);Require(read(3,Stat("meter","self",">=",50))==50.0,"Five-bar overshoot not capped.");
+        memory.Real(fighter(3)+0x108,700);Require(!read(3,Stat("meter","self",">=",25)),"Impossible meter accepted.");
+        memory.Real(fighter(3)+0x108,-1);Require(!read(3,Stat("meter","self",">=",25)),"Negative meter accepted.");
+        memory.Real(fighter(3)+0x108,400);
+        // Undizzy: own fighter or opposing point; negative after a counter hit reads as 0.
+        memory.Real(fighter(0)+0x98,120);memory.Real(fighter(4)+0x98,60);
+        Require(read(0,Stat("undizzy","self",">=",100))==120.0 && read(0,Stat("undizzy","opponent",">=",100))==60.0,"Undizzy wrong.");
+        memory.Real(fighter(0)+0x98,-50);Require(read(0,Stat("undizzy","self",">=",100))==0.0,"Negative undizzy not read as 0.");
+        // Combo: counted on the fighter being hit.
+        memory.Word(fighter(4)+0x36c,7);memory.Word(fighter(0)+0x36c,3);
+        Require(read(0,Stat("combo","self",">=",5))==7.0 && read(0,Stat("combo","opponent",">=",5))==3.0,"Combo counts wrong.");
+        Require(read(4,Stat("combo","self",">=",5))==3.0 && read(4,Stat("combo","opponent",">=",5))==7.0,"Team two combo counts wrong.");
+        memory.words.erase(fighter(4)+0x36c);Require(!read(0,Stat("combo","self",">=",5)),"Unreadable combo reported a value.");
+        memory.Word(fighter(4)+0x36c,7);
         Require(!read(6,Stat("combo","self",">=",5)) && !ReadBattleStat(0,0,Stat("combo","self",">=",5),[](uintptr_t,uint32_t&){return true;},[](uintptr_t,float&){return true;}),"Invalid slot or root read.");
+        layout.pointSlotOffset=-1;Require(!BattleStatLocated(Stat("hp","opponent","<=",30)) && !BattleStatLocated(Stat("combo","self",">=",5)) && BattleStatLocated(Stat("meter","opponent",">=",5)),"Point dependency wrong.");
+        layout=shipped;
 
-        // DLL gates: written only on change, closed on invalid samples and other characters.
+        // DLL gates: written only on change, closed on invalid samples and other palettes.
         ResourceGateService service;
-        ResourceBinding binding;binding.actor=0x20000;binding.palette=0x9000;binding.headerAddress=0x9100;binding.slot=0;binding.paletteIndex=3;binding.character="Filia";
+        ResourceBinding binding;binding.actor=0x50000;binding.palette=0x9000;binding.headerAddress=0x9100;binding.slot=0;binding.paletteIndex=3;binding.character="Filia";
         ResourceGate low;low.address=0x5000;low.stat=Stat("hp","self","<=",30);
         ResourceGate combo;combo.address=0x5100;combo.stat=Stat("combo","self",">=",5);
         binding.gates={low,combo};
@@ -151,21 +162,21 @@ int main() {
         auto live=[](uintptr_t,const std::array<unsigned char,12>&){return true;};
         auto noVariable=[](uintptr_t,int)->std::optional<float>{return std::nullopt;};
         auto stat=[&](const ResourceFrame& frame,const StatCondition& condition){return read(frame.slot,condition);};
-        ResourceFrame frame{0x20000,0x9000,0x30000,0,3,"Filia"};
+        ResourceFrame frame{0x50000,0x9000,fighter(0),0,3,"Filia"};
         service.Observe(frame,noVariable,stat,live,write);
         Require(gates[0x5000]==1 && gates[0x5100]==1 && writes==2,"Stat gates did not open.");
         service.Observe(frame,noVariable,stat,live,write);Require(writes==2,"Unchanged stat gates were rewritten.");
-        memory.Real(0x20000+0x100,800);memory.Word(root+0x220,0);
+        memory.Real(fighter(0)+0x100,800);memory.Word(fighter(4)+0x36c,0);
         service.Observe(frame,noVariable,stat,live,write);Require(gates[0x5000]==0 && gates[0x5100]==0 && writes==4,"Stat gates did not close.");
-        memory.Real(0x20000+0x100,100);service.Observe(frame,noVariable,stat,live,write);Require(gates[0x5000]==1,"Stat gate did not reopen.");
-        memory.Real(0x20000+0x100,std::numeric_limits<float>::infinity());service.Observe(frame,noVariable,stat,live,write);Require(gates[0x5000]==0,"Invalid sample left a stat gate open.");
-        memory.Real(0x20000+0x100,100);service.Observe(frame,noVariable,stat,live,write);
+        memory.Real(fighter(0)+0x100,100);service.Observe(frame,noVariable,stat,live,write);Require(gates[0x5000]==1,"Stat gate did not reopen.");
+        memory.Real(fighter(0)+0x100,std::numeric_limits<float>::infinity());service.Observe(frame,noVariable,stat,live,write);Require(gates[0x5000]==0,"Invalid sample left a stat gate open.");
+        memory.Real(fighter(0)+0x100,100);service.Observe(frame,noVariable,stat,live,write);
         ResourceFrame other=frame;other.paletteIndex=4;service.Observe(other,noVariable,stat,live,write);Require(gates[0x5000]==0,"Palette change left a stat gate open.");
         auto mixedGate=binding;mixedGate.gates[0].resource="black-dahlia/next-round";
         Reject([&]{service.Replace({mixedGate});},"Gate with both a resource and a stat accepted.");
-        // Shipped (unlocated) layout: gates are refused outright.
-        layout=shipped;
+        layout.entries[0].field.located=false;
         Reject([&]{service.Replace({binding});},"Gate for an unlocated stat accepted.");
+        layout=shipped;
 
         std::cout<<"Battle stat tests passed ("<<checks<<" checks)."<<std::endl;
         return 0;

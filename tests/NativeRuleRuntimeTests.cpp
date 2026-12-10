@@ -313,12 +313,14 @@ int main(){try {
         // Battle stats (schema 10): DLL-computed gates, refused while the stat is unlocated.
         auto stat=[&](const char* id,PaletteData::StatCondition condition,std::map<int,int> links){auto r=chair;r.id=id;r.name=id;r.moveId.clear();r.enabled=true;r.stat=condition;r.links=links;return r;};
         auto low=stat("low",{"hp","self","<=",30},{{1,2}}),high=stat("high",{"hp","self",">",30},{{1,3}}),combo=stat("combo",{"combo","self",">=",10},{{5,6}});
-        const auto unlocatedHeader=Read(address,12);
+        auto& layout=PaletteData::BattleStatLayout();const auto shipped=layout;
+        // Shipped layout: health entity+0x100 over definition(+0x2E8)+0x100; hits received entity+0x36C; points root+0x19C.
+        writeWord(entity+0x2e8,context.actor);writeFloat(entity+0x100,200);writeFloat(context.actor+0x100,1000);
+        writeWord(root+0x19c,0);writeWord(root+0x19c+12,3);writeWord(otherEntity+0x36c,12);writeWord(entity+0x36c,0);
+        layout.entries[0].field.located=false;const auto unlocatedHeader=Read(address,12);
         Check(ReadStatProvider(c,context,*low.stat).availability==HypeAvailability::Unsupported,"Unlocated stat reported available");
         Reject([&]{ApplyTransformation(c,low);});Check(Read(address,12)==unlocatedHeader,"Unlocated stat mutated appearance");
-        auto& layout=PaletteData::BattleStatLayout();const auto shipped=layout;
-        layout.entries={{"hp",{PaletteData::BattleStatField::Base::Actor,true,0x500,0,true,0x504,1}},{"combo",{PaletteData::BattleStatField::Base::Team,true,0x900,0x40,false,-1,1}}};
-        writeFloat(context.actor+0x500,200);writeFloat(context.actor+0x504,1000);writeWord(root+0x900,12);writeWord(root+0x940,0);
+        layout=shipped;
         Check(ReadStatProvider(c,context,*low.stat).value==20 && ReadStatProvider(c,context,*combo.stat).value==12,"Stat provider misread a located sample");
         ApplyTransformation(c,low);ApplyTransformation(c,high);ApplyTransformation(c,combo);
         Check(Word(address+4)-Word(address)==132,"Exclusive health ranges could not share a source");
@@ -336,10 +338,10 @@ int main(){try {
         PaletteData::ResourceFrame filia{context.actor,context.palette,entity,0,0,"Filia"};
         resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
         Check(statGate("<=")==1 && statGate(">")==0 && statGate(">=")==1,"Stat gates disagree with 20 % health and a 12-hit combo");
-        writeFloat(context.actor+0x500,900);writeWord(root+0x900,3);resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
+        writeFloat(entity+0x100,900);writeWord(otherEntity+0x36c,3);resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
         Check(statGate("<=")==0 && statGate(">")==1 && statGate(">=")==0,"Stat gates did not follow the samples");
-        writeFloat(context.actor+0x500,std::numeric_limits<float>::quiet_NaN());resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
-        Check(statGate("<=")==0 && statGate(">")==0,"Invalid health left a stat gate open");writeFloat(context.actor+0x500,200);
+        writeFloat(entity+0x100,std::numeric_limits<float>::quiet_NaN());resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
+        Check(statGate("<=")==0 && statGate(">")==0,"Invalid health left a stat gate open");writeFloat(entity+0x100,200);
         auto overlap=combo;overlap.id="overlap";overlap.links={{1,4}};Reject([&]{ApplyTransformation(c,overlap);});
         auto mixedStat=combo;mixedStat.id="mixed";mixedStat.activationTag="ATTACK";mixedStat.links={{7,8}};Reject([&]{ApplyTransformation(c,mixedStat);});
         const int stableStat=allocations;ApplyTransformation(c,combo);Check(allocations==stableStat,"Repeated stat Apply allocated memory");
