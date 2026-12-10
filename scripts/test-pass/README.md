@@ -11,9 +11,10 @@ produces one zip to share. It covers:
 | #22 combined + toggle conditions | All seven Training checks from `docs/COMBINED-CONDITIONS.md` (V3–V8 palettes unchanged, Valentine attack + 3 vials, Beowulf jumping + Hype 2, Hype 3 → 0 toggle, toggle + attack, reload, line effect on a toggle). |
 | #23 lingering taunts | The six-phase captures for Robo-Fortune and Big Band, plus the offline archive lead run. |
 | #24 battle stats | The attack, defend and tag captures, plus the ranking. |
+| Parasoul tears (no PR yet) | Session D captures tear placement 1–3 and detonation, with a player-2 repeat, so that work has evidence ready. |
 
 Still pending (no probe or build yet): independent group colors (spare-row redirect probe),
-battle-stat rule checks once their memory locations are found, and threads that have not
+battle-stat rule checks once their memory locations are found, Parasoul tear rule checks, and threads that have not
 landed. Their steps get added to `test-pass-plan.json` when they exist.
 
 ## What you do
