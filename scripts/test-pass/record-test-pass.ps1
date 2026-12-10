@@ -34,7 +34,7 @@ $ErrorActionPreference='Stop'
 if(!('TestPassRecorder' -as [type])){Add-Type -Path "$PSScriptRoot/TestPassRecorder.cs"}
 
 $planData=Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json
-$sessions=@($planData.sessions | Where-Object {!$Session -or $_.id -eq $Session})
+$sessions=@($planData.sessions | Where-Object {($Session -and $_.id -eq $Session) -or (!$Session -and !$_.onlyWhenNamed)})   # onlyWhenNamed: retests run with -Session
 if(!$sessions){throw "No session '$Session' in the plan."}
 $queue=@();$started=!$From
 foreach($s in $sessions){foreach($step in $s.steps){if(!$started -and $step.id -like "$From*"){$started=$true};if($started){$queue+=,@($s,$step)}}}

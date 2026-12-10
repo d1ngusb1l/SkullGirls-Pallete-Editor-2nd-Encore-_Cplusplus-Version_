@@ -53,6 +53,8 @@ About an hour in total. You can stop after any session and continue later with `
 
 6. **Share** the zip the recorder printed (`build/test-pass/<time>.zip`).
 
+Session R (install-super retest after the #19 fix) runs only on request: rerun the Autoload install with the game closed (it adds Robo-Fortune), then `-Session R`.
+
 Options: `-Session B` runs one session, `-From B3` starts at a step, `-NoSpeech` mutes the
 voice, `-NoOffline` skips the Python extras. Python is optional; with it the zip also holds
 `report.md`, the taunt archive leads and the battle-stat ranking.

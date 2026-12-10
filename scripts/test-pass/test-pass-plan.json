@@ -181,6 +181,21 @@
         "largest": 3,
         "lighting": 0
       }
+    },
+    "robofortune-det-mode": {
+      "character": "RoboFortune",
+      "rules": [
+        {
+          "id": "det-mode",
+          "name": "Test: Det Mode",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robofortune/det-mode",
+            "value": 1
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -706,6 +721,103 @@
           "seconds": 45,
           "do": [
             "Control player 2: player 2's Parasoul places tears and detonates them. Player 1 does nothing."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R",
+      "title": "Install-super retest (after the #19 fix)",
+      "onlyWhenNamed": true,
+      "setup": "Rebuild and reinstall the DLL first. Training, both teams: Annie, Painwheel, Robo-Fortune. Player 1 first color, player 2 second color. Health refill on, meter infinite.",
+      "pals": {
+        "Annie": "annie-star-power",
+        "Painwheel": "painwheel-hatred-install",
+        "RoboFortune": "robofortune-det-mode"
+      },
+      "steps": [
+        {
+          "id": "R1-star-power-timer",
+          "covers": [
+            "#19"
+          ],
+          "say": "Star Power to the end",
+          "seconds": 90,
+          "do": [
+            "Point Annie. Activate Star Power and fight until it runs out on its own.",
+            "Green exactly for the install, normal right after. F10 / F11."
+          ]
+        },
+        {
+          "id": "R2-star-power-tag",
+          "covers": [
+            "#19"
+          ],
+          "say": "Star Power tag out",
+          "seconds": 60,
+          "do": [
+            "Activate Star Power, tag Annie out, wait, tag her back in. Then deactivate early.",
+            "Green stays with the install (while she is in) and ends on deactivate. F10 / F11."
+          ]
+        },
+        {
+          "id": "R3-star-power-p2",
+          "covers": [
+            "#19"
+          ],
+          "say": "Player 2 Star Power",
+          "seconds": 60,
+          "do": [
+            "Control player 2: Star Power on player 2's Annie only.",
+            "Only player 2's Annie turns green. F10 / F11."
+          ]
+        },
+        {
+          "id": "R4-hatred-install",
+          "covers": [
+            "#19"
+          ],
+          "say": "Hatred Install",
+          "seconds": 90,
+          "do": [
+            "Point Painwheel. Hatred Install until it ends; again with a tag out and back in; then player 2's Painwheel once.",
+            "Green exactly while installed, per fighter. F10 / F11."
+          ]
+        },
+        {
+          "id": "R5-det-mode-explode",
+          "covers": [
+            "#19"
+          ],
+          "say": "Det Mode, explode",
+          "seconds": 60,
+          "do": [
+            "Point Robo-Fortune. Enter Lvl 3 Det Mode and let it explode.",
+            "Green for the whole Det Mode, off at the explosion. F10 / F11."
+          ]
+        },
+        {
+          "id": "R6-det-mode-no-detonation",
+          "covers": [
+            "#19"
+          ],
+          "say": "Det Mode, no detonation",
+          "seconds": 60,
+          "do": [
+            "Enter Det Mode and end it without a detonation (get hit out of it, or whatever ends it early). Then enter it again and tag Robo-Fortune out.",
+            "Green ends with Det Mode both times. F10 / F11."
+          ]
+        },
+        {
+          "id": "R7-det-mode-p2",
+          "covers": [
+            "#19"
+          ],
+          "say": "Player 2 Det Mode",
+          "seconds": 60,
+          "do": [
+            "Control player 2: player 2's Robo-Fortune enters Det Mode.",
+            "Only player 2's Robo turns green. F10 / F11."
           ]
         }
       ]
