@@ -53,9 +53,9 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
         // Candidates from replayed-round correlation (Dec 2026), awaiting the -Scan captures in
         // docs/CHARACTER-RESOURCE-INVESTIGATION.md "Requested states without archive leads".
-        {"ms-fortune/headless","MsFortune","Headless",ResourceEncoding::Flag,20,0,
-            {{1,"Head off"}},
-            "While Ms. Fortune's head is detached. Candidate: set at the head spike; the pick-up has not been observed."},
+        {"ms-fortune/headless","MsFortune","Head",ResourceEncoding::Count,0x8B,1,
+            {{0,"Attached"},{1,"Off (headless)"}},
+            "1 from the head throw until the head reattaches, across six throws in Training. Also 1 for about 0.6 s at tag-in. Candidate."},
         {"beowulf/chairless","Beowulf","Chairless",ResourceEncoding::Flag,21,0,
             {{1,"No chair"}},
             "While Beowulf's chair is thrown and not yet recalled or picked up. Candidate: sets about 2.5 s after the toss."},

@@ -39,10 +39,10 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Squigly: Kick (Whip) charge | Stored |
 | Black Dahlia: Rounds left | Empty, 1–6 rounds |
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
-| Ms. Fortune: Headless (candidate) | Head off |
+| Ms. Fortune: Head (candidate) | Attached, Off (headless) |
 | Beowulf: Chairless (candidate) | No chair |
-| Robo-Fortune: Heads available (candidate) | No heads, 1–4 heads |
-| Black Dahlia: Empowered (candidate) | Empowered |
+| Robo-Fortune: Heads available | No heads, 1–4 heads |
+| Black Dahlia: Empowered | Empowered |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every

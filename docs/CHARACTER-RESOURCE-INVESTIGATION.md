@@ -417,6 +417,14 @@ assists before the candidates are promoted.
 | Beowulf chairless | flag 21 sets about 2.5 s after a toss and clears on anim 197 (recall); `0x8B` also flips around unrelated anims | kept as candidate |
 | Black Dahlia empower | flag 21 sets at Empower (anim 207) and stays to the end of the trace; `0x6F`/`0x72` are move scratch | `black-dahlia/empowered`, flag 21 ≠ 0 (candidate) |
 
+**In-game rule checks (Dec 12 2026):** `robo-fortune/heads` and `black-dahlia/empowered`
+pass. `ms-fortune/headless` on flag 20 **failed**: the flag is 0 only during the recall
+(anims 160–162) and at tag-in, and 1 with the head both off and on. A 10 ms trace of six
+throws shows `0x8B` = 1 from the throw (anim 164) to the reattach (anim 163) and 0 otherwise
+(`0x6C` -60/44 and `0xB0` 4/1 flip at the same points); the entry now reads `0x8B` as a
+0/1 count, awaiting a recheck. `beowulf/chairless` on flag 21 failed (turns on after the
+throw but does not follow the chair); a full Beowulf trace is pending.
+
 Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
 a head pick-up, and a 0-heads reading for Robo-Fortune.
 

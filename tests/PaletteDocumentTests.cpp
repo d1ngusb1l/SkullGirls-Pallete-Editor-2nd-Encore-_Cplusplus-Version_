@@ -222,7 +222,7 @@ int main() {
         Reject([&]{Encode(squigly);},"Independent Squigly charges overlapped on one band.");
         squigly.transformations[1].links={{2,1}};Require(Encode(DecodePal(EncodePal(squigly)))==Encode(squigly),"Squigly charges did not round-trip.");
         // Candidate flag states: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"MsFortune","ms-fortune/headless"},{"Beowulf","beowulf/chairless"},{"BlackDahlia","black-dahlia/empowered"}}) {
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Beowulf","beowulf/chairless"},{"BlackDahlia","black-dahlia/empowered"}}) {
             const auto state=FindCharacterResource(id);
             Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
             auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
@@ -240,6 +240,14 @@ int main() {
             Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
         Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
         for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
+        const auto& headless=*FindCharacterResource("ms-fortune/headless");
+        Require(headless.encoding==ResourceEncoding::Count && ResourceCountValue(headless,1)==1 && ResourceCountValue(headless,0)==0 && !ResourceCountValue(headless,2),"Headless domain failed.");
+        {
+            auto off=multiple;off.character="MsFortune";off.transformations={resourceRule("headless","ms-fortune/headless",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(off)))==Encode(off),"Headless rule did not round-trip.");
+            auto wrongCharacter=Encode(off);wrongCharacter["character"]="Beowulf";
+            Reject([&]{Decode(wrongCharacter);},"Headless rule applied to another fighter.");
+        }
         const auto& heads=*FindCharacterResource("robo-fortune/heads");
         Require(heads.encoding==ResourceEncoding::Count && ResourceCountValue(heads,4)==4 && ResourceCountValue(heads,0)==0,"Head-drone count domain failed.");
         for(float invalid:{5.f,1.5f,-1.f})Require(!ResourceCountValue(heads,invalid),"Invalid head-drone count reported a value.");
