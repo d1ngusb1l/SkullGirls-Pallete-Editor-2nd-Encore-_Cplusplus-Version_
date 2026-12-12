@@ -513,7 +513,12 @@ pass. `ms-fortune/headless` on flag 20 **failed**: the flag is 0 only during the
 throws shows `0x8B` = 1 from the throw (anim 164) to the reattach (anim 163) and 0 otherwise
 (`0x6C` -60/44 and `0xB0` 4/1 flip at the same points); the entry now reads `0x8B` as a
 0/1 count, awaiting a recheck. `beowulf/chairless` on flag 21 failed (turns on after the
-throw but does not follow the chair); a full Beowulf trace is pending.
+throw but does not follow the chair): it sets on a later move and clears at the next
+throw. The Beowulf trace (12 throws, two fighters) shows own `0x8B` = -1 from the throw
+frame until the catch (anim 185) or the end of a recall (anim 21 after 188), 0 otherwise.
+The entry now reads `0x8B` with scale -1 (value 1 = sample -1), awaiting a recheck. Ms.
+Fortune uses the same variable with the opposite sign, so it is likely a shared
+"item away" slot.
 
 Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
 a head pick-up, and a 0-heads reading for Robo-Fortune.

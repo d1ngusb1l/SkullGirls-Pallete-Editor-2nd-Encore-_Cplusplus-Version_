@@ -43,7 +43,7 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Painwheel: Hatred Install | Active |
 | Robo-Fortune: Det Mode (Lvl 3) | Active |
 | Ms. Fortune: Head (candidate) | Attached, Off (headless) |
-| Beowulf: Chairless (candidate) | No chair |
+| Beowulf: Chair (candidate) | Held, Away (chairless) |
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
 
