@@ -33,6 +33,10 @@ inline bool Header(uintptr_t address,const std::array<unsigned char,12>& expecte
 inline std::optional<float> Sample(uintptr_t entity,int variable) {
     float value=0;if(variable<0 || variable>0xff || !Read(entity+4*variable,&value,4))return std::nullopt;return value;
 }
+// Bit of the entity flag words at +0x2C4 (native operand kind 0x20), for toggle conditions.
+inline std::optional<bool> Flag(uintptr_t entity,int bit) {
+    DWORD word=0;if(bit<0 || bit>=32*16 || !Word(entity+0x2c4+4*(bit/32),word))return std::nullopt;return ((word>>(bit%32))&1)!=0;
+}
 inline void SuspendAll(int slot=-1) noexcept {service.Suspend(slot);resources.Suspend(slot);}
 inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
     std::lock_guard lock(mutex);
@@ -74,7 +78,7 @@ inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
         if(computed) {
             PaletteData::ResourceFrame frame;
             frame.actor=actor;frame.palette=palette;frame.entity=entity;frame.slot=slot;frame.character=name;frame.paletteIndex=index;
-            resources.Observe(frame,Sample,Header,Write);
+            resources.Observe(frame,Sample,Flag,Header,Write);
         }
     } catch(...) {SuspendAll();}
 }

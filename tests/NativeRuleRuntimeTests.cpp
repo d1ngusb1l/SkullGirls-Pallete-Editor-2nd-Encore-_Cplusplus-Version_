@@ -309,6 +309,39 @@ int main(){try {
         ResetTransformation(c,"regular");Check(observerInstalled,"Removing one computed rule removed the observer needed by another");
         ResetTransformation(c,"electric");ResetTransformation(c,"rounds");
         Check(!observerInstalled && Read(address,12)==original && resourceGates.Bindings().empty(),"Last computed removal kept the observer, bindings or header");
+        // Schema 9: an ATTACK + vial-count rule is one native AND chain; a toggle owns a DLL latch gate.
+        c.Char_Name="Valentine";writeFloat(entity+4*0x63,1);writeFlags(entity,{});
+        auto both=rule("both","valentine/vial-count",2,{{1,2}});both.resourceId.clear();both.resourceValue=-1;both.activationTag="ATTACK";
+        both.conditions={PaletteData::ResourceCondition("valentine/vial-count",2)};
+        ApplyTransformation(c,both);Check(!observerInstalled,"A native-only combined rule installed the evaluator observer");
+        const DWORD lower=Word(Word(address)+12),upper=Word(lower+28),tag=Word(upper+28);
+        Check(Read(lower,1)[0]==1 && Word(lower+4)==0x63 && Read(lower+32,1)[0]==0x13 && floatAt(lower+20)==2.f,"Combined chain lost its count lower bound");
+        Check(Word(upper+4)==0x63 && Read(upper+32,1)[0]==0x10 && floatAt(upper+20)==3.f,"Combined chain lost its count upper bound");
+        Check(tag && Read(tag+32,1)[0]==0x20 && Word(tag+20)==NativeTagHash("ATTACK") && !Word(tag+28),"Tag is not the last node of the combined chain");
+        const int stableCombined=allocations;ApplyTransformation(c,both);Check(allocations==stableCombined,"Repeated combined Apply allocated memory");
+        auto contradictory=both;contradictory.conditions.push_back(PaletteData::ResourceCondition("valentine/vial-count",3));Reject([&]{ApplyTransformation(c,contradictory);});
+        auto stance=rule("stance","valentine/vial-count",3,{{3,4}});stance.resourceId.clear();stance.resourceValue=-1;
+        stance.toggle=PaletteData::Toggle{{PaletteData::ResourceCondition("valentine/vial-count",3)},{PaletteData::ResourceCondition("valentine/vial-count",0)}};
+        auto tagToggle=stance;tagToggle.toggle->start={PaletteData::TagCondition("SUPER")};Reject([&]{ApplyTransformation(c,tagToggle);});
+        ApplyTransformation(c,stance);Check(observerInstalled,"Toggle did not install the evaluator observer");
+        const DWORD latchNode=Word(Word(address)+44+12);
+        Check(Read(latchNode,1)[0]==0 && Read(latchNode+32,1)[0]==0x13 && floatAt(latchNode+20)==1.f && !Word(latchNode+28) && floatAt(latchNode+4)==0.f,"Toggle gate is not a closed literal >= 1 node");
+        auto latchValue=[&]{for(const auto& g:colorAssignments.at(address).resourceGates)if(g.toggle)return floatAt((DWORD)g.address);Check(false,"Missing toggle gate");return -1.f;};
+        auto flagBit=[&](uintptr_t target,int bit)->std::optional<bool>{return ((Word((DWORD)target+0x2c4+4*(bit/32))>>(bit%32))&1)!=0;};
+        PaletteData::ResourceFrame val{context.actor,context.palette,entity,0,0,"Valentine"};
+        for(auto [count,expected]:std::vector<std::pair<float,float>>{{1,0},{3,1},{2,1},{1,1},{0,0},{2,0},{3,1}}) {
+            writeFloat(entity+4*0x63,count);resourceGates.Observe(val,sample,flagBit,live,writeGate);
+            Check(latchValue()==expected,"Toggle latch did not follow start/stop");
+        }
+        writeFloat(entity+4*0x63,std::numeric_limits<float>::quiet_NaN());resourceGates.Observe(val,sample,flagBit,live,writeGate);
+        Check(latchValue()==1,"NaN, which matches no native comparison, changed the latch");
+        auto unreadable=[](uintptr_t,int)->std::optional<float>{return std::nullopt;};resourceGates.Observe(val,unreadable,flagBit,live,writeGate);
+        Check(latchValue()==0,"Unreadable toggle sample left the gate open");
+        writeFloat(entity+4*0x63,2);resourceGates.Observe(val,sample,flagBit,live,writeGate);Check(latchValue()==1,"Unreadable sample cleared the latch");
+        resourceGates.Replace(ResourceBindings());resourceGates.Observe(val,sample,flagBit,live,writeGate);Check(latchValue()==1,"Unchanged toggle gate lost its latch on resync");
+        auto wrongFighter=val;wrongFighter.character="Squigly";resourceGates.Observe(wrongFighter,sample,flagBit,live,writeGate);Check(latchValue()==0,"Invalid identity left a toggle gate open");
+        ResetTransformation(c,"stance");Check(!observerInstalled,"Removing the toggle kept the observer");
+        ResetTransformation(c,"both");Check(Read(address,12)==original && resourceGates.Bindings().empty(),"Removing combined rules failed to restore the header");
         c.Char_Name="Filia";
     }
     // Reproduce the native teardown ownership requirement: two links and two
@@ -329,6 +362,6 @@ int main(){try {
     const auto generation=ruleGeneration;ClearColorAssignments();
     Check(ruleGeneration!=generation && colorAssignments.empty() && !observerInstalled,"Match cleanup retained rules/observer");
     Check(writes==writesBeforeCleanup,"Match cleanup wrote into already released condition memory");
-    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity and character resources.\n";
+    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity, character resources, and combined and toggle conditions.\n";
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<"\n";return 1;}}
