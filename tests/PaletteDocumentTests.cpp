@@ -328,6 +328,15 @@ int main() {
         for(float invalid:{1.f,-2.f,-0.5f})Require(!ResourceCountValue(chair,invalid),"Invalid chair sample reported a value.");
         Require(ResourceComparisons(chair,1)[0].rhs==-1 && ResourceComparisons(chair,1)[1].rhs==0 && ResourceComparisons(chair,0)[0].rhs==0 && ResourceComparisons(chair,0)[1].rhs==1,"Chair comparison bounds failed.");
         {
+            float chairSample=-1;
+            auto variable=[&](int)->std::optional<float>{return chairSample;};
+            auto flag=[](int)->std::optional<bool>{return std::nullopt;};
+            const auto away=ResourceCondition("beowulf/chairless",1),held=ResourceCondition("beowulf/chairless",0);
+            Require(*EvaluateCondition(away,variable,flag) && !*EvaluateCondition(held,variable,flag),"Toggle evaluator missed the negative-scale chair-away value.");
+            chairSample=0;
+            Require(!*EvaluateCondition(away,variable,flag) && *EvaluateCondition(held,variable,flag),"Toggle evaluator missed the held-chair value.");
+        }
+        {
             auto away=hype;away.transformations={resourceRule("chair","beowulf/chairless",1,{{1,2}})};
             Require(Encode(DecodePal(EncodePal(away)))==Encode(away),"Chair rule did not round-trip.");
         }
