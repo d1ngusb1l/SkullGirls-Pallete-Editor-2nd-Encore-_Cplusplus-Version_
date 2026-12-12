@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, Parasoul; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -365,3 +365,103 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Parasoul: tears (Misc section)
+
+**Replay-log leads** (combined test pass, `scripts/test-pass/analyze-replay-logs.py`;
+entity = `root+0x1D4+4*slot`, variable = float at `entity+4*id`): Tear Toss
+(animations 186-209) moved Parasoul's own kind-1 `0x63` and `0x64` 0 → 1; Napalm
+Pillar (Quake, 183-185) flipped `0xFD`/`0xFE` on tear helpers reached through the
+context pointers `+0x2D4…+0x2E4`. `0x47`/`0x48` and `0x86` are generic super markers.
+
+**Live Training capture** (one match, Parasoul in slot 1, 30+ tears tossed, some left to
+expire, the rest detonated with Napalm Pillar):
+
+- `0x63` rises by one per tear tossed and **never drops**, on expiry or detonation
+  (1 → 31 in 27 s, later 32 → 37). It is a running toss counter, not tears on screen.
+  Whether it resets per round is unknown.
+- `0x64` cycles 1 … 6 and wraps to 0 when `0x63` is a multiple of 7: a tear slot
+  index (ring of 7), not a count.
+- `0x8E` pulses (78, 48, 140, −25) around animations 132, 136 and 476; unrelated.
+- The helpers' `0xFD`/`0xFE` did not change through any context pointer in this match.
+
+**Conclusion.** No variable on Parasoul's entity holds the number of tears on screen,
+so no native predicate can express it.
+
+**Enabled (Misc trigger type):**
+
+| Condition | Basis | Encoding |
+| --- | --- | --- |
+| Tears on screen 0-5 (`parasoul/tears-on-screen`) | live tear count from the entity pool | DLL-computed gate (`ComputedHelperCount`) |
+| Tear detonation (Napalm Pillar) | `parasoul/quake` move | whole-move predicate |
+
+Tears set off another way (for example by a Tear Shot) are not covered.
+
+The "Misc" trigger type is a display group: misc resources (`misc=true` in
+`CharacterResources.h`) save as ordinary `character-resource` predicates and
+move-backed entries (`MiscConditions.h`) as `character-move` predicates, so files stay
+readable by 1.2.x.
+
+**Sampler:** `read-character-resources.ps1 -Character Parasoul` reads own `0x63`,
+`0x64`, `0x8E` and `0xFD`/`0xFE` through every context pointer.
+
+**Next for a tear count:** find where live tear helpers are listed (for example a
+per-owner helper list, or a global object list filtered by owner `+0x330` and the
+tear animation), then count them at the evaluator entry and write a gate.
+`scripts/find-owned-objects.ps1 -Character Parasoul -Seconds 60` is the first step: a
+read-only scan of committed memory for objects whose first dword points into the game
+image (a vtable) and whose `+0x330` holds Parasoul's actor, grouped by vtable, with
+each object's animation. A group whose count follows the tears on screen is the tear
+helper class.
+
+**Helper search results (unattended replays of rounds 0335, 0342 and 0220):**
+
+- The default scan (image vtable, `+0x330` = actor) found nothing for Parasoul.
+- The helpers reached through `entity+0x2E0` that flipped `0xFD`/`0xFE` sit at
+  multiples of `0x3EC` in one pool shared with Peacock's items. Their first dword is 0,
+  and their `+0x330` never holds any actor: it retargets every 1-3 s to shared pointers.
+  So `+0x330` is not an owner field on these helpers.
+- `-AnyHeader` scans of round 0220 (11 tosses, a Trigger, a Pillar) show 1-3 objects
+  with animation 1 or 2 near Parasoul's entity after her first toss. They stay to the
+  end of the round and do not drop when tears expire or detonate. Bursts of 9-25
+  animation-0 objects about every 11 s do not line up with her moves.
+
+No candidate tracks the tears on screen. The next step would be static: find the code
+that spawns and retires a Tear Toss helper and read where it records the owner or a
+live count.
+
+**FOIT tear tables** (`investigate-foit-resources.py parasoul`): #33 tossed tear,
+#34 settable tear (SpawnBranch, Air/GroundSet, PreIgnite, Ignite, Dissolve), #32 Tear
+Shot, #25 explode/expire, #66/#67 flames. #34's StartState writes through `[e+0x2D4]`
+(the owner's fighter entity): owner `0x63 += 1`, own `0x7C = owner 0x63 + 2`, owner
+`0x64 = (0x64 + 1) mod 7`, own `0x86` = that ring slot. Air/GroundSet compare the owner's
+`0x63` with their own `0x7C`: the oldest tear retires as newer ones are spawned. The game
+keeps no live count.
+
+**Live tears** (owner scan, replay of round 0220): tears live in the entity pool, a run of
+40 slots of `0x3EC` whose first six slots are the fighters. Each live tear has `+0x2D4`
+= Parasoul's entity, `0x7C` = her `0x63` + 2 at spawn and `0x86` = (that − 1) mod 7.
+At most three were live together, each for 2-4 s, and the count fell to 0 after her
+Trigger and Pillar. Retired tears leave the pool; identical frozen copies outside it
+(probably rollback snapshots) are never read.
+
+**Counting** (`PalleteEditor/Data/HelperCount.h`, `CountOwnedHelpers`): at the evaluator
+entry the DLL takes the lowest of the six fighter entities as the pool base, checks every
+fighter sits on the `0x3EC` stride inside 40 slots, and counts slots whose `+0x2D4` is
+the owner and whose `0x7C`/`0x86` agree with the owner's current `0x63` within the
+7-slot ring. Anything outside that layout reports unavailable and closes the gates. The
+walk is 40 slots of three reads, only for fighters with a tear-count rule.
+
+A tossed tear counts once it lands (table #34); tears in flight (#33) are not counted.
+
+**Dormant tears** (Training probe, 20 ms ticks): a tear that has gone off is not wiped.
+It stays in its slot about 20 s, owned and with `0x7C`/`0x86` intact, until the pool reuses
+the slot, so the first build kept counting it. At ignition `+0x9C` goes 6 → 8 (AirIgnite)
+and `+0x298` goes 1 → 0; 0.33 s later its per-frame counter (`+0x33C`) and position freeze.
+A slot now counts only while `+0x298` is nonzero and the animation is not 8 or 13
+(GroundIgnite). Ground-set tears (animation 9) were not in that probe and need the
+in-game check.
+
+**In-game checks:** the Tears on screen readout and a rule per value while tossing 1, 2
+and 3 tears, letting them expire, Trigger, Pillar and Tear Shot; mirror Parasoul; tag;
+new round. Confirm the pool base and size hold in Training and online-style matches.
