@@ -495,8 +495,10 @@ still in anim 1 with `0x96` = 1 is the held item.
 
 **Enabled:** `peacock/item-drop-level` (Not holding, Level 1-3), `ComputedHelperCount`
 with a held-charge reader (`HelperCount.h`, `PeacockItemCharge`): the DLL walks the pool
-for Peacock's holding charge object and reports stored level + 1, or 0. Unchecked in game:
-the rule recoloring, a hit during a hold, the assist versions, and Peacock in a mirror.
+for Peacock's holding charge object and reports stored level + 1, or 0. Training check
+(Dec 12 2026, Peacock mirror, one color per value): tap, ~2 s and ~5 s holds stepped
+through the levels and returned to Not holding at the drop; a hit during a hold returned
+to Not holding; the dummy Peacock stayed independent. The two-punch assist is unchecked.
 
 **Tool:** `scripts/find-charge-fields.py MATCH CHARACTER` ranks level, timer and flag
 candidates in a `log-matches.ps1` match file.
