@@ -48,11 +48,14 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Empowered | Empowered |
 | Peacock: Item Drop charge | Not holding, Level 1–3 (DLL host only) |
 | Peacock: Taunt buff (Tenrai Ha) (candidate) | Not ready, Ready |
+| Peacock: Taunt buff (Tenrai Ha) | Not ready, Ready |
+| Big Band: Taunt buff (Lvl 1 Blockbusters) | Ready |
+| Robo-Fortune: Taunt buff (Headrone Salvo) | Ready |
 
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See
-"Install supers" in the investigation. Peacock's taunt buff is an archive candidate awaiting
-a Training capture; see "Lingering taunt effects".
+"Install supers" in the investigation. Peacock's taunt buff was checked in Training; see
+"Lingering taunt effects".
 
 The **Misc** trigger type groups conditions that are not meters or plain move picks.
 See the Parasoul section of the resource investigation.

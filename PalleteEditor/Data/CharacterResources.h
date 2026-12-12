@@ -95,11 +95,21 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
             "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
         // Lingering taunt effects (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Lingering taunt
-        // effects"). Archive lead only, awaiting a Training capture: s.Taunt writes 1/0 to her
-        // own 0x63 and s.ItemDrop_ForReal (the dropped item) reads it.
+        // effects"). s.Taunt writes 1/0 to her own 0x63 and s.ItemDrop_ForReal (the dropped
+        // item) reads it. Checked in Training on 2026-12-12.
         {"peacock/taunt-tenrai-ha","Peacock","Taunt buff (Tenrai Ha)",ResourceEncoding::Count,0x63,1,
             {{0,"Not ready"},{1,"Ready"}},
             "After a completed taunt, until the next fully charged Shadow of Impending Doom drops a Tenrai Ha."},
+        // Big Band: flag 25 (Training scan 2026-12-12; flag 68 from the archive never set). Set when
+        // the completed taunt returns to stand, cleared when Horncrush_TubaTubaTuba (anim 207) starts.
+        {"bigband/taunt-blockbuster","BigBand","Taunt buff (Lvl 1 Blockbusters)",ResourceEncoding::Flag,25,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next Level 1 Blockbuster uses the extra hits."},
+        // Robo-Fortune: flag 20 (Training scan 2026-12-12). Stays 0 when the taunt is hit out,
+        // set after a completed taunt, cleared when Headrone Salvo (anim 175) starts.
+        {"robofortune/taunt-salvo","RoboFortune","Taunt buff (Headrone Salvo)",ResourceEncoding::Flag,20,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next Headrone Salvo fires the doubled missiles."},
     };
     return resources;
 }

@@ -237,7 +237,7 @@ int main() {
             Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
         }
         // Candidate flag states: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"}}) {
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"}}) {
             const auto state=FindCharacterResource(id);
             Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
             auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
