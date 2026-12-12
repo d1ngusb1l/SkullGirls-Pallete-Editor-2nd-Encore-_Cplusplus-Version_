@@ -91,7 +91,7 @@ int main(int argc,char** argv) {try {
     const auto back=FromJson(json);
     Check(back.enabled && back.bindings==settings.bindings,"Settings round trip");
     auto edited=json;
-    edited["bindings"].push_back({{"character","Filia"},{"palette",1},{"target","lines"},{"texture","C:\\Users\\x\\a.png"}});
+    edited["bindings"].push_back({{"character","Filia"},{"palette",1},{"target","lines"},{"texture","D:\\textures\\a.png"}});
     edited["bindings"].push_back({{"character","Filia"},{"palette",300},{"target","lines"},{"texture","a"}});
     edited["bindings"].push_back({{"character","Filia"},{"palette",1},{"target","overlay"},{"texture","a"}});
     edited["bindings"].push_back({{"character",""},{"palette",1},{"target","trail"},{"texture","a"}});
