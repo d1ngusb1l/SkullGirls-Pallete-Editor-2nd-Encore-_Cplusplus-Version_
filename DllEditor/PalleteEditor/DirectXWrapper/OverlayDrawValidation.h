@@ -157,9 +157,8 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
         return draw();
     }
     if(!live && (currentFeature.Get()!=feature.Get() || overlay.Get()!=first.Get() || GetTickCount64()>=deadline))return draw();
-    const bool alternate=live && !live->alternates.empty();
-    auto* secondTexture=live?(alternate?live->alternates[live->current].Get():live->secondary.Get()):second.Get();
-    auto* selector=live?(alternate?live->selectors[live->current].Get():live->bands.Get()):bandMap.Get();
+    auto* secondTexture=live?live->secondary.Get():second.Get();
+    auto* selector=live?live->bands.Get():bandMap.Get();
     auto* shaderOverride=live?live->shader.Get():replacement.Get();
     // Save exactly what is set below: s3-s5 textures, s4 and s5 sampler states and the pixel shader.
     DrawStateSnapshot state(device);
