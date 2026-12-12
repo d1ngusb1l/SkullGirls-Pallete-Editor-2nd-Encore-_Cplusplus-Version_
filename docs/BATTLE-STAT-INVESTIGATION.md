@@ -1,6 +1,6 @@
 # Battle-stat investigation
 
-Status: **located; awaiting in-game checks.** All four stats are read from offsets that
+Status: **located and checked in game** (Training, Painwheel, 2026-12-12). All four stats are read from offsets that
 the ReplayLab mod (a separate in-game analysis mod for the same build) reads every tick
 in `CombatCapture.h::ReadFrame` and has validated against hundreds of replays (health
 crossing zero at every native KO, undizzy +15/+20/+30 per light/medium/heavy hit
@@ -28,13 +28,15 @@ point (`opponent`); meter reads the own or opposing team; combo reads the opposi
 (`self`: the combo this team is landing) or the own fighter (`opponent`: the combo
 landing on it). Any unreadable, non-finite or impossible value closes the rule's gate.
 
-## Open questions for the in-game check
+## In-game check
 
-1. Whether `e+0x36C` returns to 0 when a combo ends or holds the last count until the
-   next chain starts. If it holds, a `combo >= N` rule stays on after the combo ends,
-   and the read needs a hitstun or chain-active test.
-2. Whether a fighter tagged out or KO'd stays in the `root+0x1D4` table with a stale
-   meter value (would only matter for the team meter maximum).
+Training with a five-rule recipe: own health <= 50 %, team meter >= 1 bar, combo on
+the opponent >= 5, undizzy on the opponent >= 100, and opponent health <= 50 % across a
+tag-in. Every rule turned on and off as expected. The combo rule turns off when the
+combo ends, so `e+0x36C` returns to 0 and is not held until the next chain.
+
+Still unchecked: whether a tagged-out or KO'd fighter keeps a stale meter value in the
+`root+0x1D4` table (this would only affect the team meter maximum).
 
 ## Fallback tools
 
