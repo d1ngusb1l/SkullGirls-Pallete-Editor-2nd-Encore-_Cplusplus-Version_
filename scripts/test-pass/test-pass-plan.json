@@ -513,6 +513,52 @@
           }
         }
       ]
+    },
+    "peacock-item-drop": {
+      "character": "Peacock",
+      "note": "Not holding blue, Level 1 red, Level 2 yellow, Level 3 green.",
+      "rules": [
+        {
+          "id": "not-holding",
+          "name": "Test: Not holding",
+          "color": "0040FF",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "peacock/item-drop-level",
+            "value": 0
+          }
+        },
+        {
+          "id": "level-1",
+          "name": "Test: Item Drop level 1",
+          "color": "FF0000",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "peacock/item-drop-level",
+            "value": 1
+          }
+        },
+        {
+          "id": "level-2",
+          "name": "Test: Item Drop level 2",
+          "color": "FFFF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "peacock/item-drop-level",
+            "value": 2
+          }
+        },
+        {
+          "id": "level-3",
+          "name": "Test: Item Drop level 3",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "peacock/item-drop-level",
+            "value": 3
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -1176,32 +1222,16 @@
     "Other open threads: add their steps here when they land."
   ],
   "training": {
-    "Umbrella": [
-      "umbrella-hunger-space",
-      "umbrella-hunger"
+    "Peacock": [
+      "peacock-item-drop",
+      "peacock-item-drop"
     ],
     "Parasoul": [
       "parasoul-tears",
       "parasoul-tears"
     ],
-    "Beowulf": [
-      "beowulf-toggle",
-      "beowulf-chairless"
-    ],
-    "Valentine": [
-      "valentine-attack-vials3",
-      ""
-    ],
-    "MsFortune": [
-      "ms-fortune-headless",
-      ""
-    ],
-    "RoboFortune": [
-      "robo-fortune-heads",
-      ""
-    ],
-    "BlackDahlia": [
-      "black-dahlia-empowered",
+    "Umbrella": [
+      "umbrella-overlay",
       ""
     ]
   }
