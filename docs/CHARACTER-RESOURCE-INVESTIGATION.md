@@ -400,6 +400,24 @@ heads at run time to show the Hunger shader (byte 0 enables, bytes 2–3 intensi
 which the editor's replacement vector does not contain. The maintainer confirmed in
 game that a Space palette overlay hides the Ravenous Veins.
 
+**Overlay capture (2026-12-12, Color 1 against Filia, Space palette applied mid-match).**
+The Hunger meter is `0x6A` (0–1000); state `0x68` is 4 near 0, 3 from about 223 to 777,
+2 from about 778 to 999 and 1 at the 1000 cap, at every one of 16 transitions. The live
+vector holds two records, veins then crack (heads `00-01-FF-FF`). The game sets byte 0
+to 1 on veins in state 2 and on crack in state 1, and 0 otherwise. When the editor's
+overlay was applied, the header moved to a new one-record vector (the Space record), the
+game wrote nothing further, and the orphaned native records never changed again: the
+game writes through the live vector only.
+
+**Fix.** `OverlayEditor::Apply` now keeps Umbrella's `umbrella_veins` and `umbrella_crack`
+native records at the front of the vector it installs, in their native order, with the
+enable bytes last written by the game, then adds the palette's own record. Removing the
+overlay carries the enable bytes back to the native records before restoring them.
+Two-texture overlays are unchanged: their substituted shader picks textures per band.
+Open: while veins or crack is enabled, the draw's single texture binding means the
+Hunger texture also shows on the palette overlay's own bands; only the two-texture path
+could show both textures at once.
+
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native
 overlay vector (`[palette+0x14]+12*index`). The new vector holds only the editor's
