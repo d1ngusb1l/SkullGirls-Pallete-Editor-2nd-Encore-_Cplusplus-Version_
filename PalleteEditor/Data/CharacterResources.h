@@ -73,18 +73,18 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             "While Det Mode is active. Ends when she detonates."},
         // Candidates from replayed-round correlation (Dec 2026), awaiting the -Scan captures in
         // docs/CHARACTER-RESOURCE-INVESTIGATION.md "Requested states without archive leads".
-        {"ms-fortune/headless","MsFortune","Headless",ResourceEncoding::Flag,20,0,
-            {{1,"Head off"}},
-            "While Ms. Fortune's head is detached. Candidate: set at the head spike; the pick-up has not been observed."},
+        {"ms-fortune/headless","MsFortune","Head",ResourceEncoding::Count,0x8B,1,
+            {{0,"Attached"},{1,"Off (headless)"}},
+            "1 from the head throw until the head reattaches, across six throws in Training. Also 1 for about 0.6 s at tag-in. Candidate."},
         {"beowulf/chairless","Beowulf","Chairless",ResourceEncoding::Flag,21,0,
             {{1,"No chair"}},
             "While Beowulf's chair is thrown and not yet recalled or picked up. Candidate: sets about 2.5 s after the toss."},
         {"robo-fortune/heads","RoboFortune","Heads available",ResourceEncoding::Count,0x6A,1,
             {{0,"No heads"},{1,"1 head"},{2,"2 heads"},{3,"3 heads"},{4,"4 heads"}},
-            "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time. Candidate."},
+            "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time."},
         {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
             {{1,"Empowered"}},
-            "Set by Empower. Candidate: when it clears (empowered move used, hit, tag) is not yet observed."},
+            "Set by Empower."},
         // Live Training traces (2026-12-12): integer 1-4 on her own entity, raised by feeding
         // moves and drained one step at a time. HUD names per level are not matched yet.
         {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,

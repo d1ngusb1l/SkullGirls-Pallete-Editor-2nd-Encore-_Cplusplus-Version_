@@ -42,10 +42,10 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Annie: Star Power | Active |
 | Painwheel: Hatred Install | Active |
 | Robo-Fortune: Det Mode (Lvl 3) | Active |
-| Ms. Fortune: Headless (candidate) | Head off |
+| Ms. Fortune: Head (candidate) | Attached, Off (headless) |
 | Beowulf: Chairless (candidate) | No chair |
-| Robo-Fortune: Heads available (candidate) | No heads, 1–4 heads |
-| Black Dahlia: Empowered (candidate) | Empowered |
+| Robo-Fortune: Heads available | No heads, 1–4 heads |
+| Black Dahlia: Empowered | Empowered |
 
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See
