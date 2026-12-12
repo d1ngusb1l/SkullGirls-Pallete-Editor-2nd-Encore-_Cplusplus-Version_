@@ -518,6 +518,12 @@ The entry now reads `0x8B` with scale -1 (value 1 = sample -1), awaiting a reche
 Fortune uses the same variable with the opposite sign, so it is likely a shared
 "item away" slot.
 
+**Recheck (Dec 12 2026): both pass.** Ms. Fortune `0x8B` = 1 at the throw (anims 164, 167,
+once 345) and 0 at the reattach, which is anim **161** every time (not 163). It holds through
+a tag out and back in, and once went to 1 at tag-in (anim 467) and stayed. Beowulf `0x8B` =
+-1 at the throw (anim 197) and 0 at the catch (185) or after a recall (188), on both slots.
+All four requested states are now validated in game.
+
 Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
 a head pick-up, and a 0-heads reading for Robo-Fortune.
 
