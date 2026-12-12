@@ -414,9 +414,19 @@ native records at the front of the vector it installs, in their native order, wi
 enable bytes last written by the game, then adds the palette's own record. Removing the
 overlay carries the enable bytes back to the native records before restoring them.
 Two-texture overlays are unchanged: their substituted shader picks textures per band.
-Open: while veins or crack is enabled, the draw's single texture binding means the
-Hunger texture also shows on the palette overlay's own bands; only the two-texture path
-could show both textures at once.
+Training (2026-12-12): the Hunger-state rule followed all four states, and veins and
+crack showed with a Space overlay applied. While either was enabled, its texture also
+covered the Space bands (single texture binding).
+
+**Bleed fix.** With `overlay-shader/prototype.bin` installed, the DLL now identifies
+Umbrella's draw once per installed vector, with the marker procedure of two-texture
+overlays (staged vectors leave the Hunger records out so an enabled one cannot mask the
+marker), then puts the full vector back. While the game enables veins or crack, the
+draw is substituted: the palette texture stays on its bands and the enabled Hunger
+texture goes on that record's bands with its native tint. Otherwise the draw is
+untouched. The draw is matched by feature texture and palette colors, because the game
+binds the enabled Hunger texture's own object. Open: the enable bytes in the restored
+vector are the ones copied before staging, until the game next writes them.
 
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native

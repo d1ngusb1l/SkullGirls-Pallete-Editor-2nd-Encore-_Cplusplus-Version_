@@ -11,6 +11,7 @@
 #include <optional>
 #include <functional>
 #include <algorithm>
+#include <climits>
 
 // Adapt the DLL's palette model to the shared native backend. The render
 // callback owns all backend calls, including auto-load and palette switching.
@@ -283,6 +284,93 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
     try {replace(markerHeader);}
     catch(...) {LiveOverlays::Cancel();throw;}
 }
+// Umbrella's Hunger shaders lead the overlay vector a palette overlay installs (see
+// OverlayEditor::Apply). The draw binds one Chowder texture, so while the game enables
+// one of them its texture also covered the palette overlay's bands. Once per installed
+// vector, identify Umbrella's draw as two-texture overlays do, then substitute only
+// while the game enables a Hunger record: the palette texture stays on its bands and the
+// Hunger texture on Hungern's. Without overlay-shader/prototype.bin nothing changes.
+struct HungerAttempt {OverlayEditor::Bytes header;ULONGLONG retryAfter=0;};
+std::map<DWORD,HungerAttempt> hungerAttempts;
+void StartHungerOverlay(const Character& c,DWORD address,const OverlayEditor::Bytes& installed,
+    const PaletteData::Overlay& primary,std::vector<PaletteData::Overlay> alternates) {
+    using namespace OverlayEditor;
+    const auto data=AppearanceData(c);
+    const Original owner{data.actor,data.palette,address,c.ID,installed};
+    auto marker=primary;marker.texture=primary.texture=="Fire"?"Water":"Fire";
+    // Staged vectors leave the Hunger records out, so an enabled one cannot mask the marker.
+    const auto markerHeader=OverlayHeader(marker);
+    const auto primaryHeader=OverlayHeader(primary);
+    const auto live=CapturePalette(c);
+    const auto rows=PaletteTextureMatch::Build(live.colors,live.groupSizes);
+    bool uniqueColors=true;
+    for(int slot=0;slot<6;++slot)if(slot!=c.ID) {
+        try {
+            const auto other=CapturePalette(Model(slot));
+            if(PaletteTextureMatch::Build(other.colors,other.groupSizes)==rows)uniqueColors=false;
+        }catch(...) {}
+    }
+    auto staged=std::make_shared<Bytes>(markerHeader);
+    auto current=[owner,c]() {
+        try {return Valid(owner) && Read(owner.actor+0x330,1)[0]==c.Current_Pallete_Num;}
+        catch(...) {return false;}
+    };
+    auto replace=[owner](const Bytes& header) {PausedWrite(owner.address,header);Refresh();};
+    LiveOverlays::Request request{c.ID,c.Current_Pallete_Num,primary,primary,rows,rows,uniqueColors,
+        [current,owner,staged]() {return current() && Read(owner.address,12)==*staged;},
+        [replace,primaryHeader,staged]() {*staged=primaryHeader;replace(primaryHeader);},
+        [replace,markerHeader,staged]() {*staged=markerHeader;replace(markerHeader);},
+        [owner,installed,staged,replace](const std::string& error) {
+            // Put the full vector back unless something else replaced the staged one.
+            try {if(Valid(owner) && Read(owner.address,12)==*staged)replace(installed);}catch(...) {}
+            auto& attempt=hungerAttempts[owner.address];
+            if(error.empty() || error==LiveOverlays::WaitingForDraw)attempt.retryAfter=GetTickCount64()+1000;
+            else {attempt.retryAfter=ULLONG_MAX;Status="Hunger shader separation failed: "+error;}
+        },
+        [current,owner,installed]() {
+            try {return current() && Read(owner.address,12)==installed;}
+            catch(...) {return false;}
+        },
+        [c]() {
+            auto value=CapturePalette(c);
+            return PaletteTextureMatch::Build(value.colors,value.groupSizes);
+        }
+    };
+    request.alternates=std::move(alternates);
+    request.alternate=[address]() {
+        try {return EnabledGameDrivenOverlay(address);}catch(...) {return -1;}
+    };
+    LiveOverlays::Start(std::move(request));
+    try {replace(markerHeader);}
+    catch(...) {LiveOverlays::Cancel();throw;}
+}
+// Every 250 ms: start one identification for an Umbrella whose palette overlay keeps
+// Hunger records and has no live two-texture effect yet.
+void WatchHungerOverlays(const std::vector<DWORD>& match) {
+    using namespace OverlayEditor;
+    static int shaderPresent=-1;
+    if(shaderPresent<0)shaderPresent=std::filesystem::exists("overlay-shader/prototype.bin")?1:0;
+    if(!shaderPresent || LiveOverlays::Busy())return;
+    for(int slot=0;slot<6;++slot) {
+        if(!match[1+2*slot])continue;
+        const auto c=Model(slot);
+        if(c.Char_Name!="Umbrella")continue;
+        const DWORD address=Word(match[2+2*slot]+0x14)+12*c.Current_Pallete_Num;
+        const auto assignment=overlayAssignments.find(address);
+        if(assignment==overlayAssignments.end() || assignment->second.contains("secondOverlay"))continue;
+        const auto installed=Read(address,12);
+        auto alternates=GameDrivenOverlaySpecs(installed);
+        if(alternates.empty() || LiveOverlays::HasActiveEffect(slot,c.Current_Pallete_Num))continue;
+        auto& attempt=hungerAttempts[address];
+        if(attempt.header==installed && GetTickCount64()<attempt.retryAfter)continue;
+        attempt={installed,ULLONG_MAX};
+        const auto& e=assignment->second;
+        const PaletteData::Overlay primary{e.at("texture"),e.at("bands").get<std::set<int>>(),e.at("lighting"),e.at("tintBand")};
+        try {StartHungerOverlay(c,address,installed,primary,std::move(alternates));}
+        catch(...) {attempt.retryAfter=GetTickCount64()+5000;throw;}
+        return;
+    }
+}
 }
 using namespace OverlayControls;
 void ForgetMatch() {
@@ -297,6 +385,7 @@ void ForgetMatch() {
     for(auto& [address,entry]:nativeDualOverlays)
         retiredDualOverlays.insert_or_assign(address,std::move(entry));
     nativeDualOverlays.clear();
+    hungerAttempts.clear();
     overlayDrafts.clear();
     OverlayEditor::ForgetMatch();identity.clear();attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();nextCheck=0;
 }
@@ -375,6 +464,7 @@ void Tick() {
             std::filesystem::remove("dll-smoke.request");RunDllSmoke();
         }
 #endif
+        try {WatchHungerOverlays(current);}catch(const std::exception& e) {Status=std::string("Hunger shader separation failed: ")+e.what();}
         std::set<std::pair<std::string,int>> entries;
         for(auto& entry:AutoPalette::Auto_Pals) {
             if(!entry.Enabled) {entry.Status="Disabled";continue;}

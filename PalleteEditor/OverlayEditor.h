@@ -139,6 +139,28 @@ inline Bytes GameDrivenOverlayRecords(const std::string& character,const Bytes& 
     }
     return kept;
 }
+// The leading game-driven records of an installed vector as overlay assignments, in order.
+inline std::vector<PaletteData::Overlay> GameDrivenOverlaySpecs(const Bytes& header) {
+    std::vector<PaletteData::Overlay> specs;
+    for(const auto& [address,record]:OverlayRecords(header)) {
+        if(!GameDrivenOverlay(record)) break;
+        DWORD begin=0,end=0,tint=0; memcpy(&begin,record.data()+32,4); memcpy(&end,record.data()+36,4); memcpy(&tint,record.data()+48,4);
+        if(!begin || end<=begin || end-begin>255 || tint>255) return {};
+        std::set<int> bands; for(auto band:Read(begin,end-begin)) bands.insert(band);
+        specs.push_back({OverlayRecordName(record),bands,record[44],static_cast<int>(tint)});
+    }
+    return specs;
+}
+// Index of the leading game-driven record the game currently enables (byte 0), or -1.
+inline int EnabledGameDrivenOverlay(DWORD address) {
+    int index=0;
+    for(const auto& [record,bytes]:OverlayRecords(Read(address,12))) {
+        if(!GameDrivenOverlay(bytes)) break;
+        if(bytes[0]) return index;
+        ++index;
+    }
+    return -1;
+}
 // Before the native vector is restored, carry the enable bytes the game wrote into the
 // editor's copies back to the native records, so the restored shader matches the state.
 inline void SyncGameDrivenOverlays(const Bytes& nativeHeader,const Bytes& liveHeader) {
