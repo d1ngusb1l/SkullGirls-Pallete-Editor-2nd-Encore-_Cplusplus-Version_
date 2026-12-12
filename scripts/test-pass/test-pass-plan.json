@@ -559,6 +559,21 @@
           }
         }
       ]
+    },
+    "peacock-taunt-buff": {
+      "character": "Peacock",
+      "rules": [
+        {
+          "id": "taunt",
+          "name": "Test: Taunt buff",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "peacock/taunt-tenrai-ha",
+            "value": 1
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -1223,7 +1238,7 @@
   ],
   "training": {
     "Peacock": [
-      "peacock-item-drop",
+      "peacock-taunt-buff",
       "peacock-item-drop"
     ],
     "Parasoul": [

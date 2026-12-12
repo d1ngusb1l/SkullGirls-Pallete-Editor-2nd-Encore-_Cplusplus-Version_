@@ -94,6 +94,12 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"peacock/item-drop-level","Peacock","Item Drop charge",ResourceEncoding::ComputedHelperCount,1,0,
             {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
             "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
+        // Lingering taunt effects (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Lingering taunt
+        // effects"). Archive lead only, awaiting a Training capture: s.Taunt writes 1/0 to her
+        // own 0x63 and s.ItemDrop_ForReal (the dropped item) reads it.
+        {"peacock/taunt-tenrai-ha","Peacock","Taunt buff (Tenrai Ha)",ResourceEncoding::Count,0x63,1,
+            {{0,"Not ready"},{1,"Ready"}},
+            "After a completed taunt, until the next fully charged Shadow of Impending Doom drops a Tenrai Ha."},
     };
     return resources;
 }
