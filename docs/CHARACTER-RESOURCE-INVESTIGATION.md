@@ -415,3 +415,19 @@ read-only scan of committed memory for objects whose first dword points into the
 image (a vtable) and whose `+0x330` holds Parasoul's actor, grouped by vtable, with
 each object's animation. A group whose count follows the tears on screen is the tear
 helper class.
+
+**Helper search results (unattended replays of rounds 0335, 0342 and 0220):**
+
+- The default scan (image vtable, `+0x330` = actor) found nothing for Parasoul.
+- The helpers reached through `entity+0x2E0` that flipped `0xFD`/`0xFE` sit at
+  multiples of `0x3EC` in one pool shared with Peacock's items. Their first dword is 0,
+  and their `+0x330` never holds any actor: it retargets every 1-3 s to shared pointers.
+  So `+0x330` is not an owner field on these helpers.
+- `-AnyHeader` scans of round 0220 (11 tosses, a Trigger, a Pillar) show 1-3 objects
+  with animation 1 or 2 near Parasoul's entity after her first toss. They stay to the
+  end of the round and do not drop when tears expire or detonate. Bursts of 9-25
+  animation-0 objects about every 11 s do not line up with her moves.
+
+No candidate tracks the tears on screen. The next step would be static: find the code
+that spawns and retires a Tear Toss helper and read where it records the owner or a
+live count.

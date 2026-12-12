@@ -15,6 +15,7 @@
 # -AnyHeader drops the vtable test (pooled helpers can start with a zero dword) and keeps
 # objects whose +0x9C animation is a whole number 0-4095; groups are then keyed by the
 # allocation region, and each group reports the smallest spacing between its objects.
+# One sample walks all committed memory (about 1.5 s), so -IntervalMs below that has no effect.
 # Raw output, including process pointers, belongs in ignored build/.
 param(
     [Parameter(Mandatory=$true)][ValidateSet('Parasoul','Peacock','Eliza','Fukua','Umbrella','RoboFortune','Annie')][string]$Character,
@@ -125,7 +126,7 @@ try {
             foreach($group in $groups.Values) {
                 $addresses=@($group.objects|ForEach-Object{[Convert]::ToInt64($_.address,16)}|Sort-Object)
                 $gaps=@(for($n=1;$n -lt $addresses.Count;++$n){$addresses[$n]-$addresses[$n-1]})
-                $group.minimumSpacing=$(if($gaps.Count){'0x{0:X}' -f ($gaps|Measure-Object -Minimum).Minimum}else{$null})
+                $group.minimumSpacing=$(if($gaps.Count){'0x{0:X}' -f [long]($gaps|Measure-Object -Minimum).Minimum}else{$null})
             }
             $fighters+=[ordered]@{slot=$slot;team=$(if($slot -lt 3){1}else{2});actor=(Hex $actor);groups=@($groups.Values)}
         }
