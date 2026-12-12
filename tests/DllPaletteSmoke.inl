@@ -42,12 +42,13 @@ void RunDllSmoke() {
         const auto loaded=CapturePalette(c);
         if(PaletteData::Encode(loaded)!=PaletteData::Encode(editorEffects) || PaletteData::Encode(loaded)["version"]!=7)
             throw std::runtime_error("V7 trail/line/rule effect round-trip mismatch.");
-        // A legacy (colors-only) import keeps the editor effects it cannot represent.
+        // A legacy (colors-only) import removes the rules and keeps the other editor effects.
         auto legacyColors=PaletteData::DecodePal(PaletteData::EncodePal(baseline,true));
         ApplyPalette(c,legacyColors);
         const auto afterLegacy=CapturePalette(c);
-        if(afterLegacy.colors!=baseline.colors || effectsOf(afterLegacy)!=effectsOf(editorEffects))
-            throw std::runtime_error("Legacy import changed or dropped trail/line effects.");
+        auto withoutRules=editorEffects;withoutRules.transformations.clear();
+        if(afterLegacy.colors!=baseline.colors || effectsOf(afterLegacy)!=effectsOf(withoutRules) || !afterLegacy.transformations.empty())
+            throw std::runtime_error("Legacy import kept rules or changed trail/line effects.");
         // An older extended file (V3, written before these effects) clears them.
         ApplyPalette(c,PaletteData::ReadFile(path));
         const auto afterV3=CapturePalette(c);
