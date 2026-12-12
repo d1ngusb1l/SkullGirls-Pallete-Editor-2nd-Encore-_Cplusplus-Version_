@@ -17,6 +17,7 @@
 #include "Data/BeowulfHype.h"
 #include "Data/MoveContextService.h"
 #include "Data/ResourceGateService.h"
+#include "Data/MiscConditions.h"
 
 // Phase 1 overlay prototype. Native layouts are guarded to the researched build.
 namespace OverlayEditor {

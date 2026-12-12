@@ -20,7 +20,10 @@ namespace PaletteData {
 // ComputedDigit: kind-1 float holds C*1000000 + six chamber digits. "Next round" is the
 //   last digit, which native comparisons cannot isolate; the DLL computes it at the
 //   appearance evaluator entry and writes a 1/0 gate into a node it owns.
-enum class ResourceEncoding { Flag, Count, ComputedDigit };
+// ComputedHelperCount: live helpers of one kind owned by the fighter, counted by the DLL
+//   (HelperCount.h; `variable` indexes HelperKinds()) and written into a gate like
+//   ComputedDigit. Values are exact counts.
+enum class ResourceEncoding { Flag, Count, ComputedDigit, ComputedHelperCount };
 struct ResourceValue { int value; const char* label; };
 struct CharacterResource {
     const char* id;
@@ -31,6 +34,9 @@ struct CharacterResource {
     float scale;      // Count only
     std::vector<ResourceValue> values;
     const char* note;
+    // Misc: shown under the "Misc" trigger type instead of "Resources". Display grouping
+    // only; it compiles and saves exactly like any other character resource.
+    bool misc=false;
 };
 inline const std::vector<CharacterResource>& CharacterResources() {
     static const std::vector<CharacterResource> resources={
@@ -84,8 +90,15 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
             {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
             "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
+        {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
+            {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
+            "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
     };
     return resources;
+}
+// Resources whose value the DLL computes and writes into a gate it owns.
+inline bool ComputedResource(const CharacterResource& resource) {
+    return resource.encoding==ResourceEncoding::ComputedDigit || resource.encoding==ResourceEncoding::ComputedHelperCount;
 }
 inline const CharacterResource* FindCharacterResource(const std::string& id) {
     for(const auto& resource:CharacterResources())if(id==resource.id)return &resource;
@@ -112,6 +125,11 @@ inline std::string ResourceRuleLabel(const std::string& id,int value) {
 // negative or outside the researched domain. Never reported as "inactive".
 inline std::optional<int> ResourceCountValue(const CharacterResource& resource,float sample) {
     if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || sample<0 || std::floor(sample)!=sample)return std::nullopt;
+    if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
+        if(sample>64)return std::nullopt;
+        const int count=static_cast<int>(sample);
+        return FindResourceValue(resource,count)?std::optional<int>(count):std::nullopt;
+    }
     if(resource.encoding==ResourceEncoding::ComputedDigit) {
         if(sample>=7000000)return std::nullopt;
         const long whole=static_cast<long>(sample);const int count=static_cast<int>(whole/1000000),digit=static_cast<int>(whole%10);
@@ -123,9 +141,10 @@ inline std::optional<int> ResourceCountValue(const CharacterResource& resource,f
     const int value=static_cast<int>(std::floor(level));
     return FindResourceValue(resource,value)?std::optional<int>(value):std::nullopt;
 }
-// Gate value for a computed resource: true only for a valid sample whose next round is `value`.
+// Gate value for a computed resource: true only for a valid sample whose value is `value`
+// (next round for ComputedDigit, live count for ComputedHelperCount).
 inline bool ComputedResourceActive(const CharacterResource& resource,int value,float sample) {
-    if(resource.encoding!=ResourceEncoding::ComputedDigit)return false;
+    if(!ComputedResource(resource))return false;
     const auto current=ResourceCountValue(resource,sample);
     return current && *current==value;
 }

@@ -51,6 +51,14 @@ Star Power and Hatred Install follow the recorded install flag (flag 25), and De
 follows flag 29. See
 "Install supers" in the investigation.
 
+The **Misc** trigger type groups conditions that are not meters or plain move picks.
+See the Parasoul section of the resource investigation.
+
+| Misc trigger | Values |
+| --- | --- |
+| Parasoul: Tears on screen | No tears, 1–5 tears (DLL host only) |
+| Parasoul: Tear detonation (Napalm Pillar) | Active during Napalm Pillar |
+
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every
 value drove its linked recolor, and rule-linked line effects followed their rules.

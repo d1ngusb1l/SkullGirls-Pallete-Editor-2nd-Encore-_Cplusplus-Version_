@@ -68,6 +68,8 @@ inline void ValidateCondition(const Condition& c,const std::string& character={}
     if(!c.resourceId.empty() || c.resourceValue!=-1) {
         const auto resource=FindCharacterResource(c.resourceId);
         if(!resource || !FindResourceValue(*resource,c.resourceValue))throw std::runtime_error("Unknown character resource or value.");
+        // Helper counts are computed by the host per frame, not readable from the entity.
+        if(resource->encoding==ResourceEncoding::ComputedHelperCount)throw std::runtime_error("This resource can only be a rule's main trigger.");
     }
     const auto owner=ConditionCharacter(c);
     if(!character.empty() && !owner.empty() && owner!=character)throw std::runtime_error("Rule condition is unsupported for this character.");

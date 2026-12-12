@@ -105,7 +105,8 @@ def table_context(frame):
         if frame.f_code.co_name == "read_move_table":
             local = frame.f_locals
             if "children" in local:
-                path.append(("child", local.get("_")))
+                # The child loop index is "_" in older preview readers, "child_index" in newer.
+                path.append(("child", local.get("child_index", local.get("_"))))
             else:
                 path.append(("animation", local.get("i")))
         frame = frame.f_back

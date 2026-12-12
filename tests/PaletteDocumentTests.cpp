@@ -2,6 +2,10 @@
 #include "Data/AtomicFile.h"
 #include "Data/NativeRedirectPlan.h"
 #include "Data/BeowulfHype.h"
+#include "Data/MiscConditions.h"
+#include "Data/HelperCount.h"
+#include "Data/ResourceGateService.h"
+#include <unordered_map>
 #include <limits>
 #include <iostream>
 #include <functional>
@@ -305,6 +309,86 @@ int main() {
             Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
+        }
+        // Misc section: Parasoul tear detonation is a move-backed entry (no misc resource yet).
+        Require(HasMiscConditions("Parasoul") && !HasMiscConditions("Marie"),"Misc availability is wrong.");
+        for(const auto& resource:CharacterResources())Require(!resource.misc || HasMiscConditions(resource.character),"Misc resource not listed.");
+        for(const auto& condition:MiscMoveConditions()) {
+            const auto target=FindCharacterMove(condition.moveId);
+            Require(target && target->character==condition.character,"Misc move condition names a missing or foreign move.");
+        }
+        auto parasoul=multiple;parasoul.character="Parasoul";
+        Transformation detonate{{{1,2}},255,0,"","","detonate","Detonate",true,-1,FindMiscMoveCondition("parasoul/quake")->moveId};
+        parasoul.transformations={detonate};
+        const auto parasoulJson=Encode(parasoul);
+        Require(parasoulJson["version"]==5 && Encode(DecodePal(EncodePal(parasoul)))==parasoulJson,"Tear detonation did not round-trip.");
+        auto badDetonation=parasoulJson;badDetonation["character"]="Valentine";
+        Reject([&]{Decode(badDetonation);},"Tear detonation applied to another fighter.");
+        // Tears on screen: misc, DLL-computed helper count.
+        const auto& tears=*FindCharacterResource("parasoul/tears-on-screen");
+        Require(tears.misc && ComputedResource(tears) && tears.variable>=0 && tears.variable<(int)HelperKinds.size() && std::string(HelperKinds[tears.variable].character)=="Parasoul","Tear count is not a misc helper count.");
+        for(const auto& resource:CharacterResources())if(resource.encoding==ResourceEncoding::ComputedHelperCount)
+            Require(resource.variable>=0 && resource.variable<(int)HelperKinds.size() && std::string(HelperKinds[resource.variable].character)==resource.character,"Helper count names a missing or foreign helper kind.");
+        auto tearRules=parasoul;tearRules.transformations={resourceRule("tears-0","parasoul/tears-on-screen",0,{{1,2}}),resourceRule("tears-3","parasoul/tears-on-screen",3,{{1,2}}),detonate};
+        tearRules.transformations[2].links={{2,1}};
+        const auto tearJson=Encode(tearRules);
+        Require(tearJson["version"]==8 && Encode(DecodePal(EncodePal(tearRules)))==tearJson,"Tear count rules did not round-trip.");
+        auto badTears=tearJson;badTears["effects"]["transformations"][0]["predicate"]["value"]=6;
+        Reject([&]{Decode(badTears);},"Tear count outside its domain accepted.");
+        badTears=tearJson;badTears["character"]="Peacock";
+        Reject([&]{Decode(badTears);},"Tear count applied to another fighter.");
+        auto overlapTears=tearRules;overlapTears.transformations[2].links={{1,2}};
+        Reject([&]{Encode(overlapTears);},"Tear count and detonation overlapped on one band.");
+        Require(ResourceCountValue(tears,0)==0 && ResourceCountValue(tears,3)==3 && !ResourceCountValue(tears,6) && !ResourceCountValue(tears,1.5f) && !ResourceCountValue(tears,-1),"Tear count sample domain failed.");
+        Require(ComputedResourceActive(tears,2,2) && !ComputedResourceActive(tears,2,3) && !ComputedResourceActive(tears,0,std::numeric_limits<float>::quiet_NaN()),"Tear count gate failed.");
+        {   // Pool walk over fake memory: fighters in slots 0-5, Parasoul at pool slot 4.
+            std::unordered_map<uintptr_t,uint32_t> memory;
+            const uintptr_t base=0x09AAAFA0,parasoulEntity=base+4*EntityStride;
+            auto setFloat=[&](uintptr_t address,float value){uint32_t word;memcpy(&word,&value,4);memory[address]=word;};
+            auto readWord=[&](uintptr_t address,uint32_t& value){auto found=memory.find(address);value=found==memory.end()?0:found->second;return true;};
+            auto readFloat=[&](uintptr_t address,float& value){uint32_t word=0;readWord(address,word);memcpy(&value,&word,4);return true;};
+            std::array<uintptr_t,6> fighters{base+5*EntityStride,base,base+EntityStride,base+2*EntityStride,base+3*EntityStride,parasoulEntity};
+            auto tear=[&](int index,int spawn){const uintptr_t slot=base+index*EntityStride;memory[slot+OwnerContext]=(uint32_t)parasoulEntity;
+                setFloat(slot+4*0x7C,(float)(spawn+2));setFloat(slot+4*0x86,(float)((spawn-1)%7));};
+            setFloat(parasoulEntity+4*0x63,0);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==0,"Empty pool counted tears.");
+            setFloat(parasoulEntity+4*0x63,12);tear(14,10);tear(20,11);tear(21,12);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"Three live tears were not counted.");
+            tear(22,4);   // too old for the ring: stale
+            const uintptr_t other=base+23*EntityStride;memory[other+OwnerContext]=(uint32_t)parasoulEntity;setFloat(other+4*0x7C,13);setFloat(other+4*0x86,2); // slot disagrees
+            const uintptr_t foreign=base+24*EntityStride;memory[foreign+OwnerContext]=(uint32_t)fighters[0];setFloat(foreign+4*0x7C,14);setFloat(foreign+4*0x86,4);
+            const uintptr_t future=base+25*EntityStride;memory[future+OwnerContext]=(uint32_t)parasoulEntity;setFloat(future+4*0x7C,15);setFloat(future+4*0x86,5); // spawn 13 > serial
+            const uintptr_t outside=base+EntityPoolSlots*EntityStride;memory[outside+OwnerContext]=(uint32_t)parasoulEntity;setFloat(outside+4*0x7C,14);setFloat(outside+4*0x86,4);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"Stale, mismatched, foreign, future or out-of-pool slots were counted.");
+            auto misaligned=fighters;misaligned[2]+=4;
+            Require(!CountOwnedHelpers(misaligned,parasoulEntity,ParasoulTear,readWord,readFloat),"Unknown pool layout was trusted.");
+            auto missing=fighters;missing[5]=0;
+            Require(!CountOwnedHelpers(missing,parasoulEntity,ParasoulTear,readWord,readFloat),"Owner outside the fighter table was trusted.");
+            setFloat(parasoulEntity+4*0x63,std::numeric_limits<float>::quiet_NaN());
+            Require(!CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat),"Invalid owner serial produced a count.");
+            auto unreadable=[&](uintptr_t,uint32_t&){return false;};
+            setFloat(parasoulEntity+4*0x63,12);
+            Require(!CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,unreadable,readFloat),"Unreadable pool produced a count.");
+        }
+        {   // Gate service: helper counts come from the host's frame, never from an entity variable.
+            ResourceGateService service;std::map<uintptr_t,float> gates;
+            ResourceBinding binding;binding.actor=0x1000;binding.palette=0x2000;binding.headerAddress=0x3000;binding.slot=4;binding.paletteIndex=0;binding.character="Parasoul";
+            binding.gates={{0x5000,"parasoul/tears-on-screen",0},{0x5004,"parasoul/tears-on-screen",2}};
+            service.Replace({binding});
+            auto badBinding=binding;badBinding.character="Peacock";
+            Reject([&]{ResourceGateService other;other.Replace({badBinding});},"Helper count gate bound to another character.");
+            auto sample=[](uintptr_t,int)->std::optional<float>{return 2.f;}; // must be ignored
+            auto live=[](uintptr_t,const std::array<unsigned char,12>&){return true;};
+            auto write=[&](uintptr_t address,float value){gates[address]=value;return true;};
+            ResourceFrame frame{0x1000,0x2000,0x4000,4,0,"Parasoul"};
+            service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==0 && gates[0x5004]==0,"Missing helper count opened a gate.");
+            frame.helperCounts[0]=0;service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==1 && gates[0x5004]==0,"Zero tears did not open only the zero gate.");
+            frame.helperCounts[0]=2;service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==0 && gates[0x5004]==1,"Two tears did not move the gate.");
+            frame.helperCounts[0]=9;service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==0 && gates[0x5004]==0,"Out-of-domain count left a gate open.");
         }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
