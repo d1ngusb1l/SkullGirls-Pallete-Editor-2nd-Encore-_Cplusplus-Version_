@@ -437,6 +437,12 @@ Det Mode is flag 29 for its whole duration; flag 30 is a one-tick detonation mar
 flag 25 is not involved. `0x8F` = 64 is common to all three installs. Not captured: Det
 Mode ending without a detonation, a tag out during it, and the player-2 direction.
 
+### In-game validation (2026-12-12)
+
+Training, build 26588330, DLL built from a branch containing these entries. Each rule
+recolored for the whole install: Star Power until its timer ran out, Hatred Install for its
+full duration, and Det Mode until it ended without a detonation.
+
 **Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
 `RoboFortune`; flag words cover bits 0–127):
 
