@@ -98,6 +98,17 @@ int main() {
         Reject([&]{Decode(bad);},"Overlapping stat ranges on one band decoded.");
         auto overlapping=d;overlapping.transformations[2].links={{1,2}};Reject([&]{Encode(overlapping);},"Different stats overlapped on one band.");
         auto mixed=d;mixed.transformations[0].hypeLevel=1;Reject([&]{Encode(mixed);},"Hype/stat mixture accepted.");
+        auto combinedStats=d;
+        for(auto& rule:combinedStats.transformations)rule.shadeMask=1;
+        Transformation combined;combined.id="combined";combined.links={{1,2}};combined.shadeMask=2;
+        // A separate toggle and numeric rule may coexist in a schema 10 document.
+        combined.toggle=Toggle{{ResourceCondition("ms-fortune/headless",1)},{ResourceCondition("ms-fortune/headless",0)}};
+        combinedStats.character="MsFortune";combinedStats.transformations.push_back(combined);
+        Require(Encode(DecodePal(EncodePal(combinedStats)))==Encode(combinedStats),"Stat and toggle rules in one document did not round-trip.");
+        mixed=d;mixed.transformations[0].conditions={TagCondition("ATTACK")};
+        Reject([&]{Encode(mixed);},"A stat rule accepted combined conditions.");
+        mixed=d;mixed.transformations[0].toggle=combined.toggle;
+        Reject([&]{Encode(mixed);},"A stat rule accepted a toggle.");
         auto plain=Base();Transformation tagged;tagged.links={{1,2}};tagged.activationTag="SUPER";plain.transformations={tagged};
         auto upgraded=Encode(plain);Require(upgraded["version"]==3,"A document without stats was upgraded.");upgraded["version"]=10;
         Reject([&]{Decode(upgraded);},"Schema 10 without a battle stat rule decoded.");

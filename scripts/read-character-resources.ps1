@@ -17,7 +17,6 @@
 # -Scan reads every own variable 0x34-0xB0 (the block between the special-cased IDs
 # 0x2F-0x33 and the flag words at +0x2C4) instead of the candidate list. Use it when the
 # archive gives no lead; keep runs short, since frame timers make most samples change.
-#
 # Umbrella (Hunger research): Hunger looks helper-owned (Hungern), and the variable that
 # holds it is not known. Her entry therefore scans a block of kind-1 variables on her
 # own entity and on every non-null context pointer, and records each context's
@@ -26,7 +25,7 @@
 # bands, lighting, tint and the unexplained bytes +84..+95), because the game's own
 # Hungern shaders appear to live there and a palette-applied overlay replaces them.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','BigBand','Cerebella','Peacock','Parasoul','Eliza','Umbrella')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','Parasoul','Umbrella','BigBand','Cerebella','Peacock','Eliza')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [switch]$Scan,
     [string]$OutputPath='',
@@ -44,18 +43,18 @@ $candidates=@{
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
     Annie       =@{self=@(0x63);context=@{}}                                   # Star Power: flag 25 for the install, 0x63 timer (100 down to 0)
     Painwheel   =@{self=@();context=@{}}                                        # Hatred Install: flag 25 (flag 24 never set), 0x8F = 64
+    RoboFortune =@{self=@();context=@{}}                                        # Lvl 3 Det Mode: flag 29 (flag 30 = detonation tick)
     MsFortune   =@{self=@();context=@{}}                                        # headless: no lead, use -Scan
-    RoboFortune =@{self=@();context=@{}}                                        # head drone count: c.HK_Until3Heads, use -Scan; Lvl 3 Det Mode: flag 29 (flag 30 = detonation tick)
+    # Tears: own 0x63 = running toss counter, 0x64 = slot ring 0-6 (live capture); 0x8E pulse; tear helpers
+    # reached through context pointers flip 0xFD/0xFE 0->1->0 when Napalm Pillar detonates them.
+    Parasoul    =@{self=@(0x63,0x64,0x8E);context=@{'0x2D4'=@(0xFD,0xFE);'0x2D8'=@(0xFD,0xFE);'0x2DC'=@(0xFD,0xFE);'0x2E0'=@(0xFD,0xFE);'0x2E4'=@(0xFD,0xFE)}}
+    Umbrella    =@{self=@(0x30..0xBF);context=@{'0x2D4'=@(0x30..0xBF);'0x2D8'=@(0x30..0xBF);'0x2DC'=@(0x30..0xBF);'0x2E0'=@(0x30..0xBF);'0x2E4'=@(0x30..0xBF)};contextState=$true;overlays=$true} # Hunger: unknown variable, scanned
     # Lingering taunt effects: flag words are always recorded; add -Scan for variables.
     # Leads per character come from scripts/find-taunt-leads.py.
     BigBand     =@{self=@();context=@{}}                                        # Lvl 1 Blockbuster extra hits; Taunt_End sets flags 25/68
     Cerebella   =@{self=@();context=@{}}                                        # next Lock n' Load cat chance
     Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
     Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
-    Umbrella    =@{self=@(0x30..0xBF);context=@{'0x2D4'=@(0x30..0xBF);'0x2D8'=@(0x30..0xBF);'0x2DC'=@(0x30..0xBF);'0x2E0'=@(0x30..0xBF);'0x2E4'=@(0x30..0xBF)};contextState=$true;overlays=$true;omitZero=$true} # Hunger: unknown variable, scanned
-    # Tears: own 0x63 = running toss counter, 0x64 = slot ring 0-6 (live capture); 0x8E pulse; tear helpers
-    # reached through context pointers flip 0xFD/0xFE 0->1->0 when Napalm Pillar detonates them.
-    Parasoul    =@{self=@(0x63,0x64,0x8E);context=@{'0x2D4'=@(0xFD,0xFE);'0x2D8'=@(0xFD,0xFE);'0x2DC'=@(0xFD,0xFE);'0x2E0'=@(0xFD,0xFE);'0x2E4'=@(0xFD,0xFE)}}
 }
 $selected=$candidates[$Character]
 if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan
@@ -90,16 +89,10 @@ function Float-Value([float]$Value){if([float]::IsNaN($Value) -or [float]::IsInf
 function Read-Variables([long]$Entity,[int[]]$Ids) {
     $values=[ordered]@{}
     if($Ids.Count -gt 8) {
-        # Contiguous blocks (-Scan, Umbrella) are read in one call. Umbrella's six blocks leave
-        # zero values out to keep traces small (omitZero); -Scan keeps every value.
-        $first=($Ids|Measure-Object -Minimum).Minimum;$last=($Ids|Measure-Object -Maximum).Maximum
-        $block=Try-Bytes ($Entity+4*$first) (4*($last-$first+1))
-        if(!$block -and $selected.omitZero){$values.unreadable=$true;return $values}
-        foreach($id in $Ids) {
-            if(!$block){$values[('0x{0:x2}' -f $id)]='unreadable';continue}
-            $value=[BitConverter]::ToSingle($block,4*($id-$first))
-            if($value -ne 0 -or !$selected.omitZero){$values[('0x{0:x2}' -f $id)]=Float-Value $value}
-        }
+        # Scan: one read for the whole block keeps a sample to a few milliseconds.
+        $low=($Ids | Measure-Object -Minimum).Minimum;$high=($Ids | Measure-Object -Maximum).Maximum
+        $block=Try-Bytes ($Entity+4*$low) (4*($high-$low+1))
+        foreach($id in $Ids){$values[('0x{0:x2}' -f $id)]=$(if($block){Float-Value ([BitConverter]::ToSingle($block,4*($id-$low)))}else{'unreadable'})}
         return $values
     }
     foreach($id in $Ids) {

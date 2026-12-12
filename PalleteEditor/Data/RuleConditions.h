@@ -182,7 +182,8 @@ std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag 
         const auto sample=variable(resource->variable);if(!sample)return std::nullopt;
         if(resource->encoding==ResourceEncoding::ComputedDigit)return ComputedResourceActive(*resource,c.resourceValue,*sample);
         // The bounds ResourceComparisons emits natively, without allocating on the evaluator path.
-        return *sample>=c.resourceValue*resource->scale && *sample<(c.resourceValue+1)*resource->scale;
+        const float lower=c.resourceValue*resource->scale;
+        return *sample>=lower && *sample<lower+std::fabs(resource->scale);
     }
     if(const auto move=FindCharacterMove(c.moveId)) {
         if(move->contextual)return std::nullopt;

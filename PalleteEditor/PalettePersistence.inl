@@ -176,9 +176,16 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
             std::map<std::string,PaletteData::LineEffects> ruleLines;
             for(const auto& rule:document.transformations) if(rule.lineEffects) ruleLines[rule.id]=*rule.lineEffects;
             if(ruleLines.empty()) ruleLineAssignments.erase(LineEffectsKey(c,data)); else ruleLineAssignments[LineEffectsKey(c,data)]=std::move(ruleLines);
-        } else if(document.legacyHueSpeed) {
-            rainbowBands.clear(); for(auto& group:data.groups) if(group.band && group.count) rainbowBands.insert(group.band);
-            rainbowSpeed=document.legacyHueSpeed; rainbowInterval=document.legacyHueInterval; ApplyRainbow(c);
+        } else {
+            // A colors-only file has no rules, so the palette's rules (and their line
+            // effects) are removed. Its other effects stay: recoloring keeps them.
+            auto assignment=CurrentColorAssignment(c,data);
+            if(!assignment.transformations.empty()){assignment.transformations.clear();CommitColorAssignment(c,data,assignment);}
+            ruleLineAssignments.erase(LineEffectsKey(c,data));
+            if(document.legacyHueSpeed) {
+                rainbowBands.clear(); for(auto& group:data.groups) if(group.band && group.count) rainbowBands.insert(group.band);
+                rainbowSpeed=document.legacyHueSpeed; rainbowInterval=document.legacyHueInterval; ApplyRainbow(c);
+            }
         }
         Refresh(); SyncPaletteModel(c); restoreDrafts(); selectionKey.clear();
     } catch(const std::exception& error) {

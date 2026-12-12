@@ -148,7 +148,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             const auto miscMove=PaletteData::FindMiscMoveCondition(rule.moveId);
             const int currentCategory=rule.stat?3:miscMove || (resourceEntry && resourceEntry->misc)?4:move?1:rule.hypeLevel>=0 || !rule.resourceId.empty()?2:0;
             if(ruleTriggerSelectionKey!=rule.id){ruleTriggerSelectionKey=rule.id;ruleTriggerCategory=currentCategory;ruleMoveFilter[0]=0;ruleMoveCategory=0;}
-            const bool noPrimary=!move && !rule.stat && rule.hypeLevel<0 && rule.resourceId.empty() && rule.activationTag.empty() && Combined(rule);
+            const bool noPrimary=!move && !miscMove && !rule.stat && rule.hypeLevel<0 && rule.resourceId.empty() && rule.activationTag.empty() && Combined(rule);
             const std::string triggerLabel=noPrimary?"None (conditions below)":rule.stat?PaletteData::StatConditionLabel(*rule.stat):miscMove?miscMove->label:move?move->label:rule.hypeLevel>=0?"Beowulf Hype level "+std::to_string(rule.hypeLevel):
                 !rule.resourceId.empty()?PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue):NativeTriggerLabel(rule.activationTag);
             ImGui::Combo("Trigger type",&ruleTriggerCategory,"General\0Character moves\0Resources\0Battle stats\0Misc\0");

@@ -6,9 +6,7 @@
 #include <vector>
 
 // Allowlisted character resources for build 26588330 (PE 0x6AF3723F, image 0x8BD000).
-// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Install-super entries are archive
-// leads pending runtime confirmation; headless and chairless entries are candidates
-// pending runtime confirmation (see that document). Every entry is read from the
+// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Every entry is read from the
 // fighter's own entity (the evaluating entity of its palette); nothing else is reachable.
 namespace PaletteData {
 // How a resource value compiles:
@@ -72,28 +70,27 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
             {{1,"Active"}},
             "While Det Mode is active. Ends when she detonates."},
-        // Candidates from replayed-round correlation (Dec 2026), awaiting the -Scan captures in
-        // docs/CHARACTER-RESOURCE-INVESTIGATION.md "Requested states without archive leads".
+        // Found by Training traces and checked in game (Dec 2026); see the investigation document.
         {"ms-fortune/headless","MsFortune","Head",ResourceEncoding::Count,0x8B,1,
             {{0,"Attached"},{1,"Off (headless)"}},
-            "1 from the head throw until the head reattaches, across six throws in Training. Also 1 for about 0.6 s at tag-in. Candidate."},
+            "While the head is off: from the head throw until it reattaches. Kept through tag out and in; a tag-in can also start headless."},
         {"beowulf/chairless","Beowulf","Chair",ResourceEncoding::Count,0x8B,-1,
             {{0,"Held"},{1,"Away (chairless)"}},
-            "Own 0x8B is -1 from the throw until the catch or recall, 0 while he holds the chair. Candidate."},
+            "While the chair is away: from the throw until the catch or the end of a recall."},
         {"robo-fortune/heads","RoboFortune","Heads available",ResourceEncoding::Count,0x6A,1,
             {{0,"No heads"},{1,"1 head"},{2,"2 heads"},{3,"3 heads"},{4,"4 heads"}},
             "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time."},
         {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
             {{1,"Empowered"}},
             "Set by Empower."},
+        {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
+            {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
+            "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
         // Live Training traces (2026-12-12): integer 1-4 on her own entity, raised by feeding
         // moves and drained one step at a time. HUD names per level are not matched yet.
         {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
             {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
             "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
-        {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
-            {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
-            "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
         {"peacock/item-drop-level","Peacock","Item Drop charge",ResourceEncoding::ComputedHelperCount,1,0,
             {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
             "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
@@ -130,7 +127,7 @@ inline std::string ResourceRuleLabel(const std::string& id,int value) {
 inline std::optional<int> ResourceCountValue(const CharacterResource& resource,float sample) {
     if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || std::floor(sample)!=sample)return std::nullopt;
     if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
-        if(sample<0 || sample>64)return std::nullopt;
+        if(sample>64)return std::nullopt;
         const int count=static_cast<int>(sample);
         return FindResourceValue(resource,count)?std::optional<int>(count):std::nullopt;
     }

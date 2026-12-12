@@ -82,7 +82,11 @@ parallel condition work: a Beowulf toggle from Hype 3 until Hype 0 recolored the
 groups green with a rule-linked rainbow line effect for the whole span, and a second
 rule (same toggle plus `ATTACK`) turned the odd groups magenta only on attacks while
 the toggle was on. This covers steps 5 and 7 below and step 4 except the tag out and
-back. Steps 1–3 and 6 have not been run.
+back. A second pass passed steps 2 (green only when attacking at 3 vials, not at
+0–2) and 3 (including a tag out and back in at Hype 2). Not yet run: step 1, step 6 for
+hand-saved files (Autoload of generated V9 test files worked). A third pass confirmed by
+eye that a Hype 3 to Hype 0 toggle stayed on through a tag out at Hype 2 and back in,
+then released at Hype 0.
 
 Suggested order:
 
