@@ -465,3 +465,39 @@ in-game check.
 **In-game checks:** the Tears on screen readout and a rule per value while tossing 1, 2
 and 3 tears, letting them expire, Trigger, Pillar and Tear Shot; mirror Parasoul; tag;
 new round. Confirm the pool base and size hold in Training and online-style matches.
+
+## Peacock: Item Drop charge level
+
+Item Drop (Shadow of Impending Doom, 214P) puts a shadow on the ground; the item falls
+when the punch button is released. Mizuumi: the level rises while held (one "!" per level
+on the shadow), level 3 at most; a hit on Peacock removes the shadow without a drop.
+
+**What did not work.** 572 ReplayLab captures with Peacock hold 4,387 Item Drops, all
+L/M/H (170-172) → `_Normal` (173) → `_ForReal` (178); the `_FullCharge` animations
+(174-177) never run, since they belong to the two-punch custom assist that charges to
+level 3. A 10 ms Training capture of holds of about 0, 2 and 5 s found no level on
+Peacock's own entity or on helpers reached through her context pointers.
+
+**Pool probe** (Training, Dec 12 2026, 10 ms; holds: tap, ~2 s, ~5 s LP, ~5 s MP). About 9
+frames into each summon, three pool slots get `+0x2D4` = Peacock's entity:
+
+| Object | Behaviour |
+| --- | --- |
+| Marker | anim 0; own `0xB0` 0 → 1 after 10 frames |
+| Charge object | anim 1 with own `0x96` = 1 for the whole hold; on release anim 4, `0x96` → 0 |
+| Falling item | spawns on release; anims 10/11 (level 1), 19-21 (level 2), 46-49 (level 3) |
+
+Charge object, frames after the summon starts: own `0xAC` = stored level, 0 → 1 at about
+77 and 1 → 2 at about 181; a full charge releases itself at about 211. Own `0xB0` ramps
+0 → 1.004 over the hold; `0xAE` counts 10 → 0 after each level-up. Slots are never
+cleared: all three stay owned and unchanged until the pool reuses them, so only a slot
+still in anim 1 with `0x96` = 1 is the held item.
+
+**Enabled:** `peacock/item-drop-level` (Not holding, Level 1-3), `ComputedHelperCount`
+with a held-charge reader (`HelperCount.h`, `PeacockItemCharge`): the DLL walks the pool
+for Peacock's holding charge object and reports stored level + 1, or 0. Unchecked in game:
+the rule recoloring, a hit during a hold, the assist versions, and Peacock in a mirror.
+
+**Tool:** `scripts/find-charge-fields.py MATCH CHARACTER` ranks level, timer and flag
+candidates in a `log-matches.ps1` match file.
+

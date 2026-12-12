@@ -39,6 +39,7 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Squigly: Kick (Whip) charge | Stored |
 | Black Dahlia: Rounds left | Empty, 1–6 rounds |
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
+| Peacock: Item Drop charge | Not holding, Level 1–3 (DLL host only) |
 
 The **Misc** trigger type groups conditions that are not meters or plain move picks.
 See the Parasoul section of the resource investigation.

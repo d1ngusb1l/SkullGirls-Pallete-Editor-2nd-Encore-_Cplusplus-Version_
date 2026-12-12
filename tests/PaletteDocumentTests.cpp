@@ -294,6 +294,55 @@ int main() {
             setFloat(parasoulEntity+4*0x63,12);
             Require(!CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,unreadable,readFloat),"Unreadable pool produced a count.");
         }
+        // Peacock Item Drop charge: DLL-read held level from her charge helper.
+        const auto& charge=*FindCharacterResource("peacock/item-drop-level");
+        Require(!charge.misc && ComputedResource(charge) && charge.encoding==ResourceEncoding::ComputedHelperCount && std::string(HelperKinds[charge.variable].character)=="Peacock" &&
+            HelperKinds[charge.variable].measure==HelperMeasure::HeldCharge,"Item Drop charge is not a held-charge helper value.");
+        Require(ResourceCountValue(charge,0)==0 && ResourceCountValue(charge,3)==3 && !ResourceCountValue(charge,4) && ComputedResourceActive(charge,2,2) && !ComputedResourceActive(charge,1,2),"Item Drop charge domain failed.");
+        {
+            auto peacock=multiple;peacock.character="Peacock";
+            peacock.transformations={resourceRule("drop-1","peacock/item-drop-level",1,{{1,2}}),resourceRule("drop-3","peacock/item-drop-level",3,{{2,1}})};
+            const auto json=Encode(peacock);
+            Require(Encode(DecodePal(EncodePal(peacock)))==json,"Item Drop charge rules did not round-trip.");
+            auto bad=json;bad["effects"]["transformations"][0]["predicate"]["value"]=4;
+            Reject([&]{Decode(bad);},"Item Drop level outside its domain accepted.");
+            bad=json;bad["character"]="Parasoul";
+            Reject([&]{Decode(bad);},"Item Drop charge applied to another fighter.");
+        }
+        {   // Pool walk over fake memory: Peacock at pool slot 2; slots are never cleared after use.
+            std::unordered_map<uintptr_t,uint32_t> memory;
+            const uintptr_t base=0x09AAAFA0,peacockEntity=base+2*EntityStride;
+            auto setFloat=[&](uintptr_t address,float value){uint32_t word;memcpy(&word,&value,4);memory[address]=word;};
+            auto readWord=[&](uintptr_t address,uint32_t& value){auto found=memory.find(address);value=found==memory.end()?0:found->second;return true;};
+            auto readFloat=[&](uintptr_t address,float& value){uint32_t word=0;readWord(address,word);memcpy(&value,&word,4);return true;};
+            std::array<uintptr_t,6> fighters{base,base+EntityStride,peacockEntity,base+3*EntityStride,base+4*EntityStride,base+5*EntityStride};
+            const auto& kind=PeacockItemCharge;
+            auto object=[&](int index,uintptr_t owner,float animation,float holding,float level,float ramp){const uintptr_t slot=base+index*EntityStride;memory[slot+OwnerContext]=(uint32_t)owner;
+                setFloat(slot+0x9C,animation);setFloat(slot+4*0x96,holding);setFloat(slot+4*0xAC,level);setFloat(slot+4*0xB0,ramp);};
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==0,"Empty pool reported a held item.");
+            object(12,peacockEntity,4,0,2,1.004f);   // an earlier item, released at full charge: stale
+            object(11,peacockEntity,0,0,0,1);        // the summon marker
+            object(10,peacockEntity,2,0,0,0);        // a dropped item
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==0,"Released or unrelated helpers reported a held item.");
+            object(19,peacockEntity,1,1,0,0.05f);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==1,"Fresh hold was not level 1.");
+            setFloat(base+19*EntityStride+4*0xAC,1);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==2,"Stored level 1 was not level 2.");
+            setFloat(base+19*EntityStride+4*0xAC,2);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==3,"Stored level 2 was not level 3.");
+            object(20,fighters[0],1,1,1,0.5f);       // another fighter's charge object
+            object(EntityPoolSlots,peacockEntity,1,1,1,0.5f); // outside the pool
+            object(21,peacockEntity,1,1,7,0.5f);     // anim 1 helper with a foreign value
+            setFloat(base+19*EntityStride+4*0xAC,0);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==1,"Foreign, out-of-pool or out-of-domain slots changed the level.");
+            setFloat(base+19*EntityStride+0x9C,4);setFloat(base+19*EntityStride+4*0x96,0);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==0,"Released item kept its level.");
+            Require(ReadHelperValue(fighters,peacockEntity,HelperKinds[charge.variable],readWord,readFloat)==0,"Helper value dispatch did not read the held charge.");
+            auto misaligned=fighters;misaligned[1]+=4;
+            Require(!HeldChargeLevel(misaligned,peacockEntity,kind,readWord,readFloat),"Unknown pool layout was trusted.");
+            auto unreadable=[&](uintptr_t,uint32_t&){return false;};
+            Require(!HeldChargeLevel(fighters,peacockEntity,kind,unreadable,readFloat),"Unreadable pool produced a level.");
+        }
         {   // Gate service: helper counts come from the host's frame, never from an entity variable.
             ResourceGateService service;std::map<uintptr_t,float> gates;
             ResourceBinding binding;binding.actor=0x1000;binding.palette=0x2000;binding.headerAddress=0x3000;binding.slot=4;binding.paletteIndex=0;binding.character="Parasoul";

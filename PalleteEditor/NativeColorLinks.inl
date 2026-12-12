@@ -141,11 +141,11 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
             if(resource->variable<0 || resource->variable>=(int)PaletteData::HelperKinds.size())return {HypeAvailability::Unsupported,-1,"Unsupported: unknown helper kind."};
             std::array<uintptr_t,6> fighters{};
             for(int slot=0;slot<6;++slot)fighters[slot]=Word(root+0x1d4+4*slot);
-            const auto count=PaletteData::CountOwnedHelpers(fighters,entity,PaletteData::HelperKinds[resource->variable].kind,
+            const auto count=PaletteData::ReadHelperValue(fighters,entity,PaletteData::HelperKinds[resource->variable],
                 [](uintptr_t address,uint32_t& out){try{out=Word((DWORD)address);return true;}catch(...){return false;}},
                 [](uintptr_t address,float& out){try{auto bytes=Read((DWORD)address,4);memcpy(&out,bytes.data(),4);return true;}catch(...){return false;}});
             const auto current=count?PaletteData::ResourceCountValue(*resource,(float)*count):std::nullopt;
-            if(!current)return {HypeAvailability::Unavailable,-1,"Unavailable: helper pool outside the validated layout or count."};
+            if(!current)return {HypeAvailability::Unavailable,-1,"Unavailable: helper pool outside the validated layout or values."};
             value=*current;text=PaletteData::FindResourceValue(*resource,value)->label;
         } else {
             float sample=0;auto bytes=Read(entity+4*resource->variable,4);memcpy(&sample,bytes.data(),4);
