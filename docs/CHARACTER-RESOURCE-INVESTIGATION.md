@@ -555,8 +555,27 @@ Painwheel (a hit). Beowulf's taunt raises Hype, which already has a resource tri
 Marie, Black Dahlia and Umbrella are not covered by the source; the archive step below
 checks them too.
 
-**Archive lead.** `Taunt_End` sets flags 25 and 68 on Big Band (roster survey). The other
-characters have none yet.
+**Archive leads** (`find-taunt-leads.py`, run on the maintainer's copy of build 26588330,
+Dec 2026). "Other tables" counts reads of the same ID from a child table or another context.
+
+| Character | Written by the taunt | Read elsewhere | Assessment |
+| --- | --- | --- | --- |
+| Peacock | own `0x63` = 1/0 in `s.Taunt` | `s.ItemDrop_ForReal` (root, kind 0x91) and one child state | Strong: the taunt writes it, the dropped item reads it. **Candidate entry added.** |
+| Big Band | flags 68 and 25 in `Taunt_End` | `s.Horncrush`, `j.Timpani(_End)` | Good, but two flags; flag 25 is also the Annie/Painwheel install flag. Capture decides. |
+| Cerebella | flag 25 in `s.Taunt` | 2 root reads, 1 write | Possible. |
+| Robo-Fortune | flag 20 in `s.Taunt` | no root reader; two child states | Weak: the Salvo reader is not identified. Capture decides. |
+| Parasoul | flags 21 and 30 in `s.Taunt` | 21: `j.MK_Float(_Loop)`; 30: one intro child | Not the Egret Call effect. |
+| Squigly | flag 30 in `s.Taunt` | 756 reads | Generic state. |
+| Eliza | flag 23, `0xA9` in `s.Taunt` | 218 / 115 reads | Generic state. |
+| Marie, Black Dahlia, Umbrella | taunt-only writes | none | No known lingering effect; dropped. |
+
+IDs `0x38`, `0x3A`–`0x3D`, `0x84`, `0x85`, `0x9E`–`0xA0`, `0xA8` and `0xAA` appear in nearly
+every taunt and are generic.
+
+The Peacock entry `peacock/taunt-tenrai-ha` (own `0x63`, Count, 0 = Not ready, 1 = Ready)
+ships as an archive candidate like the install supers did: the in-game readout is the second
+check. Still to confirm: the value is 1 only after a *completed* taunt, holds through other
+moves and is cleared by the item drop.
 
 **Hypothesis.** A completed taunt sets a flag (or variable) on the fighter's own entity;
 the move it changes reads it and clears it. If so, each effect becomes a one-value Flag

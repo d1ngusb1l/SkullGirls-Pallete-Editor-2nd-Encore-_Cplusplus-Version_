@@ -243,6 +243,17 @@ int main() {
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
         }
+        // Lingering taunt buff: a 0/1 count on Peacock's own entity.
+        {
+            const auto buff=FindCharacterResource("peacock/taunt-tenrai-ha");
+            Require(buff && buff->encoding==ResourceEncoding::Count && buff->variable==0x63 && ResourceCountValue(*buff,1)==1 && ResourceCountValue(*buff,0)==0 && !ResourceCountValue(*buff,2) && !ResourceCountValue(*buff,0.5f),"Peacock taunt buff domain failed.");
+            const auto comparisons=ResourceComparisons(*buff,1);
+            Require(comparisons.size()==2 && comparisons[0].opcode==0x13 && comparisons[0].rhs==1 && comparisons[1].opcode==0x10 && comparisons[1].rhs==2,"Peacock taunt buff comparisons failed.");
+            auto ready=multiple;ready.character="Peacock";ready.transformations={resourceRule("taunt","peacock/taunt-tenrai-ha",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(ready)))==Encode(ready),"Peacock taunt buff did not round-trip.");
+            auto wrongCharacter=Encode(ready);wrongCharacter["character"]="Valentine";
+            Reject([&]{Decode(wrongCharacter);},"Peacock taunt buff applied to another fighter.");
+        }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
