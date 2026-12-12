@@ -86,6 +86,11 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
             {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
             "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
+        // Live Training traces (2026-12-12): integer 1-4 on her own entity, raised by feeding
+        // moves and drained one step at a time. HUD names per level are not matched yet.
+        {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
+            {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
+            "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
     };
     return resources;
 }
