@@ -245,6 +245,7 @@ rejected. Legacy transformation presets cannot carry the predicate.
 | `squigly/punch-charge` | Squigly | 1 stored | entity flag 15 ≠ 0 |
 | `squigly/kick-charge` | Squigly | 1 stored | entity flag 16 ≠ 0 |
 | `black-dahlia/rounds` | BlackDahlia | 0–6 | variable 0x63 ≥ v·10⁶ and < (v+1)·10⁶ |
+| `umbrella/hunger` | Umbrella | 1–4 (1 emptiest, 4 fullest) | variable 0x68 ≥ v and < v+1 |
 | `black-dahlia/next-round` | BlackDahlia | 1 regular, 2 buckshot, 3 laser, 4 fire, 5 ice, 6 electric | DLL-computed gate ≥ 1 |
 
 Different values of the same resource are mutually exclusive, so their rules may
@@ -262,3 +263,91 @@ sample closes every gate. It requires the synchronized DLL host.
 The provider is restricted to build 26588330 and checks actor ownership before Apply.
 Sampled values, gate addresses and local viewer simulation are never serialized.
 Evidence: CHARACTER-RESOURCE-INVESTIGATION.md.
+
+## V9 combined and toggle conditions
+
+A document with a rule that carries `conditions` or `toggle` saves as schema **9**;
+other documents keep V3–V8, and a V9 document without one is rejected. V1–V8 remain
+readable and their rules are unchanged. A rule's existing trigger (`activationTag` or
+`predicate`) is its primary condition and may be left empty when the rule has
+`conditions` or `toggle`.
+
+```json
+"conditions": [{"provider": "character-resource", "resource": "valentine/vial-count", "value": 3}],
+"toggle": {"start": [{"provider": "beowulf-hype", "level": 3}],
+           "stop":  [{"provider": "beowulf-hype", "level": 0}]}
+```
+
+Each entry has the shape of a `predicate` object (`beowulf-hype`, `character-move`,
+`character-resource`) or `{"provider": "animation-tag", "tag": "ATTACK"}`, and the
+same allowlists apply.
+
+| Field | Meaning |
+| --- | --- |
+| `conditions` | 1–4 entries that must all hold together with the primary trigger. |
+| `toggle.start` | 1–4 entries; when all hold, the rule turns on and stays on. |
+| `toggle.stop` | 1–4 entries; when all hold, the rule turns off. Stop wins when both hold. |
+
+A rule is active when its toggle is on (if it has one), its primary trigger holds and
+every entry of `conditions` holds. Within one rule (primary plus `conditions`, and each
+toggle list separately) at most one move, at most one tag and one value per resource
+or Hype are allowed, and no entry may repeat. Toggle lists accept Hype, character
+resources and moves without shared phases; tags are rejected there. A combined rule
+cannot use `legacyTrigger` or a non-automatic `previewMode`. Unknown providers, extra
+fields, other characters' entries and V1–V8 files carrying either key are rejected.
+Legacy transformation presets cannot carry them.
+
+Two rules may share a source and shades when any entry of one rule's set (primary plus
+`conditions`) is mutually exclusive with any entry of the other's, using the existing
+Hype, move and resource exclusivity. Toggle state never counts as exclusive.
+
+Natively, a combined rule is one comparison chain per record (the game ANDs linked
+comparisons). A toggle adds a DLL-owned gate at the head of the chain; the DLL
+evaluates start/stop at the appearance evaluator entry and writes 1 or 0 only when the
+latch changes. Latch state, gate addresses and samples are never serialized; a
+re-applied palette starts with its toggles off. Toggles require the synchronized DLL
+host. Details and checks: COMBINED-CONDITIONS.md.
+
+## V10 battle-stat conditions
+
+A document containing a battle-stat rule saves as schema **10**; documents without
+one keep their earlier versions, and a V10 document without one is rejected. A V10
+document may also hold combined and toggle rules (V9), but a battle-stat rule itself
+cannot carry `conditions` or `toggle` yet. A rule carries:
+
+```json
+"predicate": {"provider": "battle-stat", "stat": "hp", "subject": "self", "compare": "<=", "value": 30}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `stat` | `hp`, `meter`, `undizzy` or `combo`. |
+| `subject` | `self` (this fighter; its team for `meter`) or `opponent` (the other team's point fighter; its team for `meter`). |
+| `compare` | `>=`, `<=`, `>`, `<`, `==` or `!=`. |
+| `value` | Whole number in the stat's unit, below. |
+
+| `stat` | Unit of `value` | Range | `self` / `opponent` |
+| --- | --- | --- | --- |
+| `hp` | percent of maximum health | 0–100 | own health / opposing point fighter's health |
+| `meter` | tenths of a bar (25 = 2.5 bars) | 0–50 | own team meter / opposing team meter |
+| `undizzy` | undizzy points | 0–999 | undizzy on own fighter / on opposing point fighter |
+| `combo` | hits | 0–999 | combo landed on opposing point / combo landed on own fighter |
+
+All five fields are required and no others are allowed. Unknown stats, subjects or
+comparisons, out-of-range or fractional values, comparisons that can never hold or
+always hold (`< 0`, `>= 0`, `hp > 100`, `meter <= 50`), V1–V9 files carrying the
+provider, and mixtures with `activationTag`, `legacyTrigger`, a non-automatic
+`previewMode`, Hype, a move or a character resource are rejected. Legacy
+transformation presets cannot carry the predicate.
+
+Two conditions on the same stat and subject that no value can satisfy together (for
+example `hp >= 50` and `hp < 50`) are mutually exclusive, so their rules may overlap on
+the same source and shades. Any other overlap is rejected, including disabled rules.
+
+At runtime the DLL reads the stat at the appearance evaluator entry and writes 1 or 0
+into a gate node it owns, as for Black Dahlia's next round; an unreadable or
+out-of-range sample closes the gate. It requires the synchronized DLL host and build
+26588330. A stat is offered for live rules only while its memory location is marked
+verified (`BattleStatLayout` in `Data/BattleStats.h`); otherwise Apply refuses it and
+files carrying it still load and save. Sampled values and gate addresses are never
+serialized. Evidence: BATTLE-STAT-INVESTIGATION.md.

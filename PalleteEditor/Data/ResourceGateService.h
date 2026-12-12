@@ -1,5 +1,8 @@
 #pragma once
 #include "CharacterResources.h"
+#include "RuleConditions.h"
+#include "BattleStats.h"
+#include "HelperCount.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -8,13 +11,18 @@
 #include <vector>
 
 namespace PaletteData {
-// One DLL-owned float gate per computed resource rule record. The native predicate
-// compares the gate with 1.0, so 0.0 keeps the rule inactive.
+// One DLL-owned float gate per computed resource or battle-stat rule record. The native
+// predicate compares the gate with 1.0, so 0.0 keeps the rule inactive. A gate carries a
+// computed character resource (resource/value), a battle-stat condition (stat, schema 10), or
+// a toggle (schema 9): no resource, it holds a rule's start/stop latch.
 struct ResourceGate {
     uintptr_t address=0;
     std::string resource;
     int value=-1;
     bool state=false,known=false;
+    std::optional<Toggle> toggle;
+    bool latched=false;
+    std::optional<StatCondition> stat;
 };
 struct ResourceBinding {
     uintptr_t actor=0,palette=0,headerAddress=0;
@@ -27,6 +35,9 @@ struct ResourceFrame {
     uintptr_t actor=0,palette=0,entity=0;
     int slot=-1,paletteIndex=-1;
     const char* character=nullptr;
+    // Live helper counts by HelperKinds() index, filled by the host for this fighter.
+    // Nullopt (or not filled) closes ComputedHelperCount gates.
+    std::array<std::optional<int>,4> helperCounts{};
 };
 // Computes gates at the appearance evaluator entry, immediately before the native
 // predicates read them. Reads only the evaluating fighter's own entity; writes only
@@ -44,12 +55,28 @@ public:
         for(auto& binding:bindings)if(slot<0 || binding.slot==slot)for(auto& gate:binding.gates)gate.known=false;
     }
     void Abandon() noexcept {bindings.clear();}
+    // A gate kept at the same address (its palette was not re-applied) keeps its latch.
     void Replace(std::vector<ResourceBinding> next) {
         for(auto& binding:next) {
             if(!binding.actor || !binding.palette || !binding.headerAddress || binding.slot<0 || binding.slot>=6 || binding.paletteIndex<0 || binding.character.empty())throw std::runtime_error("Invalid resource gate binding.");
             for(auto& gate:binding.gates) {
+                if(gate.toggle) {
+                    if(!gate.address || !gate.resource.empty() || gate.stat)throw std::runtime_error("Invalid toggle gate.");
+                    ValidateToggle(*gate.toggle);
+                    for(const auto* list:{&gate.toggle->start,&gate.toggle->stop})for(const auto& condition:*list)ValidateCondition(condition,binding.character);
+                    gate.known=false;gate.latched=false;
+                    for(const auto& old:bindings)for(const auto& previous:old.gates)
+                        if(previous.toggle && previous.address==gate.address && previous.toggle==gate.toggle && old.actor==binding.actor)gate.latched=previous.latched;
+                    continue;
+                }
+                if(gate.stat) {
+                    ValidateStatCondition(*gate.stat);
+                    if(!gate.address || !gate.resource.empty() || !BattleStatLocated(*gate.stat))throw std::runtime_error("Invalid battle stat gate.");
+                    gate.known=false;continue;
+                }
                 const auto resource=FindCharacterResource(gate.resource);
-                if(!gate.address || !resource || resource->encoding!=ResourceEncoding::ComputedDigit || resource->character!=binding.character || !FindResourceValue(*resource,gate.value))throw std::runtime_error("Invalid resource gate.");
+                if(!gate.address || !resource || !ComputedResource(*resource) || resource->character!=binding.character ||
+                   (resource->encoding==ResourceEncoding::ComputedHelperCount && (resource->variable<0 || resource->variable>=(int)HelperKinds.size() || binding.character!=HelperKinds[resource->variable].character)) || !FindResourceValue(*resource,gate.value))throw std::runtime_error("Invalid resource gate.");
                 gate.known=false;
             }
         }
@@ -61,6 +88,14 @@ public:
     const std::vector<ResourceBinding>& Bindings() const {return bindings;}
     // sample(entity,variable) returns the float at entity+4*variable, or nullopt if unreadable.
     template<class Sample,class HeaderLive,class Writer>void Observe(const ResourceFrame& frame,Sample sample,HeaderLive live,Writer write) {
+        Observe(frame,sample,[](uintptr_t,int)->std::optional<bool>{return std::nullopt;},live,write);
+    }
+    // flag(entity,bit) returns that bit of the entity flag words at +0x2C4, or nullopt if unreadable.
+    template<class Sample,class Flag,class HeaderLive,class Writer>void Observe(const ResourceFrame& frame,Sample sample,Flag flag,HeaderLive live,Writer write) {
+        Observe(frame,sample,flag,[](const ResourceFrame&,const StatCondition&)->std::optional<double>{return std::nullopt;},live,write);
+    }
+    // stat(frame,condition) returns the stat in file units (see BattleStats.h), or nullopt.
+    template<class Sample,class Flag,class StatSample,class HeaderLive,class Writer>void Observe(const ResourceFrame& frame,Sample sample,Flag flag,StatSample stat,HeaderLive live,Writer write) {
         if(!frame.actor || !frame.palette || !frame.entity || frame.slot<0 || frame.slot>=6 || !frame.character || frame.paletteIndex<0){Suspend();return;}
         bool ok=true;
         for(auto& binding:bindings)if(binding.slot==frame.slot && binding.actor==frame.actor && binding.palette==frame.palette) {
@@ -68,9 +103,22 @@ public:
             const bool valid=binding.character==frame.character && binding.paletteIndex==frame.paletteIndex;
             for(auto& gate:binding.gates) {
                 bool active=false;
-                if(valid) {
+                if(valid && gate.toggle) {
+                    auto variable=[&](int id){return sample(frame.entity,id);};
+                    auto bit=[&](int id){return flag(frame.entity,id);};
+                    const auto start=EvaluateAll(gate.toggle->start,variable,bit),stop=EvaluateAll(gate.toggle->stop,variable,bit);
+                    // Unreadable: close the gate this evaluation but keep the latch.
+                    if(start && stop){gate.latched=NextLatch(gate.latched,*start,*stop);active=gate.latched;}
+                } else if(valid && gate.stat) {
+                    const std::optional<double> value=stat(frame,*gate.stat);
+                    active=value && StatConditionHolds(*gate.stat,*value);
+                } else if(valid) {
                     const auto& resource=*FindCharacterResource(gate.resource);
-                    const std::optional<float> value=sample(frame.entity,resource.variable);
+                    std::optional<float> value;
+                    if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
+                        if(resource.variable>=0 && resource.variable<(int)frame.helperCounts.size() && frame.helperCounts[resource.variable])
+                            value=static_cast<float>(*frame.helperCounts[resource.variable]);
+                    } else value=sample(frame.entity,resource.variable);
                     active=value && ComputedResourceActive(resource,gate.value,*value);
                 }
                 ok=Gate(gate,active,write) && ok;

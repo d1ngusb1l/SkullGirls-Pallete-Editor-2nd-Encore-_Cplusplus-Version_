@@ -1,6 +1,7 @@
 // Runs at the appearance evaluator entry, before its native predicates read gates.
 #include "NativePaletteObserver.h"
 #include "../../PalleteEditor/Data/CharacterMoveRoutes.h"
+#include "../../PalleteEditor/Data/HelperCount.h"
 #include <mutex>
 #include <cmath>
 #include <optional>
@@ -32,6 +33,10 @@ inline bool Header(uintptr_t address,const std::array<unsigned char,12>& expecte
 }
 inline std::optional<float> Sample(uintptr_t entity,int variable) {
     float value=0;if(variable<0 || variable>0xff || !Read(entity+4*variable,&value,4))return std::nullopt;return value;
+}
+// Bit of the entity flag words at +0x2C4 (native operand kind 0x20), for toggle conditions.
+inline std::optional<bool> Flag(uintptr_t entity,int bit) {
+    DWORD word=0;if(bit<0 || bit>=32*16 || !Word(entity+0x2c4+4*(bit/32),word))return std::nullopt;return ((word>>(bit%32))&1)!=0;
 }
 inline void SuspendAll(int slot=-1) noexcept {service.Suspend(slot);resources.Suspend(slot);}
 inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
@@ -74,7 +79,21 @@ inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
         if(computed) {
             PaletteData::ResourceFrame frame;
             frame.actor=actor;frame.palette=palette;frame.entity=entity;frame.slot=slot;frame.character=name;frame.paletteIndex=index;
-            resources.Observe(frame,Sample,Header,Write);
+            // Battle stats: a few direct reads of the match root and fighter actors, no allocation.
+            auto statSample=[root](const PaletteData::ResourceFrame& stat,const PaletteData::StatCondition& condition)->std::optional<double> {
+                return PaletteData::ReadBattleStat(root,stat.slot,condition,
+                    [](uintptr_t address,uint32_t& out){DWORD value=0;if(!Word(address,value))return false;out=value;return true;},
+                    [](uintptr_t address,float& out){return Read(address,&out,4);});
+            };
+            // Helper counts: a bounded walk of the shared entity pool, only for this fighter's kinds.
+            std::array<uintptr_t,6> fighters{};bool tableRead=true;
+            for(int n=0;n<6 && tableRead;++n){DWORD value=0;tableRead=Word(root+0x1d4+4*n,value);fighters[n]=value;}
+            for(size_t kind=0;tableRead && kind<PaletteData::HelperKinds.size() && kind<frame.helperCounts.size();++kind)
+                if(!strcmp(name,PaletteData::HelperKinds[kind].character))
+                    frame.helperCounts[kind]=PaletteData::CountOwnedHelpers(fighters,entity,PaletteData::HelperKinds[kind].kind,
+                        [](uintptr_t address,uint32_t& value){DWORD word=0;if(!Word(address,word))return false;value=word;return true;},
+                        [](uintptr_t address,float& value){return Read(address,&value,4);});
+            resources.Observe(frame,Sample,Flag,statSample,Header,Write);
         }
     } catch(...) {SuspendAll();}
 }

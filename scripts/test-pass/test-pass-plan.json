@@ -1,0 +1,1208 @@
+{
+  "format": "sgpe-test-pass",
+  "version": 1,
+  "palettes": [
+    0,
+    1
+  ],
+  "recipes": {
+    "annie-star-power": {
+      "character": "Annie",
+      "rules": [
+        {
+          "id": "star-power",
+          "name": "Test: Star Power",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "annie/star-power",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "painwheel-hatred-install": {
+      "character": "Painwheel",
+      "rules": [
+        {
+          "id": "hatred-install",
+          "name": "Test: Hatred Install",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "painwheel/hatred-install",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "beowulf-hype-levels": {
+      "character": "Beowulf",
+      "rules": [
+        {
+          "id": "hype-0",
+          "name": "Test: Hype 0",
+          "color": "0040FF",
+          "predicate": {
+            "provider": "beowulf-hype",
+            "level": 0
+          }
+        },
+        {
+          "id": "hype-1",
+          "name": "Test: Hype 1",
+          "color": "00FFFF",
+          "predicate": {
+            "provider": "beowulf-hype",
+            "level": 1
+          }
+        },
+        {
+          "id": "hype-2",
+          "name": "Test: Hype 2",
+          "color": "FFFF00",
+          "predicate": {
+            "provider": "beowulf-hype",
+            "level": 2
+          }
+        },
+        {
+          "id": "hype-3",
+          "name": "Test: Hype 3",
+          "color": "FF0000",
+          "predicate": {
+            "provider": "beowulf-hype",
+            "level": 3
+          }
+        }
+      ]
+    },
+    "beowulf-jump-hype2": {
+      "character": "Beowulf",
+      "rules": [
+        {
+          "id": "jump-hype-2",
+          "name": "Test: jumping at Hype 2",
+          "color": "00FF00",
+          "tag": "JUMPING",
+          "conditions": [
+            {
+              "provider": "beowulf-hype",
+              "level": 2
+            }
+          ]
+        }
+      ]
+    },
+    "beowulf-toggle": {
+      "character": "Beowulf",
+      "rules": [
+        {
+          "id": "toggle",
+          "name": "Test: Hype 3 until Hype 0",
+          "color": "00FF00",
+          "sources": "even",
+          "toggle": {
+            "start": [
+              {
+                "provider": "beowulf-hype",
+                "level": 3
+              }
+            ],
+            "stop": [
+              {
+                "provider": "beowulf-hype",
+                "level": 0
+              }
+            ]
+          },
+          "lineEffects": {
+            "texture": null,
+            "textureStrength": 0,
+            "rainbow": 100,
+            "rainbowSpeed": 180,
+            "rainbowSpread": 50,
+            "opacity": 100,
+            "pulse": 0,
+            "pulseRate": 10
+          }
+        },
+        {
+          "id": "toggle-attack",
+          "name": "Test: toggle while attacking",
+          "color": "FF00FF",
+          "sources": "odd",
+          "toggle": {
+            "start": [
+              {
+                "provider": "beowulf-hype",
+                "level": 3
+              }
+            ],
+            "stop": [
+              {
+                "provider": "beowulf-hype",
+                "level": 0
+              }
+            ]
+          },
+          "conditions": [
+            {
+              "provider": "animation-tag",
+              "tag": "ATTACK"
+            }
+          ]
+        }
+      ]
+    },
+    "valentine-attack-vials3": {
+      "character": "Valentine",
+      "rules": [
+        {
+          "id": "attack-3-vials",
+          "name": "Test: attacking with 3 vials",
+          "color": "00FF00",
+          "tag": "ATTACK",
+          "conditions": [
+            {
+              "provider": "character-resource",
+              "resource": "valentine/vial-count",
+              "value": 3
+            }
+          ]
+        }
+      ]
+    },
+    "umbrella-overlay": {
+      "character": "Umbrella",
+      "rules": [],
+      "overlay": {
+        "texture": "Space",
+        "largest": 3,
+        "lighting": 0
+      }
+    },
+    "robofortune-det-mode": {
+      "character": "RoboFortune",
+      "rules": [
+        {
+          "id": "det-mode",
+          "name": "Test: Det Mode",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robofortune/det-mode",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "battle-stats": {
+      "character": "*",
+      "note": "One fifth of the fighter per rule (sources mod:k/5).",
+      "rules": [
+        {
+          "id": "own-hp-half",
+          "name": "Test: own health <= 50%",
+          "color": "FF0000",
+          "sources": "mod:0/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "hp",
+            "subject": "self",
+            "compare": "<=",
+            "value": 50
+          }
+        },
+        {
+          "id": "meter-1",
+          "name": "Test: team meter >= 1 bar",
+          "color": "00FF00",
+          "sources": "mod:1/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "meter",
+            "subject": "self",
+            "compare": ">=",
+            "value": 10
+          }
+        },
+        {
+          "id": "combo-5",
+          "name": "Test: combo on opponent >= 5 hits",
+          "color": "FFFF00",
+          "sources": "mod:2/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "combo",
+            "subject": "self",
+            "compare": ">=",
+            "value": 5
+          }
+        },
+        {
+          "id": "undizzy-100",
+          "name": "Test: undizzy on opponent >= 100",
+          "color": "00FFFF",
+          "sources": "mod:3/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "undizzy",
+            "subject": "opponent",
+            "compare": ">=",
+            "value": 100
+          }
+        },
+        {
+          "id": "opp-hp-half",
+          "name": "Test: opponent health <= 50%",
+          "color": "FF00FF",
+          "sources": "mod:4/5",
+          "predicate": {
+            "provider": "battle-stat",
+            "stat": "hp",
+            "subject": "opponent",
+            "compare": "<=",
+            "value": 50
+          }
+        }
+      ]
+    },
+    "umbrella-hunger-space": {
+      "character": "Umbrella",
+      "note": "PR 20: Hunger-state rules on half the groups, Space overlay on the other half.",
+      "rules": [
+        {
+          "id": "hunger-1",
+          "name": "Test: Hunger state 1",
+          "color": "FF0000",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 1
+          }
+        },
+        {
+          "id": "hunger-2",
+          "name": "Test: Hunger state 2",
+          "color": "FFFF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 2
+          }
+        },
+        {
+          "id": "hunger-3",
+          "name": "Test: Hunger state 3",
+          "color": "00FF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 3
+          }
+        },
+        {
+          "id": "hunger-4",
+          "name": "Test: Hunger state 4",
+          "color": "0040FF",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 4
+          }
+        }
+      ],
+      "overlay": {
+        "texture": "Space",
+        "largest": 3,
+        "lighting": 0,
+        "sources": "mod:0/2"
+      }
+    },
+    "umbrella-hunger": {
+      "character": "Umbrella",
+      "note": "Same rules without the overlay (written mid-match to remove it).",
+      "rules": [
+        {
+          "id": "hunger-1",
+          "name": "Test: Hunger state 1",
+          "color": "FF0000",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 1
+          }
+        },
+        {
+          "id": "hunger-2",
+          "name": "Test: Hunger state 2",
+          "color": "FFFF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 2
+          }
+        },
+        {
+          "id": "hunger-3",
+          "name": "Test: Hunger state 3",
+          "color": "00FF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 3
+          }
+        },
+        {
+          "id": "hunger-4",
+          "name": "Test: Hunger state 4",
+          "color": "0040FF",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 4
+          }
+        }
+      ]
+    },
+    "parasoul-tears": {
+      "character": "Parasoul",
+      "note": "Tears on screen 1/2/3 (red/yellow/green) on half the sources; Napalm Pillar (cyan) on the other half.",
+      "rules": [
+        {
+          "id": "tears-1",
+          "name": "Test: 1 tear on screen",
+          "color": "FF0000",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "parasoul/tears-on-screen",
+            "value": 1
+          },
+          "sources": "mod:1/2"
+        },
+        {
+          "id": "tears-2",
+          "name": "Test: 2 tears on screen",
+          "color": "FFFF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "parasoul/tears-on-screen",
+            "value": 2
+          },
+          "sources": "mod:1/2"
+        },
+        {
+          "id": "tears-3",
+          "name": "Test: 3 tears on screen",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "parasoul/tears-on-screen",
+            "value": 3
+          },
+          "sources": "mod:1/2"
+        },
+        {
+          "id": "pillar",
+          "name": "Test: Napalm Pillar",
+          "color": "00FFFF",
+          "sources": "mod:0/2",
+          "predicate": {
+            "provider": "character-move",
+            "move": "parasoul/quake"
+          }
+        }
+      ]
+    },
+    "ms-fortune-headless": {
+      "character": "MsFortune",
+      "rules": [
+        {
+          "id": "headless",
+          "name": "Test: Headless",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "ms-fortune/headless",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "beowulf-chairless": {
+      "character": "Beowulf",
+      "rules": [
+        {
+          "id": "chairless",
+          "name": "Test: Chairless",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "beowulf/chairless",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "black-dahlia-empowered": {
+      "character": "BlackDahlia",
+      "rules": [
+        {
+          "id": "empowered",
+          "name": "Test: Empowered",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "black-dahlia/empowered",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "robo-fortune-heads": {
+      "character": "RoboFortune",
+      "note": "0 heads red, 1 yellow, 2 green, 3 cyan, 4 none.",
+      "rules": [
+        {
+          "id": "heads-0",
+          "name": "Test: 0 heads",
+          "color": "FF0000",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 0
+          }
+        },
+        {
+          "id": "heads-1",
+          "name": "Test: 1 head",
+          "color": "FFFF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 1
+          }
+        },
+        {
+          "id": "heads-2",
+          "name": "Test: 2 heads",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 2
+          }
+        },
+        {
+          "id": "heads-3",
+          "name": "Test: 3 heads",
+          "color": "00FFFF",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 3
+          }
+        }
+      ]
+    }
+  },
+  "sessions": [
+    {
+      "id": "A",
+      "title": "Annie, Painwheel, Robo-Fortune",
+      "setup": "Training. Both teams: Annie, Painwheel, Robo-Fortune (same order). Player 1 takes the first color of each, player 2 the second. Health refill on, meter infinite, set yourself up so you can control player 2 (second controller or dummy control).",
+      "pals": {
+        "Annie": "annie-star-power",
+        "Painwheel": "painwheel-hatred-install"
+      },
+      "steps": [
+        {
+          "id": "A1-baseline",
+          "covers": [
+            "#19",
+            "#21",
+            "#23"
+          ],
+          "say": "Baseline",
+          "seconds": 30,
+          "do": [
+            "Point Annie, then tag Painwheel and Robo-Fortune in once each: a few normals and specials, block a few hits.",
+            "Nobody should turn green. F10 if right, F11 if not."
+          ],
+          "core": true
+        },
+        {
+          "id": "A2-star-power",
+          "covers": [
+            "#19",
+            "#22 step 1"
+          ],
+          "say": "Annie Star Power",
+          "seconds": 90,
+          "do": [
+            "Point Annie. Activate Star Power and keep attacking, blocking and getting hit until it runs out on its own.",
+            "Annie should be solid green for exactly the install, then normal. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "A3-star-power-ends",
+          "covers": [
+            "#19"
+          ],
+          "say": "Star Power ends early",
+          "seconds": 90,
+          "do": [
+            "Activate Star Power and deactivate it early. Then activate it again and tag Annie out, and back in.",
+            "Optional: health refill off and get Annie KO'd while installed.",
+            "Green must switch off with the install every time. F10 / F11."
+          ]
+        },
+        {
+          "id": "A4-star-power-p2",
+          "covers": [
+            "#19"
+          ],
+          "say": "Player 2 Star Power",
+          "seconds": 60,
+          "do": [
+            "Control player 2: activate Star Power on player 2's Annie only.",
+            "Only player 2's Annie turns green. F10 / F11."
+          ]
+        },
+        {
+          "id": "A5-hatred-install",
+          "covers": [
+            "#19"
+          ],
+          "say": "Painwheel Hatred Install",
+          "seconds": 90,
+          "do": [
+            "Point Painwheel. Activate Hatred Install and fight until it ends. Then activate it again and tag out and back in.",
+            "Green exactly while installed. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "A6-hatred-install-p2",
+          "covers": [
+            "#19"
+          ],
+          "say": "Player 2 Hatred Install",
+          "seconds": 60,
+          "do": [
+            "Control player 2: Hatred Install on player 2's Painwheel only.",
+            "Only player 2's Painwheel turns green. F10 / F11."
+          ]
+        },
+        {
+          "id": "A7-det-mode",
+          "covers": [
+            "#19"
+          ],
+          "say": "Robo Det Mode",
+          "seconds": 60,
+          "do": [
+            "Point Robo-Fortune. Enter Lvl 3 Det Mode, let it play out, then idle a few seconds. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "A8-robo-heads",
+          "covers": [
+            "#21"
+          ],
+          "say": "Robo heads",
+          "seconds": 60,
+          "do": [
+            "Robo-Fortune: put out 1, then 2, then 3 heads (drones), pausing a second between each. Let them expire or get used. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "A9-robo-heads-p2",
+          "covers": [
+            "#21"
+          ],
+          "say": "Player 2 Robo heads",
+          "seconds": 45,
+          "do": [
+            "Control player 2: same on player 2's Robo-Fortune only (1, 2, 3 heads)."
+          ]
+        },
+        {
+          "id": "A10-robo-taunt-idle",
+          "covers": [
+            "#23"
+          ],
+          "say": "Robo taunt, idle",
+          "seconds": 30,
+          "do": [
+            "Robo-Fortune: idle, then a few normals and specials. No taunt."
+          ]
+        },
+        {
+          "id": "A11-robo-taunt-interrupted",
+          "covers": [
+            "#23"
+          ],
+          "say": "Robo taunt, interrupted",
+          "seconds": 30,
+          "do": [
+            "Start a taunt and get hit out of it before it finishes (player 2 attacks). Skip with F8 if you can't."
+          ]
+        },
+        {
+          "id": "A12-robo-taunt-complete",
+          "covers": [
+            "#23"
+          ],
+          "say": "Robo taunt, complete",
+          "seconds": 30,
+          "do": [
+            "Complete one taunt. Press F9 the moment it ends."
+          ],
+          "core": true
+        },
+        {
+          "id": "A13-robo-taunt-fight",
+          "covers": [
+            "#23"
+          ],
+          "say": "Robo, fight",
+          "seconds": 30,
+          "do": [
+            "Act normally: attack, block and get hit. Do not use Headrone Salvo."
+          ]
+        },
+        {
+          "id": "A14-robo-buffed-move",
+          "covers": [
+            "#23"
+          ],
+          "say": "Robo, Headrone Salvo",
+          "seconds": 30,
+          "do": [
+            "Use Headrone Salvo once (the move the taunt buffs). Press F9 when it fires."
+          ],
+          "core": true
+        },
+        {
+          "id": "A15-robo-taunt-p2",
+          "covers": [
+            "#23"
+          ],
+          "say": "Player 2 taunt",
+          "seconds": 30,
+          "do": [
+            "Control player 2: player 2's Robo-Fortune completes one taunt. Player 1 does nothing."
+          ]
+        },
+        {
+          "id": "A16-battle-attack",
+          "covers": [
+            "#24"
+          ],
+          "say": "Battle stats, attack",
+          "seconds": 75,
+          "battle": true,
+          "do": [
+            "Training settings: meter empty (not infinite), health refill on.",
+            "Wait two seconds, then land three separate combos of 8+ hits. Between combos wait until health refilled and undizzy is empty. After the second combo spend one super. Press F9 right after each combo."
+          ],
+          "core": true
+        },
+        {
+          "id": "A17-battle-defend",
+          "covers": [
+            "#24"
+          ],
+          "say": "Battle stats, defend",
+          "seconds": 75,
+          "battle": true,
+          "do": [
+            "Record a dummy combo on yourself and play it back three times."
+          ]
+        },
+        {
+          "id": "A18-battle-tag",
+          "covers": [
+            "#24"
+          ],
+          "say": "Battle stats, tag",
+          "seconds": 60,
+          "battle": true,
+          "do": [
+            "Tag in a different character three times, a few seconds apart."
+          ],
+          "core": true
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "title": "Beowulf, Valentine, Ms. Fortune",
+      "setup": "Back to character select (the recorder waits). Both teams: Beowulf, Valentine, Ms. Fortune. Player 1 first color, player 2 second color. Health refill on, meter infinite.",
+      "pals": {
+        "Beowulf": "beowulf-hype-levels",
+        "Valentine": "valentine-attack-vials3"
+      },
+      "steps": [
+        {
+          "id": "B1-hype-levels",
+          "covers": [
+            "#22 step 1"
+          ],
+          "say": "Beowulf Hype colors",
+          "seconds": 60,
+          "do": [
+            "Point Beowulf. Build Hype from 0 to 3 (taunts, wrestling moves) and spend it.",
+            "Colors: blue at Hype 0, cyan 1, yellow 2, red 3. F10 / F11."
+          ]
+        },
+        {
+          "id": "B2-jump-hype2",
+          "covers": [
+            "#22 step 3"
+          ],
+          "say": "Jumping at Hype 2",
+          "seconds": 60,
+          "pals": {
+            "Beowulf": "beowulf-jump-hype2"
+          },
+          "do": [
+            "Jump at Hype 0, 1, 2 and 3.",
+            "Green only in the air at Hype 2. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "B3-toggle",
+          "covers": [
+            "#22 steps 4, 5, 7"
+          ],
+          "say": "Hype toggle",
+          "seconds": 90,
+          "pals": {
+            "Beowulf": "beowulf-toggle"
+          },
+          "do": [
+            "Build Hype to 3, spend it down to 1, then to 0. Attack at each stage. Tag Beowulf out and back in while the toggle is on.",
+            "Green half plus rainbow outline from Hype 3 until Hype 0; magenta half only on attacks while on. Stays on through the tag. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "B4-toggle-reload",
+          "covers": [
+            "#22 step 6"
+          ],
+          "say": "Toggle after reload",
+          "seconds": 45,
+          "pals": {
+            "Beowulf": "beowulf-toggle"
+          },
+          "reapply": [
+            "Beowulf"
+          ],
+          "do": [
+            "The recorder just rewrote Beowulf's palette file, so Autoload reloads it now.",
+            "The toggle starts off after the reload, then works again from Hype 3. F10 / F11."
+          ]
+        },
+        {
+          "id": "B5-chair",
+          "covers": [
+            "#21"
+          ],
+          "say": "Beowulf chair",
+          "seconds": 60,
+          "do": [
+            "Beowulf: throw the chair, pick it up again; throw it and recall it. Press F9 at each change. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "B6-chair-p2",
+          "covers": [
+            "#21"
+          ],
+          "say": "Player 2 chair",
+          "seconds": 45,
+          "do": [
+            "Control player 2: same with player 2's Beowulf only."
+          ]
+        },
+        {
+          "id": "B7-valentine",
+          "covers": [
+            "#22 step 2"
+          ],
+          "say": "Valentine vials",
+          "seconds": 90,
+          "do": [
+            "Point Valentine. Attack with 0, 1, 2 and 3 vials loaded, and stand idle at 3 vials. Then player 2's Valentine attacks with 3 vials.",
+            "Green only while attacking with 3 vials, each side on its own. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "B8-head",
+          "covers": [
+            "#21"
+          ],
+          "say": "Ms. Fortune head",
+          "seconds": 60,
+          "do": [
+            "Point Ms. Fortune: take her head off, fight a little, put it back on. Press F9 at each change. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "B9-head-p2",
+          "covers": [
+            "#21"
+          ],
+          "say": "Player 2 head",
+          "seconds": 45,
+          "do": [
+            "Control player 2: same with player 2's Ms. Fortune only."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "C",
+      "title": "Umbrella, Black Dahlia, Big Band",
+      "setup": "Back to character select. Both teams: Umbrella, Black Dahlia, Big Band. Player 1 first color, player 2 second color. Health refill on, meter infinite.",
+      "pals": {
+        "Umbrella": null
+      },
+      "steps": [
+        {
+          "id": "C1-hunger",
+          "covers": [
+            "#20"
+          ],
+          "say": "Umbrella Hunger",
+          "seconds": 90,
+          "do": [
+            "Point Umbrella, no palette shader. Feed Hungern to full, then overstuffed, then let it drain to starving. Tag out and back in. Press F9 at each Hunger state."
+          ],
+          "core": true
+        },
+        {
+          "id": "C2-hunger-p2",
+          "covers": [
+            "#20"
+          ],
+          "say": "Player 2 Hunger",
+          "seconds": 90,
+          "do": [
+            "Control player 2: the same with player 2's Umbrella (the other mirror direction)."
+          ]
+        },
+        {
+          "id": "C3-hunger-shader",
+          "covers": [
+            "#20"
+          ],
+          "say": "Hunger with a shader",
+          "seconds": 90,
+          "pals": {
+            "Umbrella": "umbrella-overlay"
+          },
+          "do": [
+            "Umbrella now has a Space overlay. Repeat: full, overstuffed, starving, tag out and in, F9 at each state.",
+            "Note whether Hungern's own shader shows: F10 if it does, F11 if it's hidden."
+          ],
+          "core": true
+        },
+        {
+          "id": "C4-empower",
+          "covers": [
+            "#21"
+          ],
+          "say": "Dahlia empower",
+          "seconds": 60,
+          "do": [
+            "Point Black Dahlia: empower, use the empowered move, empower again and let it go. F9 at each change. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "C5-empower-p2",
+          "covers": [
+            "#21"
+          ],
+          "say": "Player 2 empower",
+          "seconds": 45,
+          "do": [
+            "Control player 2: same with player 2's Black Dahlia only."
+          ]
+        },
+        {
+          "id": "C6-bigband-idle",
+          "covers": [
+            "#23"
+          ],
+          "say": "Big Band taunt, idle",
+          "seconds": 30,
+          "do": [
+            "Point Big Band: idle, a few normals and specials. No taunt."
+          ]
+        },
+        {
+          "id": "C7-bigband-interrupted",
+          "covers": [
+            "#23"
+          ],
+          "say": "Big Band taunt, interrupted",
+          "seconds": 30,
+          "do": [
+            "Start a taunt and get hit out of it. Skip with F8 if you can't."
+          ]
+        },
+        {
+          "id": "C8-bigband-complete",
+          "covers": [
+            "#23"
+          ],
+          "say": "Big Band taunt, complete",
+          "seconds": 30,
+          "do": [
+            "Complete one taunt. Press F9 the moment it ends."
+          ],
+          "core": true
+        },
+        {
+          "id": "C9-bigband-fight",
+          "covers": [
+            "#23"
+          ],
+          "say": "Big Band, fight",
+          "seconds": 30,
+          "do": [
+            "Attack, block and get hit. No Level 1 Blockbuster."
+          ]
+        },
+        {
+          "id": "C10-bigband-buffed",
+          "covers": [
+            "#23"
+          ],
+          "say": "Big Band, Blockbuster",
+          "seconds": 30,
+          "do": [
+            "Use a Level 1 Blockbuster once. Press F9 when it hits."
+          ],
+          "core": true
+        },
+        {
+          "id": "C11-bigband-taunt-p2",
+          "covers": [
+            "#23"
+          ],
+          "say": "Player 2 taunt",
+          "seconds": 30,
+          "do": [
+            "Control player 2: player 2's Big Band completes one taunt."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "D",
+      "title": "Parasoul",
+      "setup": "Back to character select. Both teams: Parasoul on point (teammates don't matter; solo is fine). Player 1 first color, player 2 second color. Health refill on, meter infinite.",
+      "pals": {},
+      "steps": [
+        {
+          "id": "D1-tears",
+          "covers": [
+            "Parasoul tears"
+          ],
+          "say": "Parasoul tears",
+          "seconds": 60,
+          "do": [
+            "Point Parasoul: place 1, then 2, then 3 tears (Napalm Toss / Pulse), pausing a second between each. Press F9 after each one. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "D2-detonate",
+          "covers": [
+            "Parasoul tears"
+          ],
+          "say": "Detonate tears",
+          "seconds": 45,
+          "do": [
+            "Place tears, then detonate them (Napalm Pillar / Egret Call). Press F9 at the detonation. Do it twice. Capture only."
+          ],
+          "core": true
+        },
+        {
+          "id": "D3-tears-p2",
+          "covers": [
+            "Parasoul tears"
+          ],
+          "say": "Player 2 tears",
+          "seconds": 45,
+          "do": [
+            "Control player 2: player 2's Parasoul places tears and detonates them. Player 1 does nothing."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R",
+      "title": "Install-super retest (after the #19 fix)",
+      "onlyWhenNamed": true,
+      "setup": "Rebuild and reinstall the DLL first. Training, both teams: Annie, Painwheel, Robo-Fortune. Player 1 first color, player 2 second color. Health refill on, meter infinite.",
+      "pals": {
+        "Annie": "annie-star-power",
+        "Painwheel": "painwheel-hatred-install",
+        "RoboFortune": "robofortune-det-mode"
+      },
+      "steps": [
+        {
+          "id": "R1-star-power-timer",
+          "covers": [
+            "#19"
+          ],
+          "say": "Star Power to the end",
+          "seconds": 90,
+          "do": [
+            "Point Annie. Activate Star Power and fight until it runs out on its own.",
+            "Green exactly for the install, normal right after. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "R2-star-power-tag",
+          "covers": [
+            "#19"
+          ],
+          "say": "Star Power tag out",
+          "seconds": 60,
+          "do": [
+            "Activate Star Power, tag Annie out, wait, tag her back in. Then deactivate early.",
+            "Green stays with the install (while she is in) and ends on deactivate. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "R3-star-power-p2",
+          "covers": [
+            "#19"
+          ],
+          "say": "Player 2 Star Power",
+          "seconds": 60,
+          "do": [
+            "Control player 2: Star Power on player 2's Annie only.",
+            "Only player 2's Annie turns green. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "R4-hatred-install",
+          "covers": [
+            "#19"
+          ],
+          "say": "Hatred Install",
+          "seconds": 90,
+          "do": [
+            "Point Painwheel. Hatred Install until it ends; again with a tag out and back in; then player 2's Painwheel once.",
+            "Green exactly while installed, per fighter. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "R5-det-mode-explode",
+          "covers": [
+            "#19"
+          ],
+          "say": "Det Mode, explode",
+          "seconds": 60,
+          "do": [
+            "Point Robo-Fortune. Enter Lvl 3 Det Mode and let it explode.",
+            "Green for the whole Det Mode, off at the explosion. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "R6-det-mode-no-detonation",
+          "covers": [
+            "#19"
+          ],
+          "say": "Det Mode, no detonation",
+          "seconds": 60,
+          "do": [
+            "Enter Det Mode and end it without a detonation (get hit out of it, or whatever ends it early). Then enter it again and tag Robo-Fortune out.",
+            "Green ends with Det Mode both times. F10 / F11."
+          ],
+          "core": true
+        },
+        {
+          "id": "R7-det-mode-p2",
+          "covers": [
+            "#19"
+          ],
+          "say": "Player 2 Det Mode",
+          "seconds": 60,
+          "do": [
+            "Control player 2: player 2's Robo-Fortune enters Det Mode.",
+            "Only player 2's Robo turns green. F10 / F11."
+          ],
+          "core": true
+        }
+      ]
+    }
+  ],
+  "pending": [
+    "Independent group colors (spare-row redirect): needs a probe build that installs one Hair -> row 250 redirect; not in any PR yet.",
+    "Battle-stat rules (#24): in-game rule checks once BattleStatLayout is filled from these captures.",
+    "Local custom textures: assessed, not built.",
+    "Parasoul tear rules: session D only captures tear placement and detonation; checks get added when that work lands.",
+    "Other open threads: add their steps here when they land."
+  ],
+  "training": {
+    "Umbrella": [
+      "umbrella-hunger-space",
+      "umbrella-hunger"
+    ],
+    "Parasoul": [
+      "parasoul-tears",
+      "parasoul-tears"
+    ],
+    "Beowulf": [
+      "beowulf-toggle",
+      "beowulf-chairless"
+    ],
+    "Valentine": [
+      "valentine-attack-vials3",
+      ""
+    ],
+    "MsFortune": [
+      "ms-fortune-headless",
+      ""
+    ],
+    "RoboFortune": [
+      "robo-fortune-heads",
+      ""
+    ],
+    "BlackDahlia": [
+      "black-dahlia-empowered",
+      ""
+    ]
+  }
+}
