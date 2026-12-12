@@ -390,8 +390,8 @@ sits at 1.5 and dips only during Hungern Rush and tag-in. Variable `0x68` on her
 entity is a small integer 1–4 that holds for seconds, steps up on her feeding moves
 and drains one step every few seconds (match 4: 3,2,3,4,3,2,…,3,4,3,2,1,3,4). `0x65`
 moves in lockstep as a per-level parameter. No helper was reached through her context
-pointers. `0x68` is enabled as `umbrella/hunger`, levels 1 (emptiest) to 4 (fullest);
-the HUD names of the levels are not matched yet.
+pointers. `0x68` is enabled as `umbrella/hunger`, states 1 (emptiest) to 4 (fullest), matching the four Hunger states the maintainer describes;
+the in-game names of the states are not matched yet.
 
 Native overlay records of Color 1 without an editor overlay: `umbrella_veins` on band 25
 (head `01-01-00-00`) and `umbrella_crack` on band 25 (head `00-01-3F-00`). On Color 2 the
