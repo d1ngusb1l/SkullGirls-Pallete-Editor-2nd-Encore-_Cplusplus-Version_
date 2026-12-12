@@ -174,59 +174,89 @@ void PushLineEffects(const SlotActors& actors) {
     ::LineEffects::Update(input);
 }
 }
-// Every frame: the spare palette rows each slot's applied color fills redirect to. Nothing is read
-// while no applied rule sets colors; otherwise a slot's colors are read once per frame and its rows
-// rebuilt only when those colors, its palette or the applied rules change.
+// Stable backing storage for the draw hook. Never copy vectors through Tick.
 namespace {
+struct FillCache {
+    DWORD palette=0,key=0;
+    unsigned long long revision=0;
+    std::array<uint32_t,4096> colors{};
+    std::array<std::array<uint32_t,16>,256> expected{};
+    std::array<::ColorFills::Row,255> rows{};
+    size_t count=0,bands=0,used=0;
+    ULONGLONG nextCheck=0;
+};
+bool ReadFillData(DWORD address,void* destination,size_t size) {
+    SIZE_T bytes=0;
+    return ReadProcessMemory(OverlayEditor::process,(void*)address,destination,size,&bytes) && bytes==size;
+}
 void PushColorFills(const SlotActors& actors) {
     using namespace OverlayEditor;
-    ::ColorFills::Tick();
-    static unsigned long long revision=~0ull;static bool anyFills=false;
-    if(revision!=colorAssignmentRevision) {
+    static std::array<FillCache,6> cache{};
+    static unsigned long long revision=~0ull;
+    static bool anyFills=false;
+    bool dirty=revision!=colorAssignmentRevision;
+    if(dirty) {
         revision=colorAssignmentRevision;
         anyFills=std::any_of(colorAssignments.begin(),colorAssignments.end(),[](const auto& item){
-            return std::any_of(item.second.transformations.begin(),item.second.transformations.end(),[](const TransformSettings& rule){return !rule.fills.empty();});});
+            return std::any_of(item.second.transformations.begin(),item.second.transformations.end(),[](const auto& rule){return !rule.fills.empty();});});
         if(!anyFills)::ColorFills::Update({});
     }
     if(!anyFills)return;
-    struct Cache {unsigned long long revision=~0ull;DWORD palette=0;int number=-1;std::vector<unsigned char> raw;::ColorFills::SlotInput input;};
-    static std::array<Cache,6> cache;
-    std::array<::ColorFills::SlotInput,6> input{};
-    for(int slot=0;slot<6;slot++) {
+    const auto now=GetTickCount64();
+    for(int slot=0;slot<6;++slot) {
+        auto& c=cache[slot];
+        const auto& actor=actors[slot];
+        auto invalidate=[&](){if(c.palette){dirty=true;c.palette=0;c.used=0;}};
+        if(!actor.valid){invalidate();continue;}
+        const DWORD palette=actor.palette;
+        DWORD table=0;
+        if(!ReadFillData(palette+0x20,&table,4)){invalidate();continue;}
+        const DWORD key=table+12*actor.number;
+        const bool same=c.palette==palette && c.key==key && c.revision==revision;
+        if(same && now<c.nextCheck)continue;
+        const auto found=colorAssignments.find(key);
+        if(found==colorAssignments.end()){invalidate();continue;}
+        const auto& rules=found->second.transformations;
+        if(std::none_of(rules.begin(),rules.end(),[](const auto& rule){return !rule.fills.empty();})){invalidate();continue;}
+        DWORD header[2],colors=0;
+        static std::array<uint32_t,4096> scratch{};
+        if(!ReadFillData(palette+4,header,8) || header[0]<2 || header[0]>scratch.size() ||
+           !ReadFillData(header[1]+4*actor.number,&colors,4) || !ReadFillData(colors,scratch.data(),4*header[0])) {
+            invalidate();continue;
+        }
+        c.nextCheck=now+100;
+        if(same && c.count==header[0] && !memcmp(scratch.data(),c.colors.data(),4*c.count))continue;
+        invalidate();
+        DWORD range[2];std::array<unsigned char,1024> sizes;
+        if(!ReadFillData(palette+0x5c,range,8) || range[1]<=range[0])continue;
+        const DWORD length=range[1]-range[0];
+        if(length%4 || length>sizes.size() || !ReadFillData(range[0],sizes.data(),length))continue;
+        c.bands=length/4;c.count=header[0];
+        size_t offset=0;
+        for(size_t i=0;i<c.bands;++i) {
+            const int size=sizes[4*i];
+            if(offset+size>c.count){offset=c.count+1;break;}
+            c.expected[i]=PaletteTextureMatch::Gradient(scratch.data()+offset,size);
+            offset+=size;
+        }
+        if(offset!=c.count)continue;
+        c.used=0;
         try {
-            if(!actors[slot].valid)continue;
-            const DWORD palette=actors[slot].palette;const int number=actors[slot].number;
-            const auto found=colorAssignments.find(Word(palette+0x20)+12*number);
-            if(found==colorAssignments.end())continue;
-            const auto& rules=found->second.transformations;
-            if(std::none_of(rules.begin(),rules.end(),[](const TransformSettings& rule){return !rule.fills.empty();}))continue;
-            const DWORD count=Word(palette+0x4),colors=Word(Word(palette+0x8)+4*number);
-            if(!colors || count<2 || count>4096)continue;
-            auto raw=Read(colors,4*count);
-            auto& entry=cache[slot];
-            if(entry.revision!=revision || entry.palette!=palette || entry.number!=number || entry.raw!=raw) {
-                entry=Cache{revision,palette,number,std::move(raw),{}};
-                const DWORD begin=Word(palette+0x5c),end=Word(palette+0x60);
-                if(!begin || end<begin || (end-begin)%4 || end-begin>1024)continue;
-                const auto table=Read(begin,end-begin);std::vector<int> sizes;
-                for(size_t i=0;i<table.size();i+=4)sizes.push_back(table[i]);
-                std::vector<uint32_t> values(count);memcpy(values.data(),entry.raw.data(),4*count);
-                std::vector<PaletteData::Transformation> geometry(rules.size());
-                for(size_t i=0;i<rules.size();++i)geometry[i].fills=rules[i].fills;
-                std::vector<::ColorFills::Row> rows;
-                for(const auto& fill:PaletteData::AssignFillRows(geometry,(int)sizes.size())) {
-                    const auto& rule=rules[fill.rule];
-                    if(!rule.enabled || rule.mode==TransformMode::NormalPreview)continue;
-                    const auto& fillColors=rule.fills.at(fill.band);
-                    ::ColorFills::Row row;row.band=fill.band;row.row=fill.row;
-                    row.rgb=PaletteTextureMatch::Build(fillColors,{(int)fillColors.size()}).at(0);
-                    rows.push_back(row);
-                }
-                entry.input.expected=std::make_shared<const PaletteTextureMatch::Rows>(PaletteTextureMatch::Build(values,sizes));
-                entry.input.rows=std::move(rows);
-            }
-            input[slot]=entry.input;
-        }catch(...) {input[slot]=::ColorFills::SlotInput{};cache[slot]=Cache{};}
+            PaletteData::VisitFillRows(rules,(int)c.bands,[&](PaletteData::FillRow fill){
+                const auto& rule=rules[fill.rule];
+                if(!rule.enabled || rule.mode==TransformMode::NormalPreview)return;
+                const auto& values=rule.fills.at(fill.band);
+                c.rows[c.used++]={fill.band,fill.row,PaletteTextureMatch::Gradient(values.data(),(int)values.size())};
+            });
+        }catch(...){c.used=0;continue;}
+        memcpy(c.colors.data(),scratch.data(),4*c.count);
+        c.palette=palette;c.key=key;c.revision=revision;dirty=true;
+    }
+    if(!dirty)return;
+    std::array<::ColorFills::SlotInput,6> input{};
+    for(size_t i=0;i<cache.size();++i) {
+        const auto& c=cache[i];
+        if(c.palette)input[i]={{c.expected.data(),c.bands},{c.rows.data(),c.used}};
     }
     ::ColorFills::Update(input);
 }

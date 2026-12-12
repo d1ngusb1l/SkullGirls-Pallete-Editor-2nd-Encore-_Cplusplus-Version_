@@ -19,12 +19,18 @@ inline void RedirectPut(unsigned char* bytes,uint32_t value) {
 // 255 in rule order (disabled rules included, so enabling a rule never moves another fill), and
 // becomes an ordinary redirect "band -> spare row". The DLL paints the fill colors into that row.
 struct FillRow { int rule=-1,band=0,row=0; };
-inline std::vector<FillRow> AssignFillRows(const std::vector<Transformation>& rules,int bandCount) {
-    std::vector<FillRow> result;int next=255;
+template<class Rules,class Visitor>
+inline void VisitFillRows(const Rules& rules,int bandCount,Visitor visit) {
+    int next=255;
     for(int i=0;i<(int)rules.size();++i)for(const auto& fill:rules[i].fills) {
         if(bandCount<1 || bandCount>256 || next<bandCount)throw std::runtime_error("Too many color fills: this palette has "+std::to_string(bandCount>=1 && bandCount<=256?256-bandCount:0)+" spare color rows.");
-        result.push_back({i,fill.first,next--});
+        visit(FillRow{i,fill.first,next--});
     }
+}
+
+inline std::vector<FillRow> AssignFillRows(const std::vector<Transformation>& rules,int bandCount) {
+    std::vector<FillRow> result;
+    VisitFillRows(rules,bandCount,[&](FillRow row){result.push_back(row);});
     return result;
 }
 // Native records first, then static links, then disjoint conditional rules.

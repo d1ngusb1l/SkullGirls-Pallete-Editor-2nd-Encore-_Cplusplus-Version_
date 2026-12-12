@@ -1,7 +1,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
-#include <memory>
+#include <span>
 #include <vector>
 #include "PaletteTextureMatch.h"
 
@@ -20,13 +20,11 @@ struct Row {
 };
 struct SlotInput {
     // Expected band rows of the slot's palette texture, used to find which texture is its own.
-    std::shared_ptr<const PaletteTextureMatch::Rows> expected;
-    std::vector<Row> rows;               // empty: nothing to paint for this slot
-    bool operator==(const SlotInput&) const=default;
+    std::span<const std::array<uint32_t,16>> expected;
+    std::span<const Row> rows;
 };
-// Render thread. Update only when the input changes; Tick once per frame.
+// Views point into stable slot storage. Publish after a change on the render thread.
 void Update(const std::array<SlotInput,6>& input);
-void Tick();
 void Clear();
 void ReleaseDevice();
 // True when some slot paints this palette-texture row. Palette ownership checks that scan every

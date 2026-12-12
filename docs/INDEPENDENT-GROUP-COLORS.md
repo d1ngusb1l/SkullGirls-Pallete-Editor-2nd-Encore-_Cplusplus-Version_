@@ -31,21 +31,22 @@ The sprite viewer simulates fills as extra bands after the real ones.
 
 ## Performance
 
-- No applied palette has a fill: one integer comparison per frame in
-  `AdvancedPalette::PushColorFills` and one boolean test per draw.
-- With fills: the owning slot's colors are read once per frame (as line effects do)
-  and its rows rebuilt only when its colors, palette or rules change. Per draw: one
-  `GetTexture(1)` and a map lookup. Per palette texture and frame: one read-only lock
-  to compare the painted rows. A write lock happens only when a row is missing or
-  stale (first use, a game rebuild of the texture, a color or opacity edit).
-- Texture ownership (which slot a palette texture belongs to) is rechecked every
-  250 ms against the slot's expected band rows, 90% of rows required, as line effects.
+- Without fills the draw hook exits immediately. With fills, slot data and
+  texture identities use fixed storage. The render hook performs no file I/O.
+- Palette switches and assignment changes invalidate cached inputs. The DLL
+  checks live colors and managed texture contents every 100 ms because the
+  game can rebuild a texture in place. A rebuild may briefly show through
+  until the next check. Only changed palette inputs rebuild gradients.
+- Texture ownership requires a match on at least 90% of nonempty band rows.
+  A write lock is taken only for a missing or stale fill. The spare row
+  inherits the source group's alpha and lighting bits.
 
 ## Compatibility
 
 - Files without fills save exactly as before (same schema versions, no `fills` key).
 - Older editors reject V11 files with "Invalid palette version" instead of silently
-  dropping the fills.
+  dropping the fills. Use **Export legacy colors only** to share base colors
+  with those builds. This separate export omits effects.
 - The native table keeps its original records first; fills only add records.
 - The standalone EXE edits, saves and loads fills but does not install their
   records: it cannot paint the spare rows, and a redirect to an unpainted row would
@@ -59,19 +60,24 @@ The sprite viewer simulates fills as extra bands after the real ones.
   not show on trail afterimages (the same as links).
 - Fill colors change RGB only; the group keeps its own alpha.
 
-## In-game checks still required
+## Verification
 
-These are code-based conclusions for build 26588330; nothing here has been run in a
-match yet.
+On December 12, 2026, the Win32 validation build from #29 loaded a V11 palette
+in offline Training. P1 Parasoul on palette 1 had a bright green ATTACK fill
+on hair (band 2). The player saw green only during attacks. The texture watch
+recorded s1 row 255 as `7f00ff00` and repeated s2 row 2 transitions between
+`00000000` and `00ffff00`. This confirms the native updater accepts row 255
+beyond Parasoul's 47 bands.
 
-1. The native palette updater must accept a redirect destination past the band count
-   without reading that band's color data. Check: apply a fill rule (for example
-   ATTACK, hair set to green), attack in Training, and confirm the hair turns green
-   only while attacking, with no crash. A `feature-watch` run should show the hair
-   row with green channel 255 while active.
-2. Spare rows must survive or be repainted after the game rebuilds the palette
-   texture: change a color in the editor while the rule is active and confirm the
-   fill stays.
-3. Partial shades, Save/Load/Auto-load of a V11 file, tag-out and return, mirror
-   matches (two fighters on one palette), a new match and a display-mode change.
-4. Line effects linked to a fill-only rule switch with the fill.
+After that check the renderer changed to fixed storage and periodic validation.
+Run `g++ -std=c++20 tests/ColorFillTextureTests.cpp -o build/fill-test.exe`
+and run the resulting binary to test the draw hook with padded rows, unchanged
+frames, a texture rebuild, device reset, alpha changes and an ownership mismatch.
+
+## Remaining in-game checks
+
+- Repeat the attack check with the optimized build and change a color while
+  the rule is active. Check for visible delay after a texture rebuild.
+- Check partial shades, save/load, tag-out and return, mirror matches,
+  a new match and a display-mode change.
+- Check line effects linked to a fill-only rule.

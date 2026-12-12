@@ -1,11 +1,9 @@
 // Included once, by the D3D9 proxy translation unit. Interface: ColorFills.h.
 // Keeps each fighter's color-fill rows painted in its palette texture (s1, 16 x 256, managed).
 //
-// Cost: nothing while no applied palette has a fill. Otherwise, per draw: one GetTexture and a
-// map lookup; per palette texture and frame: one read-only lock of a few rows, and a write lock
-// only when a painted row is missing or stale (first use, game rebuild, color or opacity edit).
-// Ownership (which slot a texture belongs to) is rechecked every 250 ms, like line effects.
-#include <map>
+// A fixed cache bounds draw work. Managed textures can be rewritten directly by the
+// game, so revalidate periodically even when editor inputs have not changed.
+#include <algorithm>
 #include "ColorFills.h"
 
 namespace ColorFills {
@@ -15,11 +13,9 @@ namespace detail {
 inline std::array<SlotInput,6> slots;
 inline bool anyRows=false;
 inline std::array<bool,256> spareRows{};
-inline uint64_t frame=0;
-struct TextureState {uint64_t frame=0;ULONGLONG checked=0,seen=0;int slot=-1;};
-inline std::map<IDirect3DBaseTexture9*,TextureState> textures;  // identity only, pruned when unused
-inline ULONGLONG nextPrune=0;
-
+struct TextureState {IDirect3DBaseTexture9* key=nullptr;ULONGLONG nextCheck=0;};
+inline std::array<TextureState,64> textures{};
+inline size_t replaceIndex=0;
 inline IDirect3DTexture9* PaletteTexture(IDirect3DBaseTexture9* base) {
     if(!base || base->GetType()!=D3DRTYPE_TEXTURE)return nullptr;
     auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
@@ -32,7 +28,7 @@ inline const DWORD* Line(const D3DLOCKED_RECT& lock,int row) {
 }
 // At least 90% of the slot's nonempty band rows match (as line effects), so a rainbow band or a
 // live edit in progress does not lose ownership. Spare rows are past the expected rows.
-inline bool Owns(const D3DLOCKED_RECT& lock,const PaletteTextureMatch::Rows& expected) {
+inline bool Owns(const D3DLOCKED_RECT& lock,std::span<const std::array<uint32_t,16>> expected) {
     size_t rows=0,hits=0;
     for(size_t row=1;row<expected.size() && row<256;++row) {
         const auto& e=expected[row];
@@ -47,22 +43,22 @@ inline int Resolve(const D3DLOCKED_RECT& lock) {
     int match=-1;
     for(int i=0;i<static_cast<int>(slots.size());++i) {
         const auto& slot=slots[i];
-        if(slot.rows.empty() || !slot.expected || !Owns(lock,*slot.expected))continue;
+        if(slot.rows.empty() || slot.expected.empty() || !Owns(lock,slot.expected))continue;
         if(match<0){match=i;continue;}
-        if(slots[match].rows!=slot.rows)return -1;   // identical palettes with different fills
+        if(!std::equal(slots[match].rows.begin(),slots[match].rows.end(),slot.rows.begin(),slot.rows.end()))return -1;   // identical palettes with different fills
     }
     return match;
 }
 // A spare row takes the fill's colors and its source row's alpha (opacity and lighting flag).
 inline DWORD Expected(const DWORD* source,const Row& row,int x) {return (source[x]&0xff000000u)|(row.rgb[x]&0x00ffffffu);}
-inline bool Painted(const D3DLOCKED_RECT& lock,const std::vector<Row>& rows) {
+inline bool Painted(const D3DLOCKED_RECT& lock,std::span<const Row> rows) {
     for(const auto& row:rows) {
         const DWORD* source=Line(lock,row.band);const DWORD* target=Line(lock,row.row);
         for(int x=0;x<16;++x)if(target[x]!=Expected(source,row,x))return false;
     }
     return true;
 }
-inline void Paint(const D3DLOCKED_RECT& lock,const std::vector<Row>& rows) {
+inline void Paint(const D3DLOCKED_RECT& lock,std::span<const Row> rows) {
     for(const auto& row:rows) {
         const DWORD* source=Line(lock,row.band);
         auto* target=const_cast<DWORD*>(Line(lock,row.row));
@@ -73,29 +69,19 @@ inline void Paint(const D3DLOCKED_RECT& lock,const std::vector<Row>& rows) {
 
 void Update(const std::array<SlotInput,6>& input) {
     using namespace detail;
-    if(input==slots)return;
-    slots=input;textures.clear();   // spareRows only grows until Clear: painted rows outlive their rule
-    anyRows=std::any_of(slots.begin(),slots.end(),[](const SlotInput& slot){return !slot.rows.empty() && slot.expected;});
+    slots=input;textures={};   // spareRows only grows until Clear: painted rows outlive their rule
+    anyRows=std::any_of(slots.begin(),slots.end(),[](const SlotInput& slot){return !slot.rows.empty() && !slot.expected.empty();});
     for(const auto& slot:slots)for(const auto& row:slot.rows)if(row.row>=0 && row.row<256)spareRows[row.row]=true;
-}
-
-void Tick() {
-    using namespace detail;
-    ++frame;
-    const auto now=GetTickCount64();
-    if(now<nextPrune)return;
-    nextPrune=now+1000;
-    for(auto it=textures.begin();it!=textures.end();)it=now-it->second.seen>2000?textures.erase(it):std::next(it);
 }
 
 void Clear() {
     using namespace detail;
-    slots={};anyRows=false;textures.clear();spareRows={};
+    slots={};anyRows=false;textures={};spareRows={};
 }
 
 bool SpareRow(int row) {return row>=0 && row<256 && detail::spareRows[row];}
 
-void ReleaseDevice() {detail::textures.clear();}
+void ReleaseDevice() {detail::textures={};}
 
 // Before each draw: make sure the bound palette texture's spare rows hold its slot's fills.
 inline void Prepare(IDirect3DDevice9* device) {
@@ -103,25 +89,26 @@ inline void Prepare(IDirect3DDevice9* device) {
     if(!anyRows)return;
     ComPtr<IDirect3DBaseTexture9> base;
     if(FAILED(device->GetTexture(1,base.GetAddressOf())) || !base)return;
-    auto& state=textures[base.Get()];
-    if(state.frame==frame)return;
     const auto now=GetTickCount64();
-    state.frame=frame;state.seen=now;
-    const bool recheck=!state.checked || now-state.checked>=250;
-    if(!recheck && state.slot<0)return;
+    auto* state=static_cast<TextureState*>(nullptr);
+    for(auto& entry:textures)if(entry.key==base.Get()){state=&entry;break;}
+    if(state && now<state->nextCheck)return;
+    if(!state)state=&textures[replaceIndex++%textures.size()];
+    *state={base.Get(),now+100};
     IDirect3DTexture9* texture=PaletteTexture(base.Get());
-    if(!texture){state.checked=now;state.slot=-1;return;}
+    if(!texture)return;
+    int slot=-1;
     D3DLOCKED_RECT lock{};
     if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return;
     bool paint=false;
     if(lock.pBits && lock.Pitch>=64) {
-        if(recheck){state.checked=now;state.slot=Resolve(lock);}
-        paint=state.slot>=0 && !Painted(lock,slots[state.slot].rows);
+        slot=Resolve(lock);
+        paint=slot>=0 && !Painted(lock,slots[slot].rows);
     }
     texture->UnlockRect(0);
     if(!paint)return;
     if(FAILED(texture->LockRect(0,&lock,nullptr,0)))return;
-    if(lock.pBits && lock.Pitch>=64)Paint(lock,slots[state.slot].rows);
+    if(lock.pBits && lock.Pitch>=64)Paint(lock,slots[slot].rows);
     texture->UnlockRect(0);
 }
 }
