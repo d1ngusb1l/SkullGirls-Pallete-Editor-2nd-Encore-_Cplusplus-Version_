@@ -3,6 +3,10 @@
 #include <string_view>
 #include <map>
 #include "LiveOverlays.h"
+namespace LineEffects {
+bool HasLocalOverlay();
+IDirect3DTexture9* LocalOverlay(IDirect3DDevice9*,IDirect3DBaseTexture9*,bool);
+}
 #include "DrawStateSnapshot.h"
 #include "../../../PalleteEditor/Data/PaletteDocument.h"
 
@@ -126,25 +130,35 @@ namespace RendererTrace::OverlayDrawValidation {
 
 template<class Draw>
 HRESULT Run(IDirect3DDevice9* device,Draw draw) {
-    if(!captureSlot && !deadline && !LiveOverlays::Busy() && LiveOverlays::effects.empty() && !LiveOverlays::WatchingVisibility())return draw();
+    const bool custom=LineEffects::HasLocalOverlay();
+    if(!custom && !captureSlot && !deadline && !LiveOverlays::Busy() && LiveOverlays::effects.empty() && !LiveOverlays::WatchingVisibility())return draw();
     ComPtr<IDirect3DBaseTexture9> currentFeature, overlay, currentPalette;
     if(FAILED(device->GetTexture(1,currentPalette.GetAddressOf())) || !currentPalette)return draw();
     if(FAILED(device->GetTexture(2,currentFeature.GetAddressOf())) || !currentFeature ||
        FAILED(device->GetTexture(3,overlay.GetAddressOf())))return draw();
     const auto* live=LiveOverlays::Find(currentFeature.Get(),overlay.Get(),currentPalette.Get());
-    if(!live && !LiveOverlays::Busy() && !LiveOverlays::WatchingVisibility() &&
+    if(!custom && !live && !LiveOverlays::Busy() && !LiveOverlays::WatchingVisibility() &&
         (captureSlot ? Pointer(currentFeature.Get())!=targetFeature : currentFeature.Get()!=feature.Get()))return draw();
     ComPtr<IDirect3DPixelShader9> shader;
     UINT size=0;
     if(FAILED(device->GetPixelShader(shader.GetAddressOf())) || !shader ||
-       FAILED(shader->GetFunction(nullptr,&size)) || size!=10812)return draw();
+       FAILED(shader->GetFunction(nullptr,&size)) || (size!=10812 && !(custom && size==7592)))return draw();
     auto target=targetShaders.find(shader.Get());
     if(target==targetShaders.end()) {
         std::vector<unsigned char> bytes(size);
-        const bool matches=SUCCEEDED(shader->GetFunction(bytes.data(),&size)) && Identity(bytes)=="4f2d54bdda78e7fd";
+        const bool matches=SUCCEEDED(shader->GetFunction(bytes.data(),&size)) && Identity(bytes)==(size==7592?"f2ea7116985d8e29":"4f2d54bdda78e7fd");
         target=targetShaders.emplace(shader.Get(),matches).first;
     }
     if(!target->second)return draw();
+    const auto single=[&]() {
+        if(!custom || !overlay || LiveOverlays::Busy())return draw();
+        auto* image=LineEffects::LocalOverlay(device,currentPalette.Get(),false);
+        if(!image || FAILED(device->SetTexture(3,image)))return draw();
+        const auto result=draw();
+        device->SetTexture(3,overlay.Get());
+        return result;
+    };
+    if(size==7592)return single();
     LiveOverlays::RecordPalette(currentPalette.Get());
     LiveOverlays::Observe(currentFeature,overlay,currentPalette.Get());
     if(captureSlot && Pointer(currentFeature.Get())==targetFeature) {
@@ -156,8 +170,13 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
         captureSlot=0;
         return draw();
     }
-    if(!live && (currentFeature.Get()!=feature.Get() || overlay.Get()!=first.Get() || GetTickCount64()>=deadline))return draw();
+    if(!live && (currentFeature.Get()!=feature.Get() || overlay.Get()!=first.Get() || GetTickCount64()>=deadline)) return single();
     auto* secondTexture=live?live->secondary.Get():second.Get();
+    IDirect3DBaseTexture9* primary=live?live->primary.Get():nullptr;
+    if(custom && live) {
+        if(auto* image=LineEffects::LocalOverlay(device,currentPalette.Get(),false))primary=image;
+        if(auto* image=LineEffects::LocalOverlay(device,currentPalette.Get(),true))secondTexture=image;
+    }
     auto* selector=live?live->bands.Get():bandMap.Get();
     auto* shaderOverride=live?live->shader.Get():replacement.Get();
     // Save exactly what is set below: s3-s5 textures, s4 and s5 sampler states and the pixel shader.
@@ -165,7 +184,7 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(!state.Texture(3) || !state.Texture(4) || !state.Texture(5) || !state.Samplers(4) ||
        !state.Sampler(5,D3DSAMP_MINFILTER) || !state.Sampler(5,D3DSAMP_MAGFILTER) ||
        !state.Sampler(5,D3DSAMP_MIPFILTER) || !state.Sampler(5,D3DSAMP_SRGBTEXTURE) || !state.PixelShader())return draw();
-    if(live && FAILED(device->SetTexture(3,live->primary.Get()))){state.Restore();return draw();}
+    if(live && FAILED(device->SetTexture(3,primary))){state.Restore();return draw();}
     for(auto setting:{D3DSAMP_ADDRESSU,D3DSAMP_ADDRESSV,D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER,D3DSAMP_SRGBTEXTURE}) {
         DWORD value=0;
         if(FAILED(device->GetSamplerState(3,setting,&value)) || FAILED(device->SetSamplerState(4,setting,value))) {

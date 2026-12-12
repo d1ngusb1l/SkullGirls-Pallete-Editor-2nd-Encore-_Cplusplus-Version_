@@ -21,7 +21,7 @@ constexpr UINT kTrailShaderSize=3256;
 constexpr const char* kTrailShader="bd9652e9a6b70540";
 inline std::array<SlotInput,6> slots;
 inline bool anyEffect=false;
-struct Owner {ULONGLONG checked=0;std::optional<PaletteData::SuperShadow> effect;};
+struct Owner {ULONGLONG checked=0;std::optional<PaletteData::SuperShadow> effect;std::string localTexture;};
 inline std::map<IDirect3DBaseTexture9*,Owner> owners;       // identity only; rechecked every 250 ms
 inline std::map<IDirect3DPixelShader9*,bool> trailShaders;  // cleared with device resources
 inline std::map<std::string,ComPtr<IDirect3DTexture9>> textures;
@@ -61,26 +61,27 @@ inline bool Contains(const std::vector<uint32_t>& texels,uint32_t color,bool swa
     return false;
 }
 
-inline std::optional<PaletteData::SuperShadow> ResolveOwner(IDirect3DBaseTexture9* palette) {
+inline const Owner& ResolveOwner(IDirect3DBaseTexture9* palette) {
     auto& owner=owners[palette];
     const auto now=GetTickCount64();
-    if(owner.checked && now-owner.checked<250)return owner.effect;
-    owner.checked=now;owner.effect.reset();
+    if(owner.checked && now-owner.checked<250)return owner;
+    owner.checked=now;owner.effect.reset();owner.localTexture.clear();
     const auto texels=ReadPalette(palette);
-    if(!texels)return std::nullopt;
+    if(!texels)return owner;
     bool matched=false,conflict=false;
     std::optional<PaletteData::SuperShadow> effect;
+    std::string localTexture;
     for(const auto& slot:slots) {
         if(!slot.present)continue;
         bool match=false;
         for(bool swap:{false,true})
             if(Contains(*texels,slot.shadow1,swap) && Contains(*texels,slot.shadow2,swap)){match=true;break;}
         if(!match)continue;
-        if(!matched){effect=slot.effect;matched=true;}
-        else if(effect!=slot.effect)conflict=true;
+        if(!matched){effect=slot.effect;localTexture=slot.localTexture;matched=true;}
+        else if(effect!=slot.effect || localTexture!=slot.localTexture)conflict=true;
     }
-    if(!conflict)owner.effect=effect;
-    return owner.effect;
+    if(!conflict){owner.effect=effect;owner.localTexture=localTexture;}
+    return owner;
 }
 
 inline bool IsTrailShader(IDirect3DDevice9* device) {
@@ -122,8 +123,12 @@ inline IDirect3DTexture9* Table(IDirect3DDevice9* device,bool texture,bool hue) 
     return table.Get();
 }
 
-inline bool Bind(IDirect3DDevice9* device,const PaletteData::SuperShadow& effect) {
-    IDirect3DTexture9* overlay=Texture(device,effect.texture);
+// A local custom texture replaces the effect's built-in texture only when the effect has one; the
+// built-in texture is drawn while the custom one loads or if it fails.
+inline bool Bind(IDirect3DDevice9* device,const PaletteData::SuperShadow& effect,const std::string& localTexture) {
+    IDirect3DTexture9* overlay=nullptr;
+    if(!effect.texture.empty() && !localTexture.empty())overlay=LocalTextures::Texture(device,localTexture);
+    if(!overlay)overlay=Texture(device,effect.texture);
     if(!effect.texture.empty() && !overlay)return false;
     const bool hue=effect.hueDegrees!=0 || effect.hueSpeed!=0;
     IDirect3DTexture9* table=Table(device,overlay!=nullptr,hue);
@@ -159,7 +164,7 @@ void Update(const std::array<SlotInput,6>& input) {
     bool changed=false;
     for(size_t i=0;i<input.size();i++) {
         const auto& a=slots[i];const auto& b=input[i];
-        if(a.present!=b.present || a.shadow1!=b.shadow1 || a.shadow2!=b.shadow2 || a.effect!=b.effect)changed=true;
+        if(a.present!=b.present || a.shadow1!=b.shadow1 || a.shadow2!=b.shadow2 || a.effect!=b.effect || a.localTexture!=b.localTexture)changed=true;
     }
     slots=input;
     if(changed)owners.clear();
@@ -189,13 +194,13 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(!anyEffect || !IsTrailShader(device))return draw();
     ComPtr<IDirect3DBaseTexture9> palette;
     if(FAILED(device->GetTexture(1,palette.GetAddressOf())) || !palette)return draw();
-    const auto effect=ResolveOwner(palette.Get());
-    if(!effect)return draw();
+    const auto& owner=ResolveOwner(palette.Get());
+    if(!owner.effect)return draw();
     // Save exactly what Bind sets: s2/s3 textures and sampler states, c4-c8 and c9-c10.
     DrawStateSnapshot state(device);
     if(!state.Texture(2) || !state.Texture(3) || !state.Samplers(2) || !state.Samplers(3) ||
        !state.PixelConstants(4,5) || !state.PixelConstants(9,2))return draw();
-    if(!Bind(device,*effect)){state.Restore();return draw();}
+    if(!Bind(device,*owner.effect,owner.localTexture)){state.Restore();return draw();}
     const auto result=draw();
     state.Restore();
     return result;

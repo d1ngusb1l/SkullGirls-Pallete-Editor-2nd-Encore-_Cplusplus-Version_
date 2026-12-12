@@ -89,8 +89,9 @@ HMONITOR WINAPI IDirect3D9Proxy::GetAdapterMonitor(UINT Adapter){
 HRESULT WINAPI IDirect3D9Proxy::CreateDevice(UINT Adapter, D3DDEVTYPE DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS* pPresentationParameters, IDirect3DDevice9** ppReturnedDeviceInterface){
 	IDirect3DDevice9Proxy* tmp;
 	//Recall original function
-	HRESULT hres = origIDirect3D9->CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags, pPresentationParameters, ppReturnedDeviceInterface);
+	HRESULT hres = origIDirect3D9->CreateDevice(Adapter, DeviceType, hFocusWindow, BehaviorFlags | D3DCREATE_MULTITHREADED, pPresentationParameters, ppReturnedDeviceInterface);
 
+	if(FAILED(hres))return hres;
 	//Create fake for the device, using original device.
 	tmp = new IDirect3DDevice9Proxy(*ppReturnedDeviceInterface);
 

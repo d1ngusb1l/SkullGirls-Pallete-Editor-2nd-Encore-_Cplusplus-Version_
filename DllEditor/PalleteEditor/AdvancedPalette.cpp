@@ -32,6 +32,7 @@ struct GroupColorGroup {
 #include "DirectXWrapper/LiveOverlays.h"
 #include "DirectXWrapper/TrailShadowEffects.h"
 #include "DirectXWrapper/LineEffects.h"
+#include "LocalTextures/LocalTextures.h"
 #ifdef SGPE_DLL_VALIDATION
 void CancelOverlayDrawPreview();
 #endif
@@ -95,9 +96,29 @@ SlotActors ReadSlotActors(const std::vector<DWORD>& current) {
     }
     return actors;
 }
+// Character identifiers per slot, read only while local custom textures have choices.
+using SlotNames=std::array<std::string,6>;
+SlotNames ReadSlotNames(const SlotActors& actors) {
+    SlotNames names{};
+    if(!LocalTextures::HasBindings())return names;
+    for(int slot=0;slot<6;slot++) {
+        if(!actors[slot].valid)continue;
+        try {
+            const auto name=OverlayEditor::Read(actors[slot].actor+0x310,16);
+            const auto end=std::find(name.begin(),name.end(),0);
+            if(end!=name.end())names[slot].assign(name.begin(),end);
+        }catch(...) {}
+    }
+    return names;
+}
+// Local custom texture for a slot's live palette, lower case (the draw path's lookup key), or empty.
+std::string LocalTexture(const SlotNames& names,const SlotActors& actors,int slot,LocalTextures::Target target) {
+    if(names[slot].empty())return {};
+    return LocalTextureFiles::Lower(LocalTextures::Binding(names[slot],actors[slot].number,target));
+}
 // Every frame: each slot's live shadow colors (trail ownership) and its applied trail effect,
 // keyed like OverlayEditor::SuperShadowKey so palette switches take effect immediately.
-void PushTrailEffects(const SlotActors& actors) {
+void PushTrailEffects(const SlotActors& actors,const SlotNames& names) {
     using namespace OverlayEditor;
     std::array<TrailShadowEffects::SlotInput,6> input{};
     for(int slot=0;slot<6;slot++) {
@@ -112,13 +133,14 @@ void PushTrailEffects(const SlotActors& actors) {
             value.shadow1=Word(shadow);value.shadow2=Word(shadow+4);value.present=true;
             const auto found=superShadowAssignments.find(entry);
             if(found!=superShadowAssignments.end())value.effect=found->second;
+            value.localTexture=LocalTexture(names,actors,slot,LocalTextures::Target::Trail);
         }catch(...) {input[slot]=TrailShadowEffects::SlotInput{};}
     }
     TrailShadowEffects::Update(input);
 }
 // Every frame: each slot's palette colors (line-effect ownership) and applied line effect, keyed
 // like OverlayEditor::LineEffectsKey. The color set is rebuilt only when the colors change.
-void PushLineEffects(const SlotActors& actors) {
+void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
     using namespace OverlayEditor;
     struct Cache {std::vector<unsigned char> raw;std::shared_ptr<const ::LineEffects::ColorSet> colors;};
     static std::array<Cache,6> cache;
@@ -147,6 +169,15 @@ void PushLineEffects(const SlotActors& actors) {
             const DWORD key=Word(palette+0x38)+4*number;
             const auto found=lineEffectAssignments.find(key);
             if(found!=lineEffectAssignments.end())value.effect=found->second;
+            value.localTexture=LocalTexture(names,actors,slot,LocalTextures::Target::Lines);
+            if(!names[slot].empty()) {
+                const DWORD table=Word(palette+0x14);
+                const DWORD header=table+12*number;
+                if(table && Word(header) && Word(header+4)>Word(header)) {
+                    value.primary=LocalTexture(names,actors,slot,LocalTextures::Target::Primary);
+                    value.secondary=LocalTexture(names,actors,slot,LocalTextures::Target::Secondary);
+                }
+            }
             // Rule-linked effects: refresh rule geometry (first link, shades) every 250 ms.
             static std::array<std::pair<ULONGLONG,std::vector<::LineEffects::RuleInput>>,6> ruleCache{};
             const auto ruleLines=ruleLineAssignments.find(key);
@@ -354,8 +385,9 @@ void Tick() {
             Sync();
         }
         const auto actors=ReadSlotActors(current);
-        PushTrailEffects(actors);
-        PushLineEffects(actors);
+        const auto names=ReadSlotNames(actors);
+        PushTrailEffects(actors,names);
+        PushLineEffects(actors,names);
         auto now=GetTickCount64();if(now<nextCheck)return;nextCheck=now+250;
 #ifdef SGPE_DLL_VALIDATION
         if(!LiveOverlays::Busy() && TickOverlayProbe())return;
@@ -560,6 +592,8 @@ void DrawSuperShadow(const Character& c) {
         ImGui::TextWrapped("%s",summary.c_str());
         const auto error=TrailShadowEffects::TextureError(applied->texture);
         if(!error.empty())ImGui::TextWrapped("Texture could not be loaded: %s",error.c_str());
+        const auto local=LocalTextures::Binding(c.Char_Name,c.Current_Pallete_Num,LocalTextures::Target::Trail);
+        if(!local.empty() && !applied->texture.empty())ImGui::TextDisabled("On this PC: custom texture %s (see Custom textures).",local.c_str());
     } else ImGui::TextDisabled("No trail effect on this palette.");
     if(changed && applied)ImGui::TextDisabled("Unapplied changes.");
 }
@@ -660,8 +694,82 @@ void DrawLineEffects(const Character& c) {
         if(!shaderError.empty())ImGui::TextWrapped("Line effects cannot be drawn: %s",shaderError.c_str());
         const auto textureError=::LineEffects::TextureError(applied->texture);
         if(!textureError.empty())ImGui::TextWrapped("Texture could not be loaded: %s",textureError.c_str());
+        const auto local=LocalTextures::Binding(c.Char_Name,c.Current_Pallete_Num,LocalTextures::Target::Lines);
+        if(!local.empty() && !applied->texture.empty())ImGui::TextDisabled("On this PC: custom texture %s (see Custom textures).",local.c_str());
     } else ImGui::TextDisabled(target.empty()?"No base line effect on this palette.":"No line effect for this rule.");
     if(changed && applied)ImGui::TextDisabled("Unapplied changes.");
+}
+// Local custom textures: an explicit, off-by-default option. Choices are per character, palette
+// number and target, kept in the local settings only. Palette files keep their built-in textures.
+void DrawCustomTextureChoice(const Character& c,LocalTextures::Target target,const char* label,
+    const std::string& builtIn,const char* builtInMissing) {
+    const auto& catalog=LocalTextures::Available();
+    const auto chosen=LocalTextures::Binding(c.Char_Name,c.Current_Pallete_Num,target);
+    ImGui::PushID(label);
+    if(ImGui::BeginCombo(label,chosen.empty()?"Built-in (palette's own)":chosen.c_str())) {
+        if(ImGui::Selectable("Built-in (palette's own)",chosen.empty()))
+            try {LocalTextures::SetBinding(c.Char_Name,c.Current_Pallete_Num,target,"");}catch(const std::exception& e){Status=e.what();}
+        for(const auto& name:catalog.names)
+            if(ImGui::Selectable(name.c_str(),LocalTextureFiles::Lower(name)==LocalTextureFiles::Lower(chosen)))
+                try {LocalTextures::SetBinding(c.Char_Name,c.Current_Pallete_Num,target,name);}catch(const std::exception& e){Status=e.what();}
+        ImGui::EndCombo();
+    }
+    if(!chosen.empty()) {
+        ImGui::SameLine();
+        if(ImGui::Button("Clear"))
+            try {LocalTextures::SetBinding(c.Char_Name,c.Current_Pallete_Num,target,"");}catch(const std::exception& e){Status=e.what();}
+        if(builtIn.empty())ImGui::TextDisabled("%s",builtInMissing);
+        else {
+            const auto status=LocalTextures::Status(chosen);
+            if(status=="Ready")ImGui::TextDisabled("Showing %s here. Others see %s.",chosen.c_str(),builtIn.c_str());
+            else if(status=="Loading" || status.empty())ImGui::TextDisabled("Loading %s...",chosen.c_str());
+            else ImGui::TextWrapped("%s could not be used: %s Showing %s instead.",chosen.c_str(),status.c_str(),builtIn.c_str());
+        }
+    }
+    ImGui::PopID();
+}
+void DrawCustomTextures(const Character& c) {
+    if(!ImGui::CollapsingHeader("Custom textures (this PC only)"))return;
+    ImGui::TextWrapped("Use your own PNG or DDS images in place of a palette's built-in overlay, line or trail texture. "
+        "They only show on this PC: saved and shared palettes keep the built-in texture, so everyone else sees that.");
+    bool enabled=LocalTextures::Enabled();
+    if(ImGui::Checkbox("Use custom textures",&enabled)) {
+        LocalTextures::SetEnabled(enabled);
+        Status=enabled?"Custom textures turned on.":"Custom textures turned off. All custom texture choices were cleared.";
+    }
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Turning this off clears every custom texture choice and unloads the images.");
+    if(!enabled)return;
+    const auto folder=LocalTextureFiles::Utf8(LocalTextures::Folder());
+    ImGui::TextWrapped("Folder: %s",folder.c_str());
+    ImGui::TextDisabled("PNG, or DDS saved as DXT5. Sides must be powers of two up to 2048 (such as 512 x 512). Up to 16 MB.");
+    const auto& catalog=LocalTextures::Available();
+    ImGui::BeginDisabled(catalog.scanning);
+    if(ImGui::Button("Rescan folder"))LocalTextures::Rescan();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if(ImGui::Button("Open folder"))ShellExecuteW(nullptr,L"open",LocalTextures::Folder().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+    if(catalog.scanning)ImGui::TextDisabled("Reading the folder...");
+    else if(!catalog.error.empty())ImGui::TextWrapped("%s",catalog.error.c_str());
+    else if(catalog.names.empty())ImGui::TextDisabled("No usable images in the folder yet. Add some, then click Rescan folder.");
+    for(const auto& [file,reason]:catalog.skipped)ImGui::TextDisabled("Skipped %s: %s",file.c_str(),reason.c_str());
+    ImGui::Separator();
+    ImGui::Text("%s, palette %d",c.Char_Name.c_str(),c.Current_Pallete_Num+1);
+    const auto applied=OverlayEditor::CapturePalette(c);
+    DrawCustomTextureChoice(c,LocalTextures::Target::Primary,"Primary overlay",applied.overlay?applied.overlay->texture:"",
+        "Apply a built-in overlay first.");
+    DrawCustomTextureChoice(c,LocalTextures::Target::Secondary,"Secondary overlay",applied.secondOverlay?applied.secondOverlay->texture:"",
+        "Apply a second built-in overlay first.");
+    const auto lines=OverlayEditor::AppliedLineEffects(c);
+    std::string lineTexture=lines?lines->texture:"";
+    if(lineTexture.empty())for(const auto& [id,effect]:OverlayEditor::AppliedRuleLineEffects(c))if(!effect.texture.empty()){lineTexture=effect.texture;break;}
+    DrawCustomTextureChoice(c,LocalTextures::Target::Lines,"Line texture",lineTexture,
+        "Shows once this palette has a line effect with a texture (that texture is what others see).");
+    const auto trail=OverlayEditor::AppliedSuperShadow(c);
+    DrawCustomTextureChoice(c,LocalTextures::Target::Trail,"Trail texture",trail?trail->texture:"",
+        "Shows once this palette has a super-shadow trail effect with a texture (that texture is what others see).");
+    if(LocalTextures::HasBindings() && ImGui::Button("Clear all custom textures")) {
+        LocalTextures::ClearAll();Status="All custom texture choices were cleared.";
+    }
 }
 }
 void Draw() {
@@ -685,6 +793,7 @@ void Draw() {
         // Own ID scopes: their labels (e.g. "Rainbow") must not collide with other Advanced panels.
         ImGui::PushID("SuperShadowTrail");DrawSuperShadow(c);ImGui::PopID();
         ImGui::PushID("LineEffects");DrawLineEffects(c);ImGui::PopID();
+        ImGui::PushID("CustomTextures");DrawCustomTextures(c);ImGui::PopID();
         ImGui::EndDisabled();
         // The shared controls may change alpha; keep the DLL color editor in sync.
         auto& dst=PlayableCharactersManager::GetCurrentCharacter();
