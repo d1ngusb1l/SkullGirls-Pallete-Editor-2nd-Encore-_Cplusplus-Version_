@@ -70,7 +70,13 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             "While Ms. Fortune's head is detached. Candidate: set at the head spike; the pick-up has not been observed."},
         {"beowulf/chairless","Beowulf","Chairless",ResourceEncoding::Flag,21,0,
             {{1,"No chair"}},
-            "While Beowulf's chair is thrown and not yet recalled or picked up. Candidate."},
+            "While Beowulf's chair is thrown and not yet recalled or picked up. Candidate: sets about 2.5 s after the toss."},
+        {"robo-fortune/heads","RoboFortune","Heads available",ResourceEncoding::Count,0x6A,1,
+            {{0,"No heads"},{1,"1 head"},{2,"2 heads"},{3,"3 heads"},{4,"4 heads"}},
+            "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time. Candidate."},
+        {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
+            {{1,"Empowered"}},
+            "Set by Empower. Candidate: when it clears (empowered move used, hit, tag) is not yet observed."},
     };
     return resources;
 }
