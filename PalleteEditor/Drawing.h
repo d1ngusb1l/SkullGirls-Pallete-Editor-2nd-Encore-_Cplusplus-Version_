@@ -18,6 +18,8 @@ public:
 	static void Active();
 	static bool isActive();
 	static void Draw();
+    static void InitializePreview(ID3D11Device* device,ID3D11DeviceContext* context);
+    static void ShutdownPreview();
 };
 
 #endif

@@ -2,6 +2,9 @@
 #define PCH_H
 
 //Win32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <Windows.h>
 #include <tchar.h>
 #include <tlhelp32.h>

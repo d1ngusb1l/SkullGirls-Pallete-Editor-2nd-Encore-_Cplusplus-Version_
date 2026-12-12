@@ -4,6 +4,9 @@
 #include "Auto-Load-Pallete.h"
 #include "OverlayEditor.h"
 #include "OverlayControls.h"
+#include "Data/StandaloneSession.h"
+#include "ColorWheel.h"
+#include "SavedShaderControls.h"
 
 void PalEdit::DrawAdvanced() {
     int index=FindVectorIndexByID(current_character_idx);
@@ -15,11 +18,18 @@ void PalEdit::DrawAdvanced() {
             OverlayEditor::ApplyPalette(character,document,true);
             OverlayEditor::status=document.secondOverlay?"Previewing the primary texture only. Save Palette keeps both slots for the in-game DLL.":"Overlay applied.";
         });
+        SavedShaderControls::Draw(character);
     }catch(const std::exception& error) {
         ImGui::TextWrapped("%s",error.what());
     }
 }
 void PalEdit::CloseOverlay() { OverlayEditor::Shutdown(); OverlayControls::overlayDrafts.clear(); }
+void PalEdit::Disconnect() {
+    CloseOverlay();ColorWheel::Close();
+    if(s_SG_Process)CloseHandle(s_SG_Process);s_SG_Process=nullptr;
+    bGameOpenned=bMatchStarted=false;Character_Vector.clear();current_character_idx=-1;
+    AutoPallete::ResetSession();++sessionGeneration;
+}
 
 #define GAME_STATUS_MATCH_STARTED 0x4
 
@@ -47,163 +57,68 @@ int PalEdit::FindVectorIndexByID(int id) {
 }
 
 void PalEdit::Init() {
-    Sleep(10);
-    s_ProcessId = Memory::FindProcessId(L"Skullgirls.exe");
-    if (s_ProcessId == NULL){
-        CloseOverlay();
-        if(s_SG_Process) CloseHandle(s_SG_Process);
-        s_SG_Process=nullptr; s_matchIdentity.clear(); Character_Vector.clear(); current_character_idx=-1;
-        AutoPallete::ResetSession(); bMatchStarted=false; bGameOpenned=false;
-        return;
+    static ULONGLONG nextDiscovery=0,nextPoll=0;
+    static StandaloneSession::Snapshot previous;
+    const auto now=GetTickCount64();
+    // Cache a live process handle. Enumerating every Windows process is only needed
+    // while disconnected, at most twice a second.
+    if(s_SG_Process && WaitForSingleObject(s_SG_Process,0)==WAIT_OBJECT_0) {
+        CloseOverlay();CloseHandle(s_SG_Process);s_SG_Process=nullptr;
+        Character_Vector.clear();current_character_idx=-1;previous={};
+        AutoPallete::ResetSession();bMatchStarted=bGameOpenned=false;++sessionGeneration;
+        nextDiscovery=0;
     }
-    if (s_ProcessId != NULL && (!s_SG_Process || GetProcessId(s_SG_Process)!=s_ProcessId)) {
-        CloseOverlay();
-        if(s_SG_Process) CloseHandle(s_SG_Process);
-        s_matchIdentity.clear(); Character_Vector.clear(); current_character_idx=-1; AutoPallete::ResetSession();
-        s_BaseAddress = Memory::GetModuleBaseAddress(s_ProcessId, L"Skullgirls.exe");
-        s_SG_Process = OpenProcess(PROCESS_ALL_ACCESS, TRUE, s_ProcessId);
-        if(!s_SG_Process) { bGameOpenned=false; return; }
-        try { OverlayEditor::Bind(s_SG_Process,s_BaseAddress); }
-        catch(const std::exception& error) { PalleteFile::Status=error.what(); CloseHandle(s_SG_Process); s_SG_Process=nullptr; bGameOpenned=false; return; }
-        //Patch game;
-        WriteProcessMemory(s_SG_Process, (LPVOID)(s_BaseAddress + 0x338A50), PatchStuff::CodeCave.data(), PatchStuff::CodeCave.size(), nullptr);
-        WriteProcessMemory(s_SG_Process, (LPVOID)(s_BaseAddress + 0x191313), PatchStuff::JmpToCodeCave.data(), PatchStuff::JmpToCodeCave.size(), nullptr);
-        bGameOpenned = true;
+    if(!s_SG_Process) {
+        if(now<nextDiscovery)return;
+        nextDiscovery=now+500;
+        s_ProcessId=Memory::FindProcessId(L"Skullgirls.exe");
+        if(!s_ProcessId)return;
+        s_BaseAddress=Memory::GetModuleBaseAddress(s_ProcessId,L"Skullgirls.exe");
+        s_SG_Process=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ|PROCESS_VM_WRITE|PROCESS_VM_OPERATION|PROCESS_CREATE_THREAD|PROCESS_SUSPEND_RESUME|SYNCHRONIZE,FALSE,s_ProcessId);
+        if(!s_SG_Process)return;
+        try {OverlayEditor::Bind(s_SG_Process,s_BaseAddress);}
+        catch(const std::exception& error) {
+            PalleteFile::Status=error.what();CloseHandle(s_SG_Process);s_SG_Process=nullptr;return;
+        }
+        // Preserve the existing game's palette-selection patch.
+        WriteProcessMemory(s_SG_Process,(LPVOID)(s_BaseAddress+0x338A50),PatchStuff::CodeCave.data(),PatchStuff::CodeCave.size(),nullptr);
+        WriteProcessMemory(s_SG_Process,(LPVOID)(s_BaseAddress+0x191313),PatchStuff::JmpToCodeCave.data(),PatchStuff::JmpToCodeCave.size(),nullptr);
+        bGameOpenned=true;nextPoll=0;
     }
-    try { OverlayEditor::Tick(); } catch(...) {}
-    Memory::ReadProcessMemoryWithOffsets(
-        s_SG_Process,
-        s_BaseAddress, {
-        static_cast<uintptr_t>(AddressTable::Base_Adress()),
-        static_cast<uintptr_t>(AddressTable::Offset_GameStatus())  // Приведение к нужному типу
-        },
-        &s_GameStatus);
-
-    if (s_GameStatus != GAME_STATUS_MATCH_STARTED) {
-        OverlayEditor::ForgetMatch(); OverlayControls::overlayDrafts.clear(); s_matchIdentity.clear(); AutoPallete::ResetSession();
-        current_character_idx = -1;
-        Character_Vector.clear();
-        bMatchStarted = false;
-        return;
-    }
-    bMatchStarted = true;
-
+    try {OverlayEditor::Tick();}catch(...){}
+    if(now<nextPoll)return;
+    nextPoll=now+33;
     try {
-        DWORD root=OverlayEditor::Word(s_BaseAddress+0x85ea4c);
-        std::vector<DWORD> identity{root};
-        for(int slot=0;slot<6;slot++) {
-            DWORD actor=OverlayEditor::Word(root+0x5e8+4*slot);
-            identity.push_back(actor); identity.push_back(actor?OverlayEditor::Word(actor+0x328):0);
+        const auto current=StandaloneSession::Capture(s_BaseAddress,[&](uint32_t address,void* out,size_t count) {
+            SIZE_T read=0;
+            if(!ReadProcessMemory(s_SG_Process,(LPCVOID)address,out,count,&read) || read!=count)throw std::runtime_error("Could not read match snapshot.");
+        });
+        if(!current.SameMatch(previous)) {
+            OverlayEditor::ForgetMatch();OverlayControls::overlayDrafts.clear();ColorWheel::Close();
+            Character_Vector.clear();current_character_idx=-1;AutoPallete::ResetSession();++sessionGeneration;
+            bNODisplayChar=bNODisplayShadows=bDisplaySuperShadows=false;
         }
-        if(identity!=s_matchIdentity) {
-            OverlayEditor::ForgetMatch(); OverlayControls::overlayDrafts.clear(); Character_Vector.clear(); current_character_idx=-1;
-            AutoPallete::ResetSession(); s_matchIdentity=identity;
-        }
-        if(!Character_Vector.empty()) {
-            for(auto& character:Character_Vector) {
-                int palette=OverlayEditor::Read(OverlayEditor::Word(root+0x5e8+4*character.ID)+0x330,1)[0];
-                if(palette!=character.Current_Pallete_Num) {
-                    character.Current_Pallete_Num=palette;
-                    if(character.ID==current_character_idx) Read_Character();
-                }
+        previous=current;bMatchStarted=current.match;
+        if(!current.match)return;
+        if(Character_Vector.empty()) {
+            for(int slot=0;slot<6;++slot) {
+                const auto& fighter=current.fighters[slot];if(!fighter.actor)continue;
+                Character c{};c.ID=slot;c.Char_Name=fighter.name;c.Current_Pallete_Num=fighter.number;
+                c.Max_Pallete_Num=(int)OverlayEditor::Word(fighter.palette);
+                OverlayEditor::SyncPaletteModel(c);Character_Vector.push_back(std::move(c));
             }
-            AutoPallete::Tick(); return;
+        } else for(auto& character:Character_Vector) {
+            const int number=current.fighters[character.ID].number;
+            if(character.Current_Pallete_Num!=number) {
+                character.Current_Pallete_Num=number;
+                if(character.ID==current_character_idx)Read_Character();
+            }
         }
-    } catch(const std::exception& error) {
-        PalleteFile::Status=error.what(); bMatchStarted=false; Character_Vector.clear(); current_character_idx=-1;
-        AutoPallete::ResetSession(); return;
+        AutoPallete::Tick();
+    }catch(const std::exception& error) {
+        PalleteFile::Status=error.what();bMatchStarted=false;
+        Character_Vector.clear();current_character_idx=-1;previous={};AutoPallete::ResetSession();
     }
-
-    bNODisplayChar = false;
-    bNODisplayShadows = false;
-    bDisplaySuperShadows = false;
-
-    Character_Vector.clear();
-    for (int n{ 0 }; n < 6; n++) {
-        std::string Name;
-        Memory::ReadProcessMemoryWithOffsets(
-            s_SG_Process,
-            s_BaseAddress, {
-            static_cast<uintptr_t>(AddressTable::Base_Adress()),
-            static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-            static_cast<uintptr_t>(AddressTable::Offset_Name()) },
-            &Name
-            );
-        if (Name != "") {
-            Character Ch;
-            Ch.Char_Name = Name;
-            Ch.ID = n;
-            Memory::ReadProcessMemoryWithOffsets(
-                s_SG_Process,
-                s_BaseAddress, {
-                static_cast<uintptr_t>(AddressTable::Base_Adress()),
-                static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-                static_cast<uintptr_t>(AddressTable::Offset_PaletteData()),
-                static_cast<uintptr_t>(AddressTable::Offset_PaletteTotalOffset()),
-                },
-                &Ch.Max_Pallete_Num
-                );
-            Memory::ReadProcessMemoryWithOffsets(
-                s_SG_Process,
-                s_BaseAddress, {
-                static_cast<uintptr_t>(AddressTable::Base_Adress()),
-                static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-                static_cast<uintptr_t>(AddressTable::Offset_CurrentPalette()),
-                },
-                &Ch.Current_Pallete_Num
-                );
-            Memory::ReadProcessMemoryWithOffsets(
-                s_SG_Process,
-                s_BaseAddress, {
-                static_cast<uintptr_t>(AddressTable::Base_Adress()),
-                static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-                static_cast<uintptr_t>(AddressTable::Offset_PaletteData()),
-                static_cast<uintptr_t>(AddressTable::Offset_NumberOfColor()),
-                },
-                &Ch.Num_Of_Color
-                );
-            Memory::ReadProcessMemoryWithOffsets(
-                s_SG_Process,
-                s_BaseAddress, {
-                static_cast<uintptr_t>(AddressTable::Base_Adress()),
-                static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-                static_cast<uintptr_t>(AddressTable::Offset_PaletteData()),
-                static_cast<uintptr_t>(AddressTable::NEW_Offset_LineColor()),
-                static_cast<uintptr_t>(4 * Ch.Current_Pallete_Num),
-                },
-                &Ch.LineColor
-                );
-            //SuperShadows1
-            Memory::ReadProcessMemoryWithOffsets(
-                s_SG_Process,
-                s_BaseAddress, {
-                static_cast<uintptr_t>(AddressTable::Base_Adress()),
-                static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-                static_cast<uintptr_t>(AddressTable::Offset_PaletteData()),
-                static_cast<uintptr_t>(AddressTable::NEW_Offset_SuperShadow()),
-                static_cast<uintptr_t>(4 * Ch.Current_Pallete_Num),
-                0
-                },
-                &Ch.SuperShadowColor1
-            );
-            Memory::ReadProcessMemoryWithOffsets(
-                s_SG_Process,
-                s_BaseAddress, {
-                static_cast<uintptr_t>(AddressTable::Base_Adress()),
-                static_cast<uintptr_t>(AddressTable::Offset_Character() + n * 4),  // Приведение к нужному типу
-                static_cast<uintptr_t>(AddressTable::Offset_PaletteData()),
-                static_cast<uintptr_t>(AddressTable::NEW_Offset_SuperShadow()),
-                static_cast<uintptr_t>(4 * Ch.Current_Pallete_Num),
-                4
-                },
-                &Ch.SuperShadowColor2
-            );
-            Character_Vector.push_back(Ch);
-            std::cout << Name;
-        }
-    }
-
-    AutoPallete::init();
 }
 
 void PalEdit::Read_Character() {
@@ -229,27 +144,33 @@ void PalEdit::ChangePallete() {
     try { OverlayEditor::Refresh(); } catch(...) {}
 }
 
-void PalEdit::ChangeColor(int Color_ID, __int32 colorValue) {
-    int VectorID = FindVectorIndexByID(current_character_idx);
-    Memory::WriteProcessMemoryWithOffsets(
-        s_SG_Process,
-        s_BaseAddress, {
-        static_cast<uintptr_t>(AddressTable::Base_Adress()),
-        static_cast<uintptr_t>(AddressTable::Offset_Character() + current_character_idx * 4),  // Приведение к нужному типу
-        static_cast<uintptr_t>(AddressTable::Offset_PaletteData()),
-        static_cast<uintptr_t>(AddressTable::Offset_ColorCodeOffset()),
-        static_cast<uintptr_t>(4 * Character_Vector[VectorID].Current_Pallete_Num),
-        static_cast<uintptr_t>(4 * Color_ID)
-        },
-        colorValue
-        );
+bool PalEdit::ChangeColors(int start,const std::vector<unsigned int>& colors,const std::vector<unsigned int>& expected) {
+    const int index=FindVectorIndexByID(current_character_idx);if(index<0)return false;
+    auto& character=Character_Vector[index];
+    try {
+        const auto data=OverlayEditor::AppearanceData(character);
+        if(start<1 || colors.empty() || size_t(start)+colors.size()>size_t(data.colorCount))throw std::runtime_error("Color edit is outside this palette.");
+        OverlayEditor::Bytes bytes(colors.size()*4);memcpy(bytes.data(),colors.data(),bytes.size());
+        OverlayEditor::Original owner{data.actor,data.palette,0,character.ID,{}};
+        OverlayEditor::AppearanceTransaction(owner,[&] {
+            if(OverlayEditor::Read(data.actor+0x330,1)[0]!=character.Current_Pallete_Num)throw std::runtime_error("Palette changed before applying colors.");
+            const DWORD address=data.colors+4*start;const auto before=OverlayEditor::Read(address,bytes.size());
+            if(!expected.empty() && (expected.size()!=colors.size() || memcmp(before.data(),expected.data(),before.size())!=0))
+                throw std::runtime_error("Match colors changed outside this edit. Refresh or reload them before applying.");
+            try {
+                OverlayEditor::Write(address,bytes);
+                if(OverlayEditor::Read(address,bytes.size())!=bytes)throw std::runtime_error("Color write verification failed.");
+            }catch(...) {OverlayEditor::Write(address,before);throw;}
+        });
+        std::copy(colors.begin(),colors.end(),character.Character_Colors.begin()+start);
+        return true;
+    }catch(const std::exception& error){PalleteFile::Status=error.what();try{OverlayEditor::SyncPaletteModel(character);}catch(...){}return false;}
 }
-
+void PalEdit::ChangeColor(int index,__int32 color) {ChangeColors(index,{static_cast<unsigned int>(color)});}
 void PalEdit::ChangeAllColors() {
-    Character currentChar = PalEdit::Character_Vector[PalEdit::FindVectorIndexByID(PalEdit::current_character_idx)];
-    for (int i = 0; i < currentChar.Character_Colors.size(); i++) {
-        ChangeColor(i, currentChar.Character_Colors[i]);
-    }
+    const int index=FindVectorIndexByID(current_character_idx);if(index<0)return;
+    const auto& colors=Character_Vector[index].Character_Colors;
+    if(colors.size()>1)ChangeColors(1,{colors.begin()+1,colors.end()});
 }
 
 void PalEdit::NODisplayChar() {

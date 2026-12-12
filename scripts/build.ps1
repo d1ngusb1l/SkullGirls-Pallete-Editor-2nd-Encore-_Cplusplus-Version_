@@ -44,6 +44,14 @@ try {
     if($LASTEXITCODE -ne 0) { throw 'Move context service test build failed.' }
     & (Join-Path $testOutput 'MoveContextServiceTests.exe')
     if($LASTEXITCODE -ne 0) { throw 'Move context service tests failed.' }
+    foreach($suite in @('StandaloneSessionTests','PalettePasteHistoryTests','PaletteRampTests','SpritePreviewGeometryTests','SpritePreviewFocusTests','SpritePngTests','SpriteAnimationTests')) {
+        & $msbuild "tests/$suite.vcxproj" /p:Configuration=Release /p:Platform=Win32 "/p:OutDir=$testOutput" "/p:IntDir=$repoRoot/build/$suite-obj/" /m /v:minimal
+        if($LASTEXITCODE -ne 0){throw "$suite build failed."}
+        if($suite -in @('SpritePngTests','SpriteAnimationTests')) {
+            & (Join-Path $testOutput "$suite.exe") (Join-Path $testOutput 'exports')
+        } else { & (Join-Path $testOutput "$suite.exe") }
+        if($LASTEXITCODE -ne 0){throw "$suite failed."}
+    }
     if($Package) {
         if($Version -notmatch '^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$'){throw 'Invalid package version.'}
         $stage=Join-Path $repoRoot "dist/PaletteEditor-$version"
@@ -52,10 +60,11 @@ try {
         foreach($file in $files) { Copy-Item -LiteralPath (Join-Path $appOutput $file) -Destination $stage }
         Copy-Item -LiteralPath (Join-Path $repoRoot 'README.md') -Destination $stage
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/PAL-FORMAT.md') -Destination $stage
+        Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/STANDALONE-EDITOR.md') -Destination $stage
         $revision=(& git rev-parse HEAD).Trim()
         $manifest=[ordered]@{version=$version;sourceCommit=$revision;workingTreeDirty=[bool](& git status --porcelain);gameBuild=26588330;executableSha256=(Get-FileHash (Join-Path $stage 'PaletteEditor-V1.exe')).Hash}
         $manifest | ConvertTo-Json | Set-Content (Join-Path $stage 'build-manifest.json')
-        $releaseFiles=@($files+@('README.md','PAL-FORMAT.md','build-manifest.json') | ForEach-Object { Join-Path $stage $_ })
+        $releaseFiles=@($files+@('README.md','PAL-FORMAT.md','STANDALONE-EDITOR.md','build-manifest.json') | ForEach-Object { Join-Path $stage $_ })
         $zip=Join-Path $repoRoot "dist/PaletteEditor-$version.zip"
         Compress-Archive -LiteralPath $releaseFiles -DestinationPath $zip -Force
         Write-Output "Created $zip"

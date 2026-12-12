@@ -26,6 +26,8 @@ public:
 	static void ChangePallete();
 	static void ChangeColor(int Color_ID, __int32 colorValue);
 	static void ChangeAllColors();
+    static bool ChangeColors(int start,const std::vector<unsigned int>& colors,const std::vector<unsigned int>& expected={});
+    inline static unsigned long long sessionGeneration=0;
 	static void ChangeLineColor();
 	static void ChangeSuperShadow1();
 	static void ChangeSuperShadow2();
@@ -34,6 +36,7 @@ public:
 	static void UpdateAllCharacters();
 	static void DrawAdvanced();
 	static void CloseOverlay();
+    static void Disconnect();
 	//Funny stuff
 	static void NODisplayChar();
 	static void NODisplayShadow();

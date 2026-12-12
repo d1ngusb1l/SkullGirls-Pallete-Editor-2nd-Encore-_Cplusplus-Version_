@@ -2,6 +2,8 @@
 #include "pch.h"
 
 namespace Memory{
+    inline std::wstring TargetExecutable;
+    inline std::string AttachStatus;
 	DWORD FindProcessId(const std::wstring& targetProcessName);
 	DWORD GetModuleBaseAddress(DWORD dwProcessId, std::wstring ModuleName);
 
@@ -29,7 +31,6 @@ namespace Memory{
         }
 
         // Читаем финальное значение по вычисленному адресу
-        std::cout << currentAddress;
         return ReadProcessMemory(hProcess,
             reinterpret_cast<LPCVOID>(currentAddress),
             result,

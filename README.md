@@ -10,10 +10,12 @@ This fork brings the current advanced palette features into one editor, with com
 
 Keep `PaletteEditor-V1.exe`, `groups.json`, and `overlay-textures.json` together in a writable folder outside the game directory. Start the game and editor, then open a match.
 
+The standalone editor now includes group search, matching-swatches copy/paste with undo, staged Color Studio, and the detachable sprite viewer with local asset preparation and transparent PNG/GIF/APNG export. See [standalone features, performance measurements and DLL boundaries](docs/STANDALONE-EDITOR.md).
+
 - **Palette** contains the normal color editor. Its collapsed **Advanced** section contains overlay textures, rainbow, opacity, always-on color links, and conditional transformations. Existing named triggers and manual previews remain available.
 - Add independent transformation rules using **General**, **Character moves**, and **Resources** triggers. Search or filter 588 mapped move families across all 18 fighters, or set Beowulf Hype rules for levels 0–3. Character-move rules use V5 palette saves.
 - Apply advanced changes before saving. **File → Save palette** stores live colors, opacity, line/shadow colors, and applied advanced assignments in one `.pal` file. Unapplied controls are not saved.
-- **File → Load palette** accepts plain legacy `.pal` files and supported extended formats (V1–V5). Invalid or mismatched files are rejected before game data changes.
+- **File → Load palette** accepts plain legacy `.pal` files and supported extended formats; conditions that need the synchronized DLL host are refused before game data changes. Invalid or mismatched files are rejected before game data changes.
 - **File → Save palette and auto-load** saves and assigns the file to the selected character/palette number. The **Auto-load** tab also lets you add, browse, enable/disable, and retry assignments.
 - Auto-load waits for the assigned character and palette number, applies once per match/palette, and reapplies after a new match or file update. It does not continuously overwrite subsequent manual edits. Disabling an assignment stops future loads; it does not undo the current palette.
 

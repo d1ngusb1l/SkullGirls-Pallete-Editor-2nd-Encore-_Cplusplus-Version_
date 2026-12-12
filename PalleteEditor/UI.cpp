@@ -129,7 +129,7 @@ void UI::Render()
     ImGui_ImplWin32_EnableDpiAwareness();
     const WNDCLASSEX wc = { sizeof(WNDCLASSEX), CS_CLASSDC, WndProc, 0L, 0L, GetModuleHandle(nullptr), nullptr, nullptr, nullptr, nullptr, _T("ImGui Standalone"), nullptr };
     ::RegisterClassEx(&wc);
-    const HWND hwnd = ::CreateWindow(wc.lpszClassName, _T("ImGui Standalone"), WS_OVERLAPPEDWINDOW, 100, 100, 50, 50, NULL, NULL, wc.hInstance, NULL);
+    const HWND hwnd = ::CreateWindow(wc.lpszClassName, _T("Skullgirls Palette Editor"), WS_OVERLAPPEDWINDOW, 100, 100, 1100, 820, NULL, NULL, wc.hInstance, NULL);
 
     if (!CreateDeviceD3D(hwnd))
     {
@@ -138,7 +138,7 @@ void UI::Render()
         return;
     }
 
-    ::ShowWindow(hwnd, SW_HIDE);
+    ::ShowWindow(hwnd, SW_SHOWDEFAULT);
     ::UpdateWindow(hwnd);
 
     IMGUI_CHECKVERSION();
@@ -174,6 +174,7 @@ void UI::Render()
 
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(pd3dDevice, pd3dDeviceContext);
+    Drawing::InitializePreview(pd3dDevice,pd3dDeviceContext);
 
     const ImVec4 clear_color = ImVec4(0.45f, 0.55f, 0.60f, 1.00f);
 
@@ -196,12 +197,16 @@ void UI::Render()
         if (bDone)
             break;
 
+        if(IsIconic(hwnd)) {
+            // Auto-load stays alive while minimized, without drawing invisible UI.
+            PalEdit::Init();MsgWaitForMultipleObjectsEx(0,nullptr,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);continue;
+        }
+
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
         {
             Drawing::Draw();
-            Sleep(10);
         }
         ImGui::EndFrame();
 
@@ -217,7 +222,8 @@ void UI::Render()
             ImGui::RenderPlatformWindowsDefault();
         }
 
-        pSwapChain->Present(1, 0);
+        if(pSwapChain->Present(1,0)==DXGI_STATUS_OCCLUDED)
+            MsgWaitForMultipleObjectsEx(0,nullptr,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
 
         #ifndef _WINDLL
             if (!Drawing::isActive())
@@ -225,6 +231,7 @@ void UI::Render()
         #endif
     }
 
+    Drawing::ShutdownPreview();
     PalEdit::CloseOverlay();
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();

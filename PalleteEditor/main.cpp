@@ -18,6 +18,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 {
     wchar_t module[MAX_PATH]{}; GetModuleFileNameW(nullptr,module,MAX_PATH);
     SetCurrentDirectoryW(std::filesystem::path(module).parent_path().c_str());
+    wchar_t gamePath[32768]{};
+    if(GetEnvironmentVariableW(L"SGPE_GAME_PATH",gamePath,32768))Memory::TargetExecutable=gamePath;
     if(wcsstr(lpCmdLine,L"/overlay-smoke") || wcsstr(lpCmdLine,L"/rainbow-smoke") || wcsstr(lpCmdLine,L"/appearance-smoke") || wcsstr(lpCmdLine,L"/transformation-smoke") || wcsstr(lpCmdLine,L"/transformation-live") || wcsstr(lpCmdLine,L"/native-trigger-smoke") || wcsstr(lpCmdLine,L"/tag-live") || wcsstr(lpCmdLine,L"/persistence-smoke")) {
         bool persistence=wcsstr(lpCmdLine,L"/persistence-smoke")!=nullptr;
         bool nativeTriggers=wcsstr(lpCmdLine,L"/native-trigger-smoke")!=nullptr;

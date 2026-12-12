@@ -3,7 +3,7 @@
 #include <set>
 #include <algorithm>
 #include <limits>
-#include "Tools/Colors.hpp"
+#include "../Tools/Colors.hpp"
 #include "SpritePreviewGeometry.h"
 #include "SpritePreviewPixel.h"
 #include "SpritePng.h"
@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <functional>
 #include "SpritePreviewPreparation.h"
 
 namespace SpriteViewer {
@@ -40,8 +41,16 @@ struct AnimationAsset {
     std::vector<TimelineEntry> frames;
 };
 
+#ifdef SGPE_SPRITE_DX11
+inline ID3D11Device* device=nullptr;
+inline ID3D11DeviceContext* deviceContext=nullptr;
+inline ID3D11ShaderResourceView* texture=nullptr;
+inline std::function<void()> prepareDialog,pngDialog;
+inline std::function<void(bool)> animationDialog;
+#else
 inline IDirect3DDevice9* device=nullptr;
 inline IDirect3DTexture9* texture=nullptr;
+#endif
 inline std::vector<unsigned char> pixels,defaultRows;
 inline std::vector<ImU32> original,edited;
 inline std::vector<int> sizes;
@@ -514,12 +523,28 @@ inline void Upload(const std::set<int>& selected) {
     if(texture && uploadedRedirects==redirects && uploaded==colors && uploadedBands==selected && uploadedLineColor==PreviewLineColor() && uploadedHighlight==highlight && uploadedSprite==frame->id)return;
     // Finish CPU work before locking the device texture, so errors never leave it locked.
     const auto image=RenderFrame(*frame,colors,selected,highlight,false,sizes,redirects,PreviewLineColor());
+#ifdef SGPE_SPRITE_DX11
+    if(!deviceContext)return;
+    D3D11_TEXTURE2D_DESC description{};
+    description.Width=frame->width;description.Height=frame->height;description.MipLevels=description.ArraySize=1;
+    description.Format=DXGI_FORMAT_B8G8R8A8_UNORM;description.SampleDesc.Count=1;
+    description.Usage=D3D11_USAGE_IMMUTABLE;description.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA initial{image.data(),frame->width*4,0};
+    ID3D11Texture2D* next=nullptr;
+    if(FAILED(device->CreateTexture2D(&description,&initial,&next)))throw std::runtime_error("Could not create preview texture.");
+    ID3D11ShaderResourceView* view=nullptr;
+    const auto result=device->CreateShaderResourceView(next,nullptr,&view);next->Release();
+    if(FAILED(result))throw std::runtime_error("Could not create preview texture view.");
+    LostDevice();texture=view;width=frame->width;height=frame->height;
+    uploadedRedirects=redirects;uploaded=colors;uploadedBands=selected;uploadedLineColor=PreviewLineColor();uploadedHighlight=highlight;uploadedSprite=frame->id;
+#else
     if(texture && (width!=frame->width || height!=frame->height)){texture->Release();texture=nullptr;}
     if(!texture && FAILED(device->CreateTexture(frame->width,frame->height,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&texture,nullptr)))throw std::runtime_error("Could not create preview texture.");
     D3DLOCKED_RECT lock{};if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_DISCARD)))throw std::runtime_error("Could not upload preview texture.");
     width=frame->width;height=frame->height;
     for(unsigned y=0;y<height;++y)memcpy(static_cast<unsigned char*>(lock.pBits)+y*lock.Pitch,image.data()+size_t(y)*width,width*4);
     texture->UnlockRect(0);uploadedRedirects=redirects;uploaded=colors;uploadedBands=selected;uploadedLineColor=PreviewLineColor();uploadedHighlight=highlight;uploadedSprite=frame->id;
+#endif
 }
 
 inline void DrawCanvas() {
@@ -552,8 +577,12 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
     if(ImGui::CollapsingHeader("Prepare local sprite assets")) {
         ImGui::BeginDisabled(PreparationRunning());
         if(ImGui::Button("Prepare combined sprite asset")) {
+            #ifdef SGPE_SPRITE_DX11
+            if(prepareDialog)prepareDialog();
+            #else
             IGFD::FileDialogConfig config;config.path=".";
             ImGuiFileDialog::Instance()->OpenDialog("PrepareSpritePreview","Select local characters-foits.gfs",".gfs",config);
+            #endif
         }
         ImGui::EndDisabled();
         if(PreparationRunning()) {
@@ -588,14 +617,25 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
     std::string selectedLabel="Choose animation";
     if(comboIndex>=0){const auto& a=animations[selectedAnimation];selectedLabel=a.name.empty()?("Move "+std::to_string(a.id)):a.name+" ["+std::to_string(a.id)+"]";}
     ImGui::SetNextItemWidth((std::max)(160.0f,ImGui::GetContentRegionAvail().x-185));
+    #ifdef SGPE_SPRITE_DX11
+    // Keep the filtered choices visible in the standalone window. This also avoids
+    // a second native popup window while the game has foreground focus.
+    ImGui::TextUnformatted(selectedLabel.c_str());
+    if(ImGui::BeginListBox("##Animation list",ImVec2(-1,100))){
+    #else
     if(ImGui::BeginCombo("##Animation dropdown",selectedLabel.c_str())){
+    #endif
         for(int i=0;i<(int)filtered.size();++i){
             int animationIndex=filtered[i];const auto& a=animations[animationIndex];
             std::string label=a.name.empty()?("Move "+std::to_string(a.id)):a.name+" ["+std::to_string(a.id)+"]";
             if(ImGui::Selectable(label.c_str(),selectedAnimation==animationIndex)){selectedAnimation=animationIndex;frameIndex=0;exportStart=1;exportEnd=int(animations[animationIndex].frames.size());centerCanvas=true;}
             if(selectedAnimation==animationIndex)ImGui::SetItemDefaultFocus();
         }
+        #ifdef SGPE_SPRITE_DX11
+        ImGui::EndListBox();
+        #else
         ImGui::EndCombo();
+        #endif
     }
     ImGui::SameLine();
     if(ImGui::Button("Fixed pose fallback")){selectedAnimation=-1;frameIndex=0;exportStart=exportEnd=1;centerCanvas=true;}
@@ -694,31 +734,58 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
     ImGui::SameLine();
     if(ImGui::Button("Export PNG")) {
         try {
-            CapturePngExport();IGFD::FileDialogConfig config;config.path=".";config.fileName=pendingPngExport->name;
+            CapturePngExport();
+            #ifdef SGPE_SPRITE_DX11
+            if(pngDialog)pngDialog();
+            #else
+            IGFD::FileDialogConfig config;config.path=".";config.fileName=pendingPngExport->name;
             config.flags=ImGuiFileDialogFlags_ConfirmOverwrite;
             ImGuiFileDialog::Instance()->OpenDialog("ExportSpritePNG","Export transparent sprite PNG",".png",config);
+            #endif
         }catch(const std::exception& e){exportStatus=std::string("PNG export failed: ")+e.what();}
     }
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Save this frame at native resolution with Original/Edited colors.\nTransparent background; no zoom, highlighting or unsupported effects.");
     if(!exportStatus.empty())ImGui::TextWrapped("%s",exportStatus.c_str());
+    #ifdef SGPE_SPRITE_DX11
+    ImGui::BeginDisabled(AnimationBusy() || selectedAnimation<0);
+    const bool exportOptions=ImGui::TreeNode("Export animation");
+    ImGui::EndDisabled();
+    if(exportOptions) {
+    #else
     ImGui::BeginDisabled(AnimationBusy() || selectedAnimation<0 || ImGuiFileDialog::Instance()->IsOpened());
     if(ImGui::Button("Export animation"))ImGui::OpenPopup("Animation export options");
     ImGui::EndDisabled();
     if(ImGui::BeginPopup("Animation export options")) {
-        if(selectedAnimation<0 || selectedAnimation>=int(animations.size()) || animations[selectedAnimation].frames.empty()){ImGui::CloseCurrentPopup();ImGui::EndPopup();return;}
+    #endif
+        if(selectedAnimation<0 || selectedAnimation>=int(animations.size()) || animations[selectedAnimation].frames.empty()){
+            #ifdef SGPE_SPRITE_DX11
+            ImGui::TreePop();
+            #else
+            ImGui::CloseCurrentPopup();ImGui::EndPopup();
+            #endif
+            return;
+        }
         DrawExportRange(int(animations[selectedAnimation].frames.size()));
         ImGui::SetNextItemWidth(100);ImGui::InputInt("Plays (0 = forever)",&animationPlays);animationPlays=std::clamp(animationPlays,0,1000);
         auto choose=[&](bool gif) {
             try {
                 pendingAnimationExport=CaptureAnimationExport(gif,unsigned(animationPlays),exportStart,exportEnd);
+                #ifdef SGPE_SPRITE_DX11
+                if(animationDialog)animationDialog(gif);
+                #else
                 IGFD::FileDialogConfig config;config.path=".";config.fileName=pendingAnimationExport->name;config.flags=ImGuiFileDialogFlags_ConfirmOverwrite;
                 ImGuiFileDialog::Instance()->OpenDialog("ExportSpriteAnimation",gif?"Export transparent GIF":"Export transparent APNG",gif?".gif":".apng",config);
+                #endif
             }catch(const std::exception& e){animationStatus=std::string("Animation export failed: ")+e.what();}
         };
         if(ImGui::Selectable("APNG - full color and partial transparency"))choose(false);
         if(ImGui::Selectable("GIF - 255 colors plus transparency"))choose(true);
         ImGui::TextWrapped("GIF uses a 50%% alpha cutoff and 10 ms timing steps. Some viewers slow very short frames. APNG retains full alpha and authored timing.");
+        #ifdef SGPE_SPRITE_DX11
+        ImGui::TreePop();
+        #else
         ImGui::EndPopup();
+        #endif
     }
     if(AnimationBusy() && animationProgress) {
         const auto done=animationProgress->frame.load();
