@@ -81,7 +81,8 @@ December 2026, maintainer-run with a test DLL combining this change with the
 parallel condition work: a Beowulf toggle from Hype 3 until Hype 0 recolored the even
 groups green with a rule-linked rainbow line effect for the whole span, and a second
 rule (same toggle plus `ATTACK`) turned the odd groups magenta only on attacks while
-the toggle was on. This covers steps 4, 5 and 7 below. Steps 1–3 and 6 have not been run.
+the toggle was on. This covers steps 5 and 7 below and step 4 except the tag out and
+back. Steps 1–3 and 6 have not been run.
 
 Suggested order:
 
