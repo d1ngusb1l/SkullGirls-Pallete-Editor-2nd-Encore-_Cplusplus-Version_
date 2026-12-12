@@ -58,7 +58,7 @@ void RunDllSmoke() {
         v8Result="skipped: no available character resource for "+c.Char_Name;
         for(const auto& resource:PaletteData::CharacterResources())if(resource.character==c.Char_Name) {
             if(ReadResourceProvider(c,data,resource.id).availability!=HypeAvailability::Available)continue;
-            if(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())continue;
+            if(PaletteData::ComputedResource(resource) && !ContextSupported())continue;
             auto withResource=expected;
             PaletteData::Transformation rule{{{4,3}},255,0,"","","resource","Resource",true};
             rule.resourceId=resource.id;rule.resourceValue=resource.values.back().value;

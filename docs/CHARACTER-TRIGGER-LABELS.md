@@ -45,6 +45,7 @@ See the Parasoul section of the resource investigation.
 
 | Misc trigger | Values |
 | --- | --- |
+| Parasoul: Tears on screen | No tears, 1–5 tears (DLL host only) |
 | Parasoul: Tear detonation (Napalm Pillar) | Active during Napalm Pillar |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.

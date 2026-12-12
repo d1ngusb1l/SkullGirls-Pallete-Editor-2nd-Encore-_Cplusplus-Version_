@@ -386,15 +386,13 @@ expire, the rest detonated with Napalm Pillar):
 - The helpers' `0xFD`/`0xFE` did not change through any context pointer in this match.
 
 **Conclusion.** No variable on Parasoul's entity holds the number of tears on screen,
-so no native predicate can express it. A tear count needs a DLL-computed gate (as
-`black-dahlia/next-round`) that counts her live tear helpers, and no enumeration of
-helpers or projectiles outside the six-slot fighter table is established yet. The
-"Tears on screen" condition is therefore **not offered**.
+so no native predicate can express it.
 
 **Enabled (Misc trigger type):**
 
 | Condition | Basis | Encoding |
 | --- | --- | --- |
+| Tears on screen 0-5 (`parasoul/tears-on-screen`) | live tear count from the entity pool | DLL-computed gate (`ComputedHelperCount`) |
 | Tear detonation (Napalm Pillar) | `parasoul/quake` move | whole-move predicate |
 
 Tears set off another way (for example by a Tear Shot) are not covered.
@@ -431,3 +429,31 @@ helper class.
 No candidate tracks the tears on screen. The next step would be static: find the code
 that spawns and retires a Tear Toss helper and read where it records the owner or a
 live count.
+
+**FOIT tear tables** (`investigate-foit-resources.py parasoul`): #33 tossed tear,
+#34 settable tear (SpawnBranch, Air/GroundSet, PreIgnite, Ignite, Dissolve), #32 Tear
+Shot, #25 explode/expire, #66/#67 flames. #34's StartState writes through `[e+0x2D4]`
+(the owner's fighter entity): owner `0x63 += 1`, own `0x7C = owner 0x63 + 2`, owner
+`0x64 = (0x64 + 1) mod 7`, own `0x86` = that ring slot. Air/GroundSet compare the owner's
+`0x63` with their own `0x7C`: the oldest tear retires as newer ones are spawned. The game
+keeps no live count.
+
+**Live tears** (owner scan, replay of round 0220): tears live in the entity pool, a run of
+40 slots of `0x3EC` whose first six slots are the fighters. Each live tear has `+0x2D4`
+= Parasoul's entity, `0x7C` = her `0x63` + 2 at spawn and `0x86` = (that − 1) mod 7.
+At most three were live together, each for 2-4 s, and the count fell to 0 after her
+Trigger and Pillar. Retired tears leave the pool; identical frozen copies outside it
+(probably rollback snapshots) are never read.
+
+**Counting** (`PalleteEditor/Data/HelperCount.h`, `CountOwnedHelpers`): at the evaluator
+entry the DLL takes the lowest of the six fighter entities as the pool base, checks every
+fighter sits on the `0x3EC` stride inside 40 slots, and counts slots whose `+0x2D4` is
+the owner and whose `0x7C`/`0x86` agree with the owner's current `0x63` within the
+7-slot ring. Anything outside that layout reports unavailable and closes the gates. The
+walk is 40 slots of three reads, only for fighters with a tear-count rule.
+
+A tossed tear counts once it lands (table #34); tears in flight (#33) are not counted.
+
+**In-game checks:** the Tears on screen readout and a rule per value while tossing 1, 2
+and 3 tears, letting them expire, Trigger, Pillar and Tear Shot; mirror Parasoul; tag;
+new round. Confirm the pool base and size hold in Training and online-style matches.

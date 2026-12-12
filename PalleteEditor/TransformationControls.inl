@@ -91,7 +91,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                     if(!any)ImGui::TextDisabled("No mapped moves match this character/filter.");
                 } else if(ruleTriggerCategory==3) {
                     for(const auto& resource:PaletteData::CharacterResources())if(resource.misc && c.Char_Name==resource.character) {
-                        ImGui::BeginDisabled(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported());
+                        ImGui::BeginDisabled(PaletteData::ComputedResource(resource) && !ContextSupported());
                         for(const auto& entry:resource.values) {
                             const std::string label=std::string(resource.label)+": "+entry.label;
                             if(ImGui::Selectable(label.c_str(),rule.resourceId==resource.id && rule.resourceValue==entry.value)){rule.resourceId=resource.id;rule.resourceValue=entry.value;rule.hypeLevel=-1;rule.activationTag.clear();rule.moveId.clear();rule.mode=TransformMode::Automatic;}
@@ -110,7 +110,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                     if(any)for(int level=0;level<4;++level)if(ImGui::Selectable(("Hype level "+std::to_string(level)).c_str(),rule.hypeLevel==level)){rule.hypeLevel=level;rule.activationTag.clear();rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;}
                     for(const auto& resource:PaletteData::CharacterResources())if(!resource.misc && c.Char_Name==resource.character) {
                         any=true;
-                        const bool computed=resource.encoding==PaletteData::ResourceEncoding::ComputedDigit;
+                        const bool computed=PaletteData::ComputedResource(resource);
                         ImGui::BeginDisabled(computed && !ContextSupported());
                         for(const auto& entry:resource.values) {
                             const std::string label=std::string(resource.label)+": "+entry.label;
@@ -131,7 +131,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             if(miscMove)ImGui::TextWrapped("%s",miscMove->note);
             if(const auto resource=resourceEntry) {
                 ImGui::TextWrapped("%s",resource->note);
-                if(resource->encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())ImGui::TextDisabled("Unsupported here: requires the synchronized DLL host.");
+                if(PaletteData::ComputedResource(*resource) && !ContextSupported())ImGui::TextDisabled("Unsupported here: requires the synchronized DLL host.");
             }
             if(rule.hypeLevel>=0)ImGui::TextWrapped("Completed Hype amount only: level %d. Fractional progress stays in the lower level; this does not track a persistent boost after spending.",rule.hypeLevel);
             if(ruleTriggerCategory==0)ImGui::TextDisabled("Tags follow authored move phases; confirm them for the chosen fighter.");

@@ -137,6 +137,16 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
             if(set>1)return {HypeAvailability::Unavailable,-1,"Unavailable: more than one value flag is set."};
             if(!set)value=0;
             text=value?PaletteData::FindResourceValue(*resource,value)->label:"none";
+        } else if(resource->encoding==PaletteData::ResourceEncoding::ComputedHelperCount) {
+            if(resource->variable<0 || resource->variable>=(int)PaletteData::HelperKinds.size())return {HypeAvailability::Unsupported,-1,"Unsupported: unknown helper kind."};
+            std::array<uintptr_t,6> fighters{};
+            for(int slot=0;slot<6;++slot)fighters[slot]=Word(root+0x1d4+4*slot);
+            const auto count=PaletteData::CountOwnedHelpers(fighters,entity,PaletteData::HelperKinds[resource->variable].kind,
+                [](uintptr_t address,uint32_t& out){try{out=Word((DWORD)address);return true;}catch(...){return false;}},
+                [](uintptr_t address,float& out){try{auto bytes=Read((DWORD)address,4);memcpy(&out,bytes.data(),4);return true;}catch(...){return false;}});
+            const auto current=count?PaletteData::ResourceCountValue(*resource,(float)*count):std::nullopt;
+            if(!current)return {HypeAvailability::Unavailable,-1,"Unavailable: helper pool outside the validated layout or count."};
+            value=*current;text=PaletteData::FindResourceValue(*resource,value)->label;
         } else {
             float sample=0;auto bytes=Read(entity+4*resource->variable,4);memcpy(&sample,bytes.data(),4);
             const auto current=PaletteData::ResourceCountValue(*resource,sample);
@@ -170,7 +180,7 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
     if(!settings.resourceId.empty() || settings.resourceValue!=-1) {
         if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
-        if(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())throw std::runtime_error("Unsupported: this resource requires the synchronized DLL host.");
+        if(PaletteData::ComputedResource(resource) && !ContextSupported())throw std::runtime_error("Unsupported: this resource requires the synchronized DLL host.");
         const auto sample=ReadResourceProvider(c,data,settings.resourceId);
         if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
         return;
@@ -302,7 +312,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
             const auto& settings=assignment.transformations.at(entry.conditionRule);const auto move=PaletteData::FindCharacterMove(settings.moveId);
             DWORD gate=0;
             const auto resource=PaletteData::FindCharacterResource(settings.resourceId);
-            if(resource && resource->encoding==PaletteData::ResourceEncoding::ComputedDigit) {
+            if(resource && PaletteData::ComputedResource(*resource)) {
                 // DLL-owned gate: literal operand at +4, compared >= 1.0. Starts closed.
                 Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;node[32]=0x13;
                 gate=Allocate(node.size());Write(gate,node);
