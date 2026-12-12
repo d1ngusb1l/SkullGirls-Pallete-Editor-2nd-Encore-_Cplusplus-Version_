@@ -41,6 +41,8 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
 | Ms. Fortune: Headless (candidate) | Head off |
 | Beowulf: Chairless (candidate) | No chair |
+| Robo-Fortune: Heads available (candidate) | No heads, 1–4 heads |
+| Black Dahlia: Empowered (candidate) | Empowered |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every
