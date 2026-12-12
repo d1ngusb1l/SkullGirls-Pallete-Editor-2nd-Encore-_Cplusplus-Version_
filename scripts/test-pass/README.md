@@ -126,3 +126,20 @@ Add a step to a session in `test-pass-plan.json` (`id`, `say`, `do`, `covers`, o
 `color` (RRGGBB), an optional `tag`, `predicate`, `conditions`, `toggle`, `lineEffects` and
 `sources` (`all`, `even`, `odd`), or an `overlay`. Recipes use the `.pal` JSON shapes from
 `docs/PAL-FORMAT.md`; run the tests to check the result decodes.
+
+## Peacock Item Drop charge level (capture)
+
+Item Drop (214P) charges while the punch button is held, level 1 -> 2 -> 3, and drops when
+the button is released; being hit loses the charge, blocking keeps it. The level has no
+known memory location yet. One Training capture finds it:
+
+1. Start the logger (`log-matches.ps1`), then Training with Peacock on point against any
+   standing dummy.
+2. Leave about 2 s between each of these: 214LP released at once (level 1); 214LP held
+   about 1 s (level 2); 214LP held about 4 s (level 3); 214LP held about 4 s while walking
+   back and forth, then released.
+3. Leave Training, then create `build/test-pass/control/stop`.
+
+Then rank the fields that behave like a charge level:
+
+    python3 scripts/test-pass/find-charge-fields.py build/test-pass/log-<time>/match-001.jsonl.gz Peacock
