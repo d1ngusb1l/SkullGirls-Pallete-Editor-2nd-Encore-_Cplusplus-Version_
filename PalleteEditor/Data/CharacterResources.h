@@ -7,7 +7,8 @@
 
 // Allowlisted character resources for build 26588330 (PE 0x6AF3723F, image 0x8BD000).
 // Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Install-super entries are archive
-// leads pending runtime confirmation (see that document). Every entry is read from the
+// leads pending runtime confirmation; headless, chairless, head-drone and empower entries
+// are candidates pending runtime confirmation (see that document). Every entry is read from the
 // fighter's own entity (the evaluating entity of its palette); nothing else is reachable.
 namespace PaletteData {
 // How a resource value compiles:
@@ -64,6 +65,20 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
             {{1,"Active"}},
             "While Det Mode is active. Ends when she detonates."},
+        // Candidates from replayed-round correlation (Dec 2026), awaiting the -Scan captures in
+        // docs/CHARACTER-RESOURCE-INVESTIGATION.md "Requested states without archive leads".
+        {"ms-fortune/headless","MsFortune","Headless",ResourceEncoding::Flag,20,0,
+            {{1,"Head off"}},
+            "While Ms. Fortune's head is detached. Candidate: set at the head spike; the pick-up has not been observed."},
+        {"beowulf/chairless","Beowulf","Chairless",ResourceEncoding::Flag,21,0,
+            {{1,"No chair"}},
+            "While Beowulf's chair is thrown and not yet recalled or picked up. Candidate: sets about 2.5 s after the toss."},
+        {"robo-fortune/heads","RoboFortune","Heads available",ResourceEncoding::Count,0x6A,1,
+            {{0,"No heads"},{1,"1 head"},{2,"2 heads"},{3,"3 heads"},{4,"4 heads"}},
+            "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time. Candidate."},
+        {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
+            {{1,"Empowered"}},
+            "Set by Empower. Candidate: when it clears (empowered move used, hit, tag) is not yet observed."},
     };
     return resources;
 }

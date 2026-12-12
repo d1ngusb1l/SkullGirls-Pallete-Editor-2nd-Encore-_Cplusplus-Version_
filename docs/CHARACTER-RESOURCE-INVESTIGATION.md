@@ -461,7 +461,8 @@ Requested: rules for Ms. Fortune headless, Beowulf without his chair, Robo-Fortu
 drone count and Black Dahlia's empower. The move catalog only shows move-scoped names
 (`s.HK_Headless`, `c.HK_NoChair`/`s.Pick_Up_Chair`/`s.Chair_Recall`, `c.HK_Until3Heads`,
 `s.Empower`/`Empower_Success`/`s.HP_Empowered`); the persistent state behind each is not
-decoded yet, so **no catalog entry is added**.
+decoded from the archive. Headless and chairless now have candidate entries from replay
+correlation (below); empower and head drones have none.
 
 | Request | Leads | Ownership risk |
 | --- | --- | --- |
@@ -480,6 +481,33 @@ variables `0x34`–`0xB0`), each 20–40 seconds in Training, mirror match:
 3. Robo-Fortune: idle, place heads one at a time up to 3, let them detonate or expire;
    then player 2 alone.
 4. Black Dahlia: idle, empower, use an empowered move, empower again and wait; then player 2.
+
+**Replayed-round leads** (combined test pass, replay log correlation, Dec 2026). These are
+correlations, not controlled captures:
+
+| Request | Lead | Alignment | Catalog |
+| --- | --- | --- | --- |
+| Ms. Fortune headless | flag 20 sets and `0x8B` goes 0 → 1 at the head spike (anim 167) | 100% at the spike; pick-up/recall never occurred in the logs | `ms-fortune/headless`, flag 20 ≠ 0 (candidate) |
+| Beowulf chairless | flag 21 sets at each toss (191–198), clears at recall | 78%; `0x8B` toggles -1/0 around pick-ups (56%) | `beowulf/chairless`, flag 21 ≠ 0 (candidate) |
+| Black Dahlia empower | during 205–208: `0x6F` 0 → 1 → 2 → 0, `0x72` → 3, flag 21 on about 1.3 s | See live traces below | see below |
+| Robo-Fortune heads | none | | see live traces below |
+
+`0x47`/`0x48` pulse during every super for every character and `0x86` latches after the
+first super: these are generic, not resources. The scan captures above must still show
+flag 20 and flag 21 clearing at the pick-up/recall and staying put through hits, tags and
+assists before the candidates are promoted.
+
+**Live Training traces** (combined test DLL, Dec 12 2026):
+
+| Request | Finding | Catalog |
+| --- | --- | --- |
+| Robo-Fortune heads | `0x6A` = heads available: starts at 4, -1 per Launch Headrone (anim 125), refills over time; 20 of 24 changes at launches. Flag 23 pulses per launch; flag 32 holds about 10 s after launches | `robo-fortune/heads`, Count `0x6A` 0–4 (candidate) |
+| Ms. Fortune headless | flag 20 sets at head-off (anim 467) and clears on tag-in (anim 466); toggles briefly during anims 160/163/164. `0x8B` is a 0.6 s pulse | kept as candidate; may mean "head away" rather than headless |
+| Beowulf chairless | flag 21 sets about 2.5 s after a toss and clears on anim 197 (recall); `0x8B` also flips around unrelated anims | kept as candidate |
+| Black Dahlia empower | flag 21 sets at Empower (anim 207) and stays to the end of the trace; `0x6F`/`0x72` are move scratch | `black-dahlia/empowered`, flag 21 ≠ 0 (candidate) |
+
+Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
+a head pick-up, and a 0-heads reading for Robo-Fortune.
 
 A candidate is a flag bit or integer variable that changes exactly at those moments and
 nowhere else. If a state lives only on a helper outside the six-slot table, the sampler

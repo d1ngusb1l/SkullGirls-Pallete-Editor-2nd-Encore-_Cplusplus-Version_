@@ -295,6 +295,17 @@ int main() {
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
         }
+        // Candidate flag states: single-value flags owned by their own fighter.
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"MsFortune","ms-fortune/headless"},{"Beowulf","beowulf/chairless"},{"BlackDahlia","black-dahlia/empowered"}}) {
+            const auto state=FindCharacterResource(id);
+            Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
+            auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
+            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
+            Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
+        }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
@@ -303,6 +314,10 @@ int main() {
             Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
         Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
         for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
+        const auto& heads=*FindCharacterResource("robo-fortune/heads");
+        Require(heads.encoding==ResourceEncoding::Count && ResourceCountValue(heads,4)==4 && ResourceCountValue(heads,0)==0,"Head-drone count domain failed.");
+        for(float invalid:{5.f,1.5f,-1.f})Require(!ResourceCountValue(heads,invalid),"Invalid head-drone count reported a value.");
+        Require(ResourceComparisons(heads,2).size()==2 && ResourceComparisons(heads,2)[0].rhs==2 && ResourceComparisons(heads,2)[1].rhs==3,"Head-drone comparison bounds failed.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};
