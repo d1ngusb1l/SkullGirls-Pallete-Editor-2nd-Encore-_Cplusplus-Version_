@@ -674,7 +674,7 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
             if(!rule.moveId.empty())ImGui::Text("%s (mapped move)",rule.name.c_str());
             else if(rule.hypeLevel>=0)ImGui::Text("%s (Hype %d)",rule.name.c_str(),rule.hypeLevel);
             else if(!rule.resourceId.empty())ImGui::Text("%s (%s)",rule.name.c_str(),PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue).c_str());
-            else if(ImGui::Checkbox((rule.name+"##simulate-"+rule.id).c_str(),&active)){if(active)simulatedActive.insert(rule.id);else simulatedActive.erase(rule.id);}
+            else if(ImGui::Checkbox(((rule.stat?rule.name+" ("+PaletteData::StatConditionLabel(*rule.stat)+")":rule.name)+"##simulate-"+rule.id).c_str(),&active)){if(active)simulatedActive.insert(rule.id);else simulatedActive.erase(rule.id);}
             ImGui::EndDisabled();
             if(!supported)ImGui::TextDisabled(rule.enabled?"Unsupported: partial shader shade mask":"Disabled rule");
         }
