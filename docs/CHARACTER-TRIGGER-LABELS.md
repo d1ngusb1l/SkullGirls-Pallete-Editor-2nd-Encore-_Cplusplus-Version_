@@ -48,6 +48,7 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Empowered | Empowered |
 | Peacock: Taunt buff (Tenrai Ha) | Not ready, Ready |
 | Big Band: Taunt buff (Lvl 1 Blockbusters) | Ready |
+| Robo-Fortune: Taunt buff (Headrone Salvo) | Ready |
 
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See

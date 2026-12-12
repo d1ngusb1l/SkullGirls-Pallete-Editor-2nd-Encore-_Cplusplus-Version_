@@ -88,6 +88,11 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"bigband/taunt-blockbuster","BigBand","Taunt buff (Lvl 1 Blockbusters)",ResourceEncoding::Flag,25,0,
             {{1,"Ready"}},
             "After a completed taunt, until the next Level 1 Blockbuster uses the extra hits."},
+        // Robo-Fortune: flag 20 (Training scan 2026-12-12). Stays 0 when the taunt is hit out,
+        // set after a completed taunt, cleared when Headrone Salvo (anim 175) starts.
+        {"robofortune/taunt-salvo","RoboFortune","Taunt buff (Headrone Salvo)",ResourceEncoding::Flag,20,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next Headrone Salvo fires the doubled missiles."},
     };
     return resources;
 }
