@@ -264,7 +264,7 @@ int main() {
             auto readFloat=[&](uintptr_t address,float& value){uint32_t word=0;readWord(address,word);memcpy(&value,&word,4);return true;};
             std::array<uintptr_t,6> fighters{base+5*EntityStride,base,base+EntityStride,base+2*EntityStride,base+3*EntityStride,parasoulEntity};
             auto tear=[&](int index,int spawn){const uintptr_t slot=base+index*EntityStride;memory[slot+OwnerContext]=(uint32_t)parasoulEntity;
-                setFloat(slot+4*0x7C,(float)(spawn+2));setFloat(slot+4*0x86,(float)((spawn-1)%7));};
+                setFloat(slot+4*0x7C,(float)(spawn+2));setFloat(slot+4*0x86,(float)((spawn-1)%7));memory[slot+0x298]=1;setFloat(slot+0x9C,6);};
             setFloat(parasoulEntity+4*0x63,0);
             Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==0,"Empty pool counted tears.");
             setFloat(parasoulEntity+4*0x63,12);tear(14,10);tear(20,11);tear(21,12);
@@ -275,6 +275,15 @@ int main() {
             const uintptr_t future=base+25*EntityStride;memory[future+OwnerContext]=(uint32_t)parasoulEntity;setFloat(future+4*0x7C,15);setFloat(future+4*0x86,5); // spawn 13 > serial
             const uintptr_t outside=base+EntityPoolSlots*EntityStride;memory[outside+OwnerContext]=(uint32_t)parasoulEntity;setFloat(outside+4*0x7C,14);setFloat(outside+4*0x86,4);
             Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"Stale, mismatched, foreign, future or out-of-pool slots were counted.");
+            // A tear that has gone off stays in its slot, owned and unchanged, until the slot is reused.
+            setFloat(base+20*EntityStride+0x9C,8);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An ignited (dormant) air tear was counted.");
+            setFloat(base+20*EntityStride+0x9C,13);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An ignited ground tear was counted.");
+            setFloat(base+20*EntityStride+0x9C,9);memory[base+20*EntityStride+0x298]=0;
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An inactive tear was counted.");
+            memory[base+20*EntityStride+0x298]=1;
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"A set ground tear was not counted.");
             auto misaligned=fighters;misaligned[2]+=4;
             Require(!CountOwnedHelpers(misaligned,parasoulEntity,ParasoulTear,readWord,readFloat),"Unknown pool layout was trusted.");
             auto missing=fighters;missing[5]=0;
