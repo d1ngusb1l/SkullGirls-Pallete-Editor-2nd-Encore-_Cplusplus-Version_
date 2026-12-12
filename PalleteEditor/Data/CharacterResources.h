@@ -78,8 +78,8 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             {{1,"Empowered"}},
             "Set by Empower."},
         // Lingering taunt effects (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Lingering taunt
-        // effects"). Archive lead only, awaiting a Training capture: s.Taunt writes 1/0 to her
-        // own 0x63 and s.ItemDrop_ForReal (the dropped item) reads it.
+        // effects"). s.Taunt writes 1/0 to her own 0x63 and s.ItemDrop_ForReal (the dropped
+        // item) reads it. Checked in Training on 2026-12-12.
         {"peacock/taunt-tenrai-ha","Peacock","Taunt buff (Tenrai Ha)",ResourceEncoding::Count,0x63,1,
             {{0,"Not ready"},{1,"Ready"}},
             "After a completed taunt, until the next fully charged Shadow of Impending Doom drops a Tenrai Ha."},

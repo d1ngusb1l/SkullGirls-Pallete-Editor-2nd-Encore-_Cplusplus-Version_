@@ -46,12 +46,12 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Beowulf: Chair | Held, Away (chairless) |
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
-| Peacock: Taunt buff (Tenrai Ha) (candidate) | Not ready, Ready |
+| Peacock: Taunt buff (Tenrai Ha) | Not ready, Ready |
 
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See
-"Install supers" in the investigation. Peacock's taunt buff is an archive candidate awaiting
-a Training capture; see "Lingering taunt effects".
+"Install supers" in the investigation. Peacock's taunt buff was checked in Training; see
+"Lingering taunt effects".
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every

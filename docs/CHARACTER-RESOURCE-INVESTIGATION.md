@@ -560,7 +560,7 @@ Dec 2026). "Other tables" counts reads of the same ID from a child table or anot
 
 | Character | Written by the taunt | Read elsewhere | Assessment |
 | --- | --- | --- | --- |
-| Peacock | own `0x63` = 1/0 in `s.Taunt` | `s.ItemDrop_ForReal` (root, kind 0x91) and one child state | Strong: the taunt writes it, the dropped item reads it. **Candidate entry added.** |
+| Peacock | own `0x63` = 1/0 in `s.Taunt` | `s.ItemDrop_ForReal` (root, kind 0x91) and one child state | Strong: the taunt writes it, the dropped item reads it. **Entry added; passed in Training.** |
 | Big Band | flags 68 and 25 in `Taunt_End` | `s.Horncrush`, `j.Timpani(_End)` | Good, but two flags; flag 25 is also the Annie/Painwheel install flag. Capture decides. |
 | Cerebella | flag 25 in `s.Taunt` | 2 root reads, 1 write | Possible. |
 | Robo-Fortune | flag 20 in `s.Taunt` | no root reader; two child states | Weak: the Salvo reader is not identified. Capture decides. |
@@ -573,9 +573,10 @@ IDs `0x38`, `0x3A`–`0x3D`, `0x84`, `0x85`, `0x9E`–`0xA0`, `0xA8` and `0xAA` 
 every taunt and are generic.
 
 The Peacock entry `peacock/taunt-tenrai-ha` (own `0x63`, Count, 0 = Not ready, 1 = Ready)
-ships as an archive candidate like the install supers did: the in-game readout is the second
-check. Still to confirm: the value is 1 only after a *completed* taunt, holds through other
-moves and is cleared by the item drop.
+passed in Training (2026-12-12, combined test pass, P1 on palette 1): off at idle; stays
+off when the taunt is interrupted by a hit; on after a completed taunt; held through
+normals, specials, blocking and hits; off once the fully charged item drops. The readout
+shows "Taunt buff (Tenrai Ha): Ready/Not ready". Not yet run: player 2 alone in a mirror.
 
 **Hypothesis.** A completed taunt sets a flag (or variable) on the fighter's own entity;
 the move it changes reads it and clears it. If so, each effect becomes a one-value Flag
