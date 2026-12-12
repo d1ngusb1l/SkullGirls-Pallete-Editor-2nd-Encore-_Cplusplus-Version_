@@ -40,7 +40,7 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Rounds left | Empty, 1–6 rounds |
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
 | Ms. Fortune: Head (candidate) | Attached, Off (headless) |
-| Beowulf: Chairless (candidate) | No chair |
+| Beowulf: Chair (candidate) | Held, Away (chairless) |
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
 
