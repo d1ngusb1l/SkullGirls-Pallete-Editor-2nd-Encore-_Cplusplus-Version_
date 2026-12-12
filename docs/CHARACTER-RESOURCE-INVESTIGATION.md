@@ -428,6 +428,21 @@ untouched. The draw is matched by feature texture and palette colors, because th
 binds the enabled Hunger texture's own object. Open: the enable bytes in the restored
 vector are the ones copied before staging, until the game next writes them.
 
+Training 2026-12-12 (87788d1): identification never saw her draw and restarted every
+7 s, staging a vector without the Hunger records for 6 s each time. The test palette's
+Hunger rules recolor half her groups through color links, so the stored colors never
+matched. Identification now ignores rows of linked bands, waits until her palette has
+been seen in a draw, and stops after four failures.
+
+**Two-texture probe on Umbrella (validation build, state 2, Space on bands 2/3/40).**
+All of her draws share one sprite, palette, feature and overlay texture, so Hungern is
+not a separate draw. Six lit draws per frame (shader `4f2d54bdda78e7fd`, c29 = 39/255,
+the veins tint); nine unlit trail draws (`f2ea7116985d8e29`) are not substituted. The
+timed preview (veins captured first, Space second on 2/3/40) replaced 2,117 draws and the
+maintainer saw veins on Hungern and Space on her body at the same time, while Hunger
+stayed in state 2. The effective Hunger tint is therefore read from c29 of the native
+draw on first use instead of the record.
+
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native
 overlay vector (`[palette+0x14]+12*index`). The new vector holds only the editor's

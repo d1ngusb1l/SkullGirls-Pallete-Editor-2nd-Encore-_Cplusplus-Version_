@@ -22,6 +22,10 @@ struct RenderEffect {
     std::vector<ComPtr<IDirect3DTexture9>> selectors;
     std::function<int()> alternate;
     int current=-1;
+    // Tints are captured from the native draw on first use (see OverlayDrawValidation::Run).
+    std::vector<std::set<int>> alternateBands;
+    unsigned primaryTint=0;
+    mutable std::vector<char> tintReady;
 };
 struct Pending {
     Request request;
@@ -135,6 +139,9 @@ inline void Tick(IDirect3DDevice9* device) {
                 RendererTrace::OverlayDrawValidation::BuildResources(device,task.request.secondary.bands,
                     task.request.primary.tintBand,task.request.secondary.tintBand,task.effect.shader,task.effect.bands);
             } else for(const auto& alternate:task.request.alternates) {
+                task.effect.alternateBands.push_back(alternate.bands);
+                task.effect.primaryTint=static_cast<unsigned>(task.request.primary.tintBand);
+                task.effect.tintReady.push_back(0);
                 task.effect.alternates.push_back(RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,alternate.texture));
                 task.effect.selectors.emplace_back();
                 RendererTrace::OverlayDrawValidation::BuildResources(device,alternate.bands,
