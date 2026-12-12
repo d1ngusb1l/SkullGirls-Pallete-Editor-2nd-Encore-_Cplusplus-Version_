@@ -561,7 +561,7 @@ Dec 2026). "Other tables" counts reads of the same ID from a child table or anot
 | Character | Written by the taunt | Read elsewhere | Assessment |
 | --- | --- | --- | --- |
 | Peacock | own `0x63` = 1/0 in `s.Taunt` | `s.ItemDrop_ForReal` (root, kind 0x91) and one child state | Strong: the taunt writes it, the dropped item reads it. **Entry added; passed in Training.** |
-| Big Band | flags 68 and 25 in `Taunt_End` | `s.Horncrush`, `j.Timpani(_End)` | Good, but two flags; flag 25 is also the Annie/Painwheel install flag. Capture decides. |
+| Big Band | flags 68 and 25 in `Taunt_End` | `s.Horncrush`, `j.Timpani(_End)` | Flag 25 confirmed by the scan below; flag 68 never set. |
 | Cerebella | flag 25 in `s.Taunt` | 2 root reads, 1 write | Possible. |
 | Robo-Fortune | flag 20 in `s.Taunt` | no root reader; two child states | Weak: the Salvo reader is not identified. Capture decides. |
 | Parasoul | flags 21 and 30 in `s.Taunt` | 21: `j.MK_Float(_Loop)`; 30: one intro child | Not the Egret Call effect. |
@@ -577,6 +577,14 @@ passed in Training (2026-12-12, combined test pass, P1 on palette 1): off at idl
 off when the taunt is interrupted by a hit; on after a completed taunt; held through
 normals, specials, blocking and hits; off once the fully charged item drops. The readout
 shows "Taunt buff (Tenrai Ha): Ready/Not ready". Not yet run: player 2 alone in a mirror.
+
+**Big Band runtime evidence** (`-Scan`, Training mirror, 2026-12-12). Root flag 25 is the
+buff: after a completed taunt (`s.Taunt` 200 → `Taunt_Loop` 201 → `Taunt_End` 202) it goes
+0 → 1 when he returns to stand, holds through normals, jumps and blocking, and goes 1 → 0
+exactly when `Horncrush_TubaTubaTuba` (207) starts. Player 2's own flag 25 rose on its own
+taunt and held through hits while player 1's did not move. Flag 68 never appeared. Own `0x98`
+is noisy and `0x85` moves only at the end of Horncrush. Entry `bigband/taunt-blockbuster`
+(flag 25) added; not yet checked: a taunt interrupted by a hit, and the rule in game.
 
 **Hypothesis.** A completed taunt sets a flag (or variable) on the fighter's own entity;
 the move it changes reads it and clears it. If so, each effect becomes a one-value Flag

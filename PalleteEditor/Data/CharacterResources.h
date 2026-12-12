@@ -83,6 +83,11 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"peacock/taunt-tenrai-ha","Peacock","Taunt buff (Tenrai Ha)",ResourceEncoding::Count,0x63,1,
             {{0,"Not ready"},{1,"Ready"}},
             "After a completed taunt, until the next fully charged Shadow of Impending Doom drops a Tenrai Ha."},
+        // Big Band: flag 25 (Training scan 2026-12-12; flag 68 from the archive never set). Set when
+        // the completed taunt returns to stand, cleared when Horncrush_TubaTubaTuba (anim 207) starts.
+        {"bigband/taunt-blockbuster","BigBand","Taunt buff (Lvl 1 Blockbusters)",ResourceEncoding::Flag,25,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next Level 1 Blockbuster uses the extra hits."},
     };
     return resources;
 }
