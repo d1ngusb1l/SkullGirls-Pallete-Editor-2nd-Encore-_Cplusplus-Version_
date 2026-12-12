@@ -229,6 +229,13 @@ int main() {
             Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
         Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
         for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
+        const auto& hunger=*FindCharacterResource("umbrella/hunger");
+        Require(ResourceCountValue(hunger,1)==1 && ResourceCountValue(hunger,4)==4,"Hunger levels failed.");
+        for(float invalid:{0.f,5.f,2.5f,-1.f,std::numeric_limits<float>::quiet_NaN()})Require(!ResourceCountValue(hunger,invalid),"Invalid Hunger sample reported a value.");
+        Require(ResourceComparisons(hunger,3)[0].rhs==3 && ResourceComparisons(hunger,3)[1].rhs==4,"Hunger comparisons failed.");
+        auto umbrella=multiple;umbrella.character="Umbrella";umbrella.transformations={resourceRule("low","umbrella/hunger",1,{{1,2}}),resourceRule("high","umbrella/hunger",4,{{1,2}})};
+        Require(Encode(DecodePal(EncodePal(umbrella)))==Encode(umbrella),"Umbrella Hunger rules did not round-trip.");
+        umbrella.transformations[1].resourceValue=5;Reject([&]{Encode(umbrella);},"Out-of-range Hunger level accepted.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};

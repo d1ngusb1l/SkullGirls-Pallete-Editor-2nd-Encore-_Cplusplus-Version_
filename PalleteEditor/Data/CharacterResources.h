@@ -50,6 +50,11 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
+        // Live Training traces (2026-12-12): integer 1-4 on her own entity, raised by feeding
+        // moves and drained one step at a time. HUD names per level are not matched yet.
+        {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
+            {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
+            "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
     };
     return resources;
 }

@@ -4,6 +4,7 @@
 #include "Character.h"
 #include "Data/GroupJSONFiles.h"
 #endif
+#include <algorithm>
 #include <array>
 #include <map>
 #include <set>
@@ -105,10 +106,80 @@ inline bool Valid(const Original& o) {
     DWORD root=Word(base+0x85ea4c);
     return Word(root+0x168)==4 && Word(root+0x5e8+o.slot*4)==o.actor && Word(o.actor+0x328)==o.palette;
 }
+// Umbrella's palettes carry Hungern's Hunger shaders as native overlay records. The game
+// rewrites each record's enable byte (+0) through the live vector whenever the Hunger
+// state changes (docs/CHARACTER-RESOURCE-INVESTIGATION.md). A vector the editor installs
+// keeps them, ahead of its own records, so those shaders keep working.
+inline std::string OverlayRecordName(const Bytes& record) {
+    DWORD length=0,capacity=0; memcpy(&length,record.data()+20,4); memcpy(&capacity,record.data()+24,4);
+    if(length>15 || capacity!=15) return {};
+    return std::string(reinterpret_cast<const char*>(record.data())+4,length);
+}
+inline bool GameDrivenOverlay(const Bytes& record) {
+    const auto name=OverlayRecordName(record);
+    return name=="umbrella_veins" || name=="umbrella_crack";
+}
+inline std::vector<std::pair<DWORD,Bytes>> OverlayRecords(const Bytes& header) {
+    std::vector<std::pair<DWORD,Bytes>> records; DWORD begin=0,end=0;
+    memcpy(&begin,header.data(),4); memcpy(&end,header.data()+4,4);
+    if(!begin || end<begin || (end-begin)%120 || end-begin>120*16) return records;
+    for(DWORD a=begin;a<end;a+=120) records.push_back({a,Read(a,120)});
+    return records;
+}
+// The game-driven native records for a new vector, with the enable bytes the game last
+// wrote. While an editor vector is live the game updates its leading copies instead.
+inline Bytes GameDrivenOverlayRecords(const std::string& character,const Bytes& nativeHeader,const Bytes& liveHeader) {
+    Bytes kept; if(character!="Umbrella") return kept;
+    const auto live=liveHeader==nativeHeader?std::vector<std::pair<DWORD,Bytes>>{}:OverlayRecords(liveHeader);
+    size_t index=0;
+    for(auto& [address,record]:OverlayRecords(nativeHeader)) {
+        if(!GameDrivenOverlay(record)) continue;
+        if(index<live.size() && OverlayRecordName(live[index].second)==OverlayRecordName(record)) std::copy_n(live[index].second.begin(),4,record.begin());
+        ++index; kept.insert(kept.end(),record.begin(),record.end());
+    }
+    return kept;
+}
+// The leading game-driven records of an installed vector as overlay assignments, in order.
+inline std::vector<PaletteData::Overlay> GameDrivenOverlaySpecs(const Bytes& header) {
+    std::vector<PaletteData::Overlay> specs;
+    for(const auto& [address,record]:OverlayRecords(header)) {
+        if(!GameDrivenOverlay(record)) break;
+        DWORD begin=0,end=0,tint=0; memcpy(&begin,record.data()+32,4); memcpy(&end,record.data()+36,4); memcpy(&tint,record.data()+48,4);
+        if(!begin || end<=begin || end-begin>255 || tint>255) return {};
+        std::set<int> bands; for(auto band:Read(begin,end-begin)) bands.insert(band);
+        specs.push_back({OverlayRecordName(record),bands,record[44],static_cast<int>(tint)});
+    }
+    return specs;
+}
+// Index of the leading game-driven record the game currently enables (byte 0), or -1.
+inline int EnabledGameDrivenOverlay(DWORD address) {
+    int index=0;
+    for(const auto& [record,bytes]:OverlayRecords(Read(address,12))) {
+        if(!GameDrivenOverlay(bytes)) break;
+        if(bytes[0]) return index;
+        ++index;
+    }
+    return -1;
+}
+// Before the native vector is restored, carry the enable bytes the game wrote into the
+// editor's copies back to the native records, so the restored shader matches the state.
+inline void SyncGameDrivenOverlays(const Bytes& nativeHeader,const Bytes& liveHeader) {
+    if(liveHeader==nativeHeader) return;
+    const auto live=OverlayRecords(liveHeader); size_t index=0;
+    for(const auto& [address,record]:OverlayRecords(nativeHeader)) {
+        if(!GameDrivenOverlay(record)) continue;
+        if(index<live.size() && OverlayRecordName(live[index].second)==OverlayRecordName(record) && !std::equal(record.begin(),record.begin()+4,live[index].second.begin()))
+            Write(address,Bytes(live[index].second.begin(),live[index].second.begin()+4));
+        ++index;
+    }
+}
 inline void Remove(DWORD address) {
     auto i=originals.find(address);
     if(i==originals.end()) return;
-    if(Valid(i->second)) { PausedWrite(address,i->second.header); Refresh(); }
+    if(Valid(i->second)) {
+        if(overlayAssignments.count(address)) { try { SyncGameDrivenOverlays(i->second.header,Read(address,12)); } catch(...) {} }
+        PausedWrite(address,i->second.header); Refresh();
+    }
     originals.erase(i);
     overlayAssignments.erase(address); rainbowAssignments.erase(address);
 }
@@ -216,8 +287,12 @@ inline Bytes BuildOverlayRecord(const PaletteData::Overlay& assignment) {
     std::fill(record.begin()+96,record.end(),0); Put(record,116,15);
     return record;
 }
-inline Bytes OverlayHeader(const PaletteData::Overlay& primary,const PaletteData::Overlay* secondary=nullptr) {
-    auto records=BuildOverlayRecord(primary);
+inline Bytes OverlayHeader(const PaletteData::Overlay& primary,const PaletteData::Overlay* secondary=nullptr,const Bytes& leading={}) {
+    // Leading records are kept native ones, in their native order and positions. The draw
+    // binds one Chowder texture, so leading them lets the Hunger shader take precedence
+    // while the game enables it.
+    auto records=leading;
+    const auto own=BuildOverlayRecord(primary); records.insert(records.end(),own.begin(),own.end());
     if(secondary) {
         auto record=BuildOverlayRecord(*secondary);
         records.insert(records.end(),record.begin(),record.end());
@@ -229,16 +304,19 @@ inline Bytes OverlayHeader(const PaletteData::Overlay& primary,const PaletteData
 }
 inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullptr) {
     Catalog();
-#ifdef SGPE_DLL_HOST
-    const auto header=OverlayHeader({texture,selected,lighting,tint},secondary);
-#else
-    // The standalone editor retains the second assignment in the .pal metadata.
-    const auto header=OverlayHeader({texture,selected,lighting,tint});
-#endif
     DWORD root=Word(base+0x85ea4c), actor=Word(root+0x5e8+4*c.ID), pal=Word(actor+0x328);
     DWORD address=Word(pal+0x14)+12*c.Current_Pallete_Num;
-    Original original{actor,pal,address,c.ID,Read(address,12)};
+    const Bytes live=Read(address,12);
+    Original original{actor,pal,address,c.ID,live};
     auto old=originals.find(address); if(old!=originals.end()) original=old->second;
+    // Two-texture overlays select textures in a substituted shader; native records stay out of them.
+    const Bytes leading=secondary?Bytes{}:GameDrivenOverlayRecords(c.Char_Name,original.header,live);
+#ifdef SGPE_DLL_HOST
+    const auto header=OverlayHeader({texture,selected,lighting,tint},secondary,leading);
+#else
+    // The standalone editor retains the second assignment in the .pal metadata.
+    const auto header=OverlayHeader({texture,selected,lighting,tint},nullptr,leading);
+#endif
     EffectUpdateGuard updateGuard(process);
     try { if(!Valid(original)) throw std::runtime_error("Match changed; retry in the new match."); originals[address]=original; Write(address,header); }
     catch(...) { throw; }
