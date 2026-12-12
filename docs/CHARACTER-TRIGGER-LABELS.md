@@ -46,10 +46,10 @@ V8), from read-only runtime correlation in both mirror directions; see
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See
 "Install supers" in the investigation.
-| Ms. Fortune: Headless (candidate) | Head off |
+| Ms. Fortune: Head (candidate) | Attached, Off (headless) |
 | Beowulf: Chairless (candidate) | No chair |
-| Robo-Fortune: Heads available (candidate) | No heads, 1–4 heads |
-| Black Dahlia: Empowered (candidate) | Empowered |
+| Robo-Fortune: Heads available | No heads, 1–4 heads |
+| Black Dahlia: Empowered | Empowered |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every
