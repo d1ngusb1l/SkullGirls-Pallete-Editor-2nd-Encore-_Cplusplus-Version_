@@ -41,11 +41,10 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
 
 The **Misc** trigger type groups conditions that are not meters or plain move picks.
-They are pending in-game checks (see the Parasoul section of the investigation).
+See the Parasoul section of the resource investigation.
 
 | Misc trigger | Values |
 | --- | --- |
-| Parasoul: Tears on screen | No tears, 1–5 tears |
 | Parasoul: Tear detonation (Napalm Pillar) | Active during Napalm Pillar |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.

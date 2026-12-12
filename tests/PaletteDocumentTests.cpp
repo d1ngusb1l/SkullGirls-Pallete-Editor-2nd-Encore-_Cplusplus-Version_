@@ -222,30 +222,20 @@ int main() {
         auto squigly=multiple;squigly.character="Squigly";squigly.transformations={resourceRule("punch","squigly/punch-charge",1,{{1,2}}),resourceRule("kick","squigly/kick-charge",1,{{1,2}})};
         Reject([&]{Encode(squigly);},"Independent Squigly charges overlapped on one band.");
         squigly.transformations[1].links={{2,1}};Require(Encode(DecodePal(EncodePal(squigly)))==Encode(squigly),"Squigly charges did not round-trip.");
-        // Misc section: Parasoul tear count (misc resource) and tear detonation (move-backed).
-        auto parasoul=multiple;parasoul.character="Parasoul";parasoul.transformations={resourceRule("tears-1","parasoul/tear-count",1,{{1,2}}),resourceRule("tears-3","parasoul/tear-count",3,{{1,2}})};
-        const auto parasoulJson=Encode(parasoul);
-        Require(parasoulJson["version"]==8 && Encode(DecodePal(EncodePal(parasoul)))==parasoulJson,"Parasoul tear counts did not round-trip.");
-        Require(FindCharacterResource("parasoul/tear-count")->misc && !FindCharacterResource("valentine/vial-count")->misc,"Misc grouping flag is wrong.");
-        auto badTears=parasoulJson;badTears["character"]="Valentine";
-        Reject([&]{Decode(badTears);},"Parasoul tear count applied to another fighter.");
-        badTears=parasoulJson;badTears["effects"]["transformations"][0]["predicate"]["value"]=6;
-        Reject([&]{Decode(badTears);},"Tear count outside its domain accepted.");
-        const auto& tears=*FindCharacterResource("parasoul/tear-count");
-        Require(ResourceCountValue(tears,0)==0 && ResourceCountValue(tears,2)==2 && !ResourceCountValue(tears,1.5f) && !ResourceCountValue(tears,6),"Tear count sample domain failed.");
-        auto tearComparisons=ResourceComparisons(tears,2);
-        Require(tearComparisons.size()==2 && tearComparisons[0].opcode==0x13 && tearComparisons[0].rhs==2 && tearComparisons[1].opcode==0x10 && tearComparisons[1].rhs==3,"Tear count comparisons failed.");
+        // Misc section: Parasoul tear detonation is a move-backed entry (no misc resource yet).
         Require(HasMiscConditions("Parasoul") && !HasMiscConditions("Marie"),"Misc availability is wrong.");
+        for(const auto& resource:CharacterResources())Require(!resource.misc || HasMiscConditions(resource.character),"Misc resource not listed.");
         for(const auto& condition:MiscMoveConditions()) {
             const auto target=FindCharacterMove(condition.moveId);
             Require(target && target->character==condition.character,"Misc move condition names a missing or foreign move.");
         }
-        auto detonation=parasoul;detonation.transformations={resourceRule("tears","parasoul/tear-count",2,{{1,2}})};
+        auto parasoul=multiple;parasoul.character="Parasoul";
         Transformation detonate{{{1,2}},255,0,"","","detonate","Detonate",true,-1,FindMiscMoveCondition("parasoul/quake")->moveId};
-        detonation.transformations.push_back(detonate);
-        Reject([&]{Encode(detonation);},"Tear count and detonation overlapped on one band.");
-        detonation.transformations[1].links={{2,1}};
-        Require(Encode(DecodePal(EncodePal(detonation)))==Encode(detonation),"Tear count with detonation did not round-trip.");
+        parasoul.transformations={detonate};
+        const auto parasoulJson=Encode(parasoul);
+        Require(parasoulJson["version"]==5 && Encode(DecodePal(EncodePal(parasoul)))==parasoulJson,"Tear detonation did not round-trip.");
+        auto badDetonation=parasoulJson;badDetonation["character"]="Valentine";
+        Reject([&]{Decode(badDetonation);},"Tear detonation applied to another fighter.");
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");

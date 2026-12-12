@@ -366,45 +366,47 @@ checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
 
-## Parasoul: tears (Misc section, awaiting in-game checks)
+## Parasoul: tears (Misc section)
 
-**Replay-log evidence** (combined test pass, `scripts/test-pass/analyze-replay-logs.py`
-on recorded Training rounds; entity = `root+0x1D4+4*slot`, variable = float at
-`entity+4*id`):
+**Replay-log leads** (combined test pass, `scripts/test-pass/analyze-replay-logs.py`;
+entity = `root+0x1D4+4*slot`, variable = float at `entity+4*id`): Tear Toss
+(animations 186-209) moved Parasoul's own kind-1 `0x63` and `0x64` 0 → 1; Napalm
+Pillar (Quake, 183-185) flipped `0xFD`/`0xFE` on tear helpers reached through the
+context pointers `+0x2D4…+0x2E4`. `0x47`/`0x48` and `0x86` are generic super markers.
 
-- Tear Toss (animations 186-209): Parasoul's own kind-1 `0x63` and `0x64` both go
-  0 → 1 as the tear lands; `0x8E` pulses to 48 shortly after.
-- Napalm Pillar (Quake, animations 183-185): several tear helper objects, reached through
-  the context pointers `+0x2D4…+0x2E4`, flip their own `0xFD`/`0xFE` 0 → 1 → 0 as
-  the tears detonate.
-- `0x47`/`0x48` pulses and `0x86` 0 → 1 occur in other supers too: generic markers,
-  not tear state.
+**Live Training capture** (one match, Parasoul in slot 1, 30+ tears tossed, some left to
+expire, the rest detonated with Napalm Pillar):
 
-**Hypothesis.** `0x63` is the number of Parasoul's tears on screen. Only 0 and 1 were
-observed; higher counts, the decrement on detonation or expiry, and which of `0x63`
-and `0x64` is the count (the other may be a "tear exists" flag) are unproven.
+- `0x63` rises by one per tear tossed and **never drops**, on expiry or detonation
+  (1 → 31 in 27 s, later 32 → 37). It is a running toss counter, not tears on screen.
+  Whether it resets per round is unknown.
+- `0x64` cycles 1 … 6 and wraps to 0 when `0x63` is a multiple of 7: a tear slot
+  index (ring of 7), not a count.
+- `0x8E` pulses (78, 48, 140, −25) around animations 132, 136 and 476; unrelated.
+- The helpers' `0xFD`/`0xFE` did not change through any context pointer in this match.
 
-**Enabled as (Misc trigger type):**
+**Conclusion.** No variable on Parasoul's entity holds the number of tears on screen,
+so no native predicate can express it. A tear count needs a DLL-computed gate (as
+`black-dahlia/next-round`) that counts her live tear helpers, and no enumeration of
+helpers or projectiles outside the six-slot fighter table is established yet. The
+"Tears on screen" condition is therefore **not offered**.
+
+**Enabled (Misc trigger type):**
 
 | Condition | Basis | Encoding |
 | --- | --- | --- |
-| `parasoul/tear-count` 0-5 | own `0x63`, replay lead | ≥ v, < v+1 (character resource, `misc` flag) |
 | Tear detonation (Napalm Pillar) | `parasoul/quake` move | whole-move predicate |
 
-Detonation is mapped to Parasoul's detonating move because the helpers' `0xFD`/`0xFE`
-live outside her entity, where native predicates cannot read. Tears set off another
-way are not covered; a DLL-computed gate over the helpers would be needed for that.
+Tears set off another way (for example by a Tear Shot) are not covered.
 
-The "Misc" trigger type is a display group: misc resources save as ordinary
-`character-resource` predicates (schema V8) and move-backed entries as
-`character-move` predicates, so files stay readable by 1.2.x. New entries go in
-`CharacterResources.h` (`misc=true`) or `MiscConditions.h`.
+The "Misc" trigger type is a display group: misc resources (`misc=true` in
+`CharacterResources.h`) save as ordinary `character-resource` predicates and
+move-backed entries (`MiscConditions.h`) as `character-move` predicates, so files stay
+readable by 1.2.x.
 
 **Sampler:** `read-character-resources.ps1 -Character Parasoul` reads own `0x63`,
 `0x64`, `0x8E` and `0xFD`/`0xFE` through every context pointer.
 
-**In-game checks before merging:** toss 1, 2, 3 and more tears and watch the
-"Tears on screen" readout under Transformation rules; let tears expire; detonate them
-with Napalm Pillar and with a Tear Shot; get hit while tears are out; tag out and back;
-mirror Parasoul on the other team; new round. If the readout says unavailable or
-sticks, run the sampler for 60 s during the same steps and share the JSON.
+**Next for a tear count:** find where live tear helpers are listed (for example a
+per-owner helper list, or a global object list filtered by owner `+0x330` and the
+tear animation), then count them at the evaluator entry and write a gate.

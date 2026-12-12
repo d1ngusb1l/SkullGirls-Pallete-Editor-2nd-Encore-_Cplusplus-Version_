@@ -53,11 +53,6 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
-        // Replay-log lead (docs/CHARACTER-RESOURCE-INVESTIGATION.md, Parasoul): own kind-1 0x63
-        // goes 0 -> 1 when a Tear Toss tear lands. Higher values await the in-game check.
-        {"parasoul/tear-count","Parasoul","Tears on screen",ResourceEncoding::Count,0x63,1,
-            {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
-            "Tears Parasoul has on screen. Exact count; awaiting in-game confirmation of values above 1.",true},
     };
     return resources;
 }
