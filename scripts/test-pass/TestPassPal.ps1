@@ -58,7 +58,9 @@ function New-TestPal($Palette,$Recipe,[uint32[]]$BaseColors) {
         $sources=@($usable | Where-Object {$markerBands -notcontains $_})
         if($Recipe.overlay) {
             $o=$Recipe.overlay
-            $pool=@($sources | Sort-Object @{Expression={$sizes[$_]};Descending=$true},@{Expression={$_}})
+            $poolSources=$sources
+            if([string]$o.sources -match '^mod:(\d+)/(\d+)$'){$mk=[int]$Matches[1];$mn=[int]$Matches[2];$poolSources=@(for($i=0;$i -lt $sources.Count;++$i){if($i % $mn -eq $mk){$sources[$i]}})}
+            $pool=@($poolSources | Sort-Object @{Expression={$sizes[$_]};Descending=$true},@{Expression={$_}})
             $n=[int]$o.largest;if($n -lt 1){$n=3}
             $bands=@($pool | Select-Object -First $n | Sort-Object)
             $overlay=[ordered]@{texture=[string]$o.texture;bands=$bands;lighting=[int]$o.lighting;tintBand=0}
@@ -69,7 +71,7 @@ function New-TestPal($Palette,$Recipe,[uint32[]]$BaseColors) {
             $chosen=switch -regex ([string]$r.sources){
                 '^even$'{@($sources|Where-Object {$_ % 2 -eq 0})}
                 '^odd$'{@($sources|Where-Object {$_ % 2 -eq 1})}
-                '^mod:(\d+)/(\d+)$'{$k=[int]$Matches[1];$n=[int]$Matches[2];@(for($i=0;$i -lt $sources.Count;++$i){if($i % $n -eq $k){$sources[$i]}})}   # k-th of n disjoint shares
+                '^mod:(\d+)/(\d+)$'{$mk=[int]$Matches[1];$mn=[int]$Matches[2];@(for($i=0;$i -lt $sources.Count;++$i){if($i % $mn -eq $mk){$sources[$i]}})}   # k-th of n disjoint shares
                 default{$sources}}
             if(!$chosen){throw "$character has too few groups for rule $($r.id)."}
             $links=@(foreach($s in $chosen){,@([int]$s,[int]$marker)})

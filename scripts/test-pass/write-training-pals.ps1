@@ -12,7 +12,8 @@ param(
     [string]$Plan="$PSScriptRoot/test-pass-plan.json",
     [string]$GamePath='',
     [string]$OutputRoot="$PSScriptRoot/../../build/test-pass",
-    [ValidateRange(1,600)][int]$WaitSeconds=120
+    [ValidateRange(1,600)][int]$WaitSeconds=120,
+    [string[]]$Override=@()   # Character=recipe, e.g. Umbrella=umbrella-hunger (replaces the training list entry)
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/TestPassPal.ps1"
@@ -47,7 +48,9 @@ foreach($palette in $snapshot) {
     $character=[string]$palette.character;$number=[int]$palette.paletteIndex
     $list=$planData.training.$character
     if(!$list -or $number -ge @($list).Count){continue}
-    $recipeId=@($list)[$number];if(!$recipeId){continue}   # "" = keep native colors
+    $recipeId=@($list)[$number]
+    foreach($o in $Override){$name,$id=$o -split '=',2;if($name -eq $character){$recipeId=$id}}
+    if(!$recipeId){continue}   # "" = keep native colors
     $recipe=$planData.recipes.$recipeId
     if(!$recipe){throw "Plan refers to unknown recipe '$recipeId'."}
     $file=Join-Path $autoload ("{0}-p{1}.pal" -f $character,$number)

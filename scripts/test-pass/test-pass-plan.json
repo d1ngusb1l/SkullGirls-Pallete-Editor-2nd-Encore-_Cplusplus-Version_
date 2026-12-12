@@ -267,6 +267,112 @@
           }
         }
       ]
+    },
+    "umbrella-hunger-space": {
+      "character": "Umbrella",
+      "note": "PR 20: Hunger-state rules on half the groups, Space overlay on the other half.",
+      "rules": [
+        {
+          "id": "hunger-1",
+          "name": "Test: Hunger state 1",
+          "color": "FF0000",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 1
+          }
+        },
+        {
+          "id": "hunger-2",
+          "name": "Test: Hunger state 2",
+          "color": "FFFF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 2
+          }
+        },
+        {
+          "id": "hunger-3",
+          "name": "Test: Hunger state 3",
+          "color": "00FF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 3
+          }
+        },
+        {
+          "id": "hunger-4",
+          "name": "Test: Hunger state 4",
+          "color": "0040FF",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 4
+          }
+        }
+      ],
+      "overlay": {
+        "texture": "Space",
+        "largest": 3,
+        "lighting": 0,
+        "sources": "mod:0/2"
+      }
+    },
+    "umbrella-hunger": {
+      "character": "Umbrella",
+      "note": "Same rules without the overlay (written mid-match to remove it).",
+      "rules": [
+        {
+          "id": "hunger-1",
+          "name": "Test: Hunger state 1",
+          "color": "FF0000",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 1
+          }
+        },
+        {
+          "id": "hunger-2",
+          "name": "Test: Hunger state 2",
+          "color": "FFFF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 2
+          }
+        },
+        {
+          "id": "hunger-3",
+          "name": "Test: Hunger state 3",
+          "color": "00FF00",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 3
+          }
+        },
+        {
+          "id": "hunger-4",
+          "name": "Test: Hunger state 4",
+          "color": "0040FF",
+          "sources": "mod:1/2",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "umbrella/hunger",
+            "value": 4
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -947,7 +1053,7 @@
       "battle-stats"
     ],
     "Umbrella": [
-      "umbrella-overlay",
+      "umbrella-hunger-space",
       "umbrella-overlay"
     ]
   }
