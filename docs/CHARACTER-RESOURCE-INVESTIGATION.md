@@ -410,3 +410,8 @@ readable by 1.2.x.
 **Next for a tear count:** find where live tear helpers are listed (for example a
 per-owner helper list, or a global object list filtered by owner `+0x330` and the
 tear animation), then count them at the evaluator entry and write a gate.
+`scripts/find-owned-objects.ps1 -Character Parasoul -Seconds 60` is the first step: a
+read-only scan of committed memory for objects whose first dword points into the game
+image (a vtable) and whose `+0x330` holds Parasoul's actor, grouped by vtable, with
+each object's animation. A group whose count follows the tears on screen is the tear
+helper class.

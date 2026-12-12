@@ -1,0 +1,132 @@
+# Read-only scan for game objects owned by one fighter, to find helpers and projectiles
+# (for example Parasoul's tears) that live outside the six-slot fighter-entity table.
+# Never writes game memory and never enables a trigger.
+#
+#   powershell -File scripts/find-owned-objects.ps1 -Character Parasoul -Seconds 60
+#
+# Each sample walks the game's committed read/write memory and keeps every 4-byte-aligned
+# object base B where dword[B] lies inside the game image (a vtable pointer) and
+# dword[B+0x330] equals the fighter's actor (the owner field the fighter entities use).
+# Objects are grouped by vtable; for each group the sample records the count and, per
+# object, its address and current/previous animation (floats at +0x9C/+0xA0, as on fighter
+# entities). A group whose count follows the tears on screen is the tear helper class.
+# The owner offset is an assumption carried over from fighter entities: if no group
+# tracks the tears, the helpers store their owner elsewhere.
+# Raw output, including process pointers, belongs in ignored build/.
+param(
+    [Parameter(Mandatory=$true)][ValidateSet('Parasoul','Peacock','Eliza','Fukua','Umbrella','RoboFortune','Annie')][string]$Character,
+    [ValidateRange(0,120)][int]$Seconds=0,
+    [ValidateRange(100,5000)][int]$IntervalMs=250,
+    [string]$OutputPath='',
+    [string]$GamePath=''
+)
+$ErrorActionPreference='Stop'
+if(!$OutputPath){$OutputPath="build/owned-objects/$($Character.ToLower())-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')).json"}
+
+if(!('OwnedObjectScanner' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class OwnedObjectScanner {
+ [StructLayout(LayoutKind.Sequential)] public struct MBI { public IntPtr BaseAddress, AllocationBase; public uint AllocationProtect; public IntPtr RegionSize; public uint State, Protect, Type; }
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern IntPtr OpenProcess(uint access,bool inherit,int id);
+ [DllImport("kernel32.dll",SetLastError=true)] public static extern bool ReadProcessMemory(IntPtr process,IntPtr address,byte[] data,UIntPtr size,out UIntPtr read);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern UIntPtr VirtualQueryEx(IntPtr process,IntPtr address,out MBI info,UIntPtr length);
+ [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+ const uint MEM_COMMIT=0x1000, MEM_PRIVATE=0x20000, PAGE_READWRITE=0x04, PAGE_GUARD=0x100;
+ const int Owner=0x330, Chunk=1<<20;
+ // Returns [base, vtable] pairs. Reads only; chunks overlap by Owner+4 bytes so an object
+ // straddling a chunk boundary is still seen once.
+ public static List<uint[]> Scan(IntPtr process,uint owner,uint imageLow,uint imageHigh) {
+  var found=new List<uint[]>(); var seen=new HashSet<uint>();
+  long address=0x10000; var buffer=new byte[Chunk+Owner+4];
+  while(address<0xFFFF0000L) {
+   MBI info;
+   if(VirtualQueryEx(process,new IntPtr(address),out info,(UIntPtr)Marshal.SizeOf(typeof(MBI)))==UIntPtr.Zero) break;
+   long start=info.BaseAddress.ToInt64(), size=info.RegionSize.ToInt64();
+   if(size<=0) break;
+   if(info.State==MEM_COMMIT && info.Type==MEM_PRIVATE && (info.Protect&0xFF)==PAGE_READWRITE && (info.Protect&PAGE_GUARD)==0) {
+    for(long offset=0;offset<size;offset+=Chunk) {
+     long want=Math.Min(Chunk+Owner+4,size-offset); UIntPtr read;
+     if(!ReadProcessMemory(process,new IntPtr(start+offset),buffer,(UIntPtr)(ulong)want,out read)) continue;
+     int length=(int)read.ToUInt64();
+     for(int i=0;i+Owner+4<=length && i<Chunk;i+=4) {
+      if(BitConverter.ToUInt32(buffer,i+Owner)!=owner) continue;
+      uint vtable=BitConverter.ToUInt32(buffer,i);
+      if(vtable<imageLow || vtable>=imageHigh) continue;
+      uint objectBase=(uint)(start+offset+i);
+      if(seen.Add(objectBase)) found.Add(new uint[]{objectBase,vtable});
+     }
+    }
+   }
+   address=start+size;
+  }
+  return found;
+ }
+}
+'@
+}
+. "$PSScriptRoot/GameProcess.ps1"
+$game=Select-GameProcess $GamePath;$moduleBase=$game.MainModule.BaseAddress.ToInt64()
+# 0x410 = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ. No write access is requested.
+$processHandle=[OwnedObjectScanner]::OpenProcess(0x410,$false,$game.Id)
+if($processHandle -eq [IntPtr]::Zero){throw 'Could not open runner read-only.'}
+function Read-Bytes([long]$Address,[int]$Count) {
+    if($Address -le 0 -or $Address -gt [long][uint32]::MaxValue -or $Count -lt 1 -or $Count -gt 4096){throw 'Read exceeds diagnostic bounds.'}
+    $bytes=[byte[]]::new($Count);$read=[UIntPtr]::Zero
+    if(![OwnedObjectScanner]::ReadProcessMemory($processHandle,[IntPtr]$Address,$bytes,[UIntPtr]::new([uint64]$Count),[ref]$read) -or $read.ToUInt64() -ne $Count){throw 'Read-only probe failed.'}
+    return ,$bytes
+}
+function Try-Bytes([long]$Address,[int]$Count){try{return ,(Read-Bytes $Address $Count)}catch{return $null}}
+function U32([long]$Address){[BitConverter]::ToUInt32((Read-Bytes $Address 4),0)}
+function Hex([long]$Value){'{0:X8}' -f $Value}
+function Float-Value([float]$Value){if([float]::IsNaN($Value) -or [float]::IsInfinity($Value)){return "non-finite"};return $Value}
+
+$observations=[Collections.Generic.List[object]]::new();$reason='Completed';$initialRoot=0
+try {
+    $pe=U32 ($moduleBase+0x3c)
+    if($pe -gt 0x10000 -or (U32 ($moduleBase+$pe+8)) -ne 0x6af3723f -or (U32 ($moduleBase+$pe+24+56)) -ne 0x8bd000){throw 'Unsupported game build; no samples taken.'}
+    $initialRoot=U32 ($moduleBase+0x85ea4c)
+    if(!$initialRoot -or (U32 ($initialRoot+0x168)) -ne 4){throw 'An active match is required.'}
+    $imageLow=[uint32]$moduleBase;$imageHigh=[uint32]($moduleBase+0x8bd000)
+    $watch=[Diagnostics.Stopwatch]::StartNew();$previous=''
+    do {
+        if((U32 ($moduleBase+0x85ea4c)) -ne $initialRoot -or (U32 ($initialRoot+0x168)) -ne 4){$reason='Match changed; stopped before using stale pointers';break}
+        $fighters=@()
+        for($slot=0;$slot -lt 6;++$slot) {
+            $actor=[long](U32 ($initialRoot+0x5e8+4*$slot));if(!$actor){continue}
+            $name=[Text.Encoding]::ASCII.GetString((Read-Bytes ($actor+0x310) 32)).Split([char]0)[0]
+            if($name -ne $Character){continue}
+            $tableEntities=@{}
+            for($n=0;$n -lt 6;++$n){$e=U32 ($initialRoot+0x1d4+4*$n);if($e){$tableEntities[[long]$e]=$n}}
+            $groups=[ordered]@{}
+            foreach($pair in [OwnedObjectScanner]::Scan($processHandle,[uint32]$actor,$imageLow,$imageHigh)) {
+                $base=[long]$pair[0];$key=Hex $pair[1]
+                if(!$groups.Contains($key)){$groups[$key]=[ordered]@{vtable=$key;count=0;objects=@()}}
+                $motion=Try-Bytes ($base+0x9c) 8
+                $groups[$key].count++
+                $groups[$key].objects+=[ordered]@{address=(Hex $base)
+                    fighterTableSlot=$(if($tableEntities.ContainsKey($base)){$tableEntities[$base]}else{$null})
+                    animation=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,0))}else{'unreadable'})
+                    previous=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,4))}else{'unreadable'})}
+            }
+            $fighters+=[ordered]@{slot=$slot;team=$(if($slot -lt 3){1}else{2});actor=(Hex $actor);groups=@($groups.Values)}
+        }
+        if((U32 ($moduleBase+0x85ea4c)) -ne $initialRoot -or (U32 ($initialRoot+0x168)) -ne 4){$reason='Match changed during sample; discarded sample';break}
+        $signature=ConvertTo-Json -InputObject @($fighters|ForEach-Object{@{slot=$_.slot;counts=@($_.groups|ForEach-Object{"$($_.vtable):$($_.count)"})}}) -Depth 6 -Compress
+        if($signature -ne $previous) {
+            $sample=[ordered]@{utc=[DateTime]::UtcNow.ToString('o');elapsedMs=$watch.ElapsedMilliseconds;fighters=$fighters}
+            $observations.Add($sample);Write-Output "$($watch.ElapsedMilliseconds) ms $signature";$previous=$signature
+        }
+        if(!$Seconds){break};Start-Sleep -Milliseconds $IntervalMs
+    } while($watch.Elapsed.TotalSeconds -lt $Seconds)
+} catch {
+    $reason=$_.Exception.Message;throw
+} finally {
+    [void][OwnedObjectScanner]::CloseHandle($processHandle)
+    $directory=Split-Path -Parent $OutputPath;if($directory){New-Item -ItemType Directory -Force $directory | Out-Null}
+    $report=[ordered]@{gameBuild=26588330;pid=$game.Id;root=(Hex $initialRoot);character=$Character;readOnly=$true
+        ownerOffset='0x330';endReason=$reason;observations=$observations.ToArray()}
+    $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $OutputPath -Encoding utf8
+}
