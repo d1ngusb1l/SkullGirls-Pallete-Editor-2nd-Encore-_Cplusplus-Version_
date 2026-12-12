@@ -290,7 +290,7 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
 // vector, identify Umbrella's draw as two-texture overlays do, then substitute only
 // while the game enables a Hunger record: the palette texture stays on its bands and the
 // Hunger texture on Hungern's. Without overlay-shader/prototype.bin nothing changes.
-struct HungerAttempt {OverlayEditor::Bytes header;ULONGLONG retryAfter=0;};
+struct HungerAttempt {OverlayEditor::Bytes header;ULONGLONG retryAfter=0;int failures=0;};
 std::map<DWORD,HungerAttempt> hungerAttempts;
 void StartHungerOverlay(const Character& c,DWORD address,const OverlayEditor::Bytes& installed,
     const PaletteData::Overlay& primary,std::vector<PaletteData::Overlay> alternates) {
@@ -323,8 +323,11 @@ void StartHungerOverlay(const Character& c,DWORD address,const OverlayEditor::By
         [owner,installed,staged,replace](const std::string& error) {
             // Put the full vector back unless something else replaced the staged one.
             try {if(Valid(owner) && Read(owner.address,12)==*staged)replace(installed);}catch(...) {}
+            // Each attempt stages vectors without the Hunger records for up to 6 s, so failed
+            // attempts back off (2, 4, 8 s) and stop after four.
             auto& attempt=hungerAttempts[owner.address];
-            if(error.empty() || error==LiveOverlays::WaitingForDraw)attempt.retryAfter=GetTickCount64()+1000;
+            if(error.empty()) {attempt.failures=0;attempt.retryAfter=GetTickCount64()+1000;}
+            else if(error==LiveOverlays::WaitingForDraw && ++attempt.failures<4)attempt.retryAfter=GetTickCount64()+(1000ull<<attempt.failures);
             else {attempt.retryAfter=ULLONG_MAX;Status="Hunger shader separation failed: "+error;}
         },
         [current,owner,installed]() {
@@ -362,8 +365,15 @@ void WatchHungerOverlays(const std::vector<DWORD>& match) {
         auto alternates=GameDrivenOverlaySpecs(installed);
         if(alternates.empty() || LiveOverlays::HasActiveEffect(slot,c.Current_Pallete_Num))continue;
         auto& attempt=hungerAttempts[address];
-        if(attempt.header==installed && GetTickCount64()<attempt.retryAfter)continue;
-        attempt={installed,ULLONG_MAX};
+        if(attempt.header!=installed)attempt={installed,0,0};
+        if(GetTickCount64()<attempt.retryAfter)continue;
+        // Stage nothing until her current palette has been seen in a draw (tagged in and
+        // matching), as Auto-load does for two-texture palettes.
+        const auto live=CapturePalette(c);
+        if(!LiveOverlays::VisiblePalette(PaletteTextureMatch::Build(live.colors,live.groupSizes))) {
+            attempt.retryAfter=GetTickCount64()+1000;continue;
+        }
+        attempt.retryAfter=ULLONG_MAX;
         const auto& e=assignment->second;
         const PaletteData::Overlay primary{e.at("texture"),e.at("bands").get<std::set<int>>(),e.at("lighting"),e.at("tintBand")};
         try {StartHungerOverlay(c,address,installed,primary,std::move(alternates));}
