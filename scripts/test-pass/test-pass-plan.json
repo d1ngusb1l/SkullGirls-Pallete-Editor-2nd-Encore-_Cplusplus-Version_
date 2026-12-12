@@ -373,6 +373,146 @@
           }
         }
       ]
+    },
+    "parasoul-tears": {
+      "character": "Parasoul",
+      "note": "Tears on screen 1/2/3 (red/yellow/green) on half the sources; Napalm Pillar (cyan) on the other half.",
+      "rules": [
+        {
+          "id": "tears-1",
+          "name": "Test: 1 tear on screen",
+          "color": "FF0000",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "parasoul/tears-on-screen",
+            "value": 1
+          },
+          "sources": "mod:1/2"
+        },
+        {
+          "id": "tears-2",
+          "name": "Test: 2 tears on screen",
+          "color": "FFFF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "parasoul/tears-on-screen",
+            "value": 2
+          },
+          "sources": "mod:1/2"
+        },
+        {
+          "id": "tears-3",
+          "name": "Test: 3 tears on screen",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "parasoul/tears-on-screen",
+            "value": 3
+          },
+          "sources": "mod:1/2"
+        },
+        {
+          "id": "pillar",
+          "name": "Test: Napalm Pillar",
+          "color": "00FFFF",
+          "sources": "mod:0/2",
+          "predicate": {
+            "provider": "character-move",
+            "move": "parasoul/quake"
+          }
+        }
+      ]
+    },
+    "ms-fortune-headless": {
+      "character": "MsFortune",
+      "rules": [
+        {
+          "id": "headless",
+          "name": "Test: Headless",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "ms-fortune/headless",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "beowulf-chairless": {
+      "character": "Beowulf",
+      "rules": [
+        {
+          "id": "chairless",
+          "name": "Test: Chairless",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "beowulf/chairless",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "black-dahlia-empowered": {
+      "character": "BlackDahlia",
+      "rules": [
+        {
+          "id": "empowered",
+          "name": "Test: Empowered",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "black-dahlia/empowered",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "robo-fortune-heads": {
+      "character": "RoboFortune",
+      "note": "0 heads red, 1 yellow, 2 green, 3 cyan, 4 none.",
+      "rules": [
+        {
+          "id": "heads-0",
+          "name": "Test: 0 heads",
+          "color": "FF0000",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 0
+          }
+        },
+        {
+          "id": "heads-1",
+          "name": "Test: 1 head",
+          "color": "FFFF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 1
+          }
+        },
+        {
+          "id": "heads-2",
+          "name": "Test: 2 heads",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 2
+          }
+        },
+        {
+          "id": "heads-3",
+          "name": "Test: 3 heads",
+          "color": "00FFFF",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robo-fortune/heads",
+            "value": 3
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -1036,25 +1176,33 @@
     "Other open threads: add their steps here when they land."
   ],
   "training": {
-    "Beowulf": [
-      "beowulf-hype-levels",
-      "beowulf-toggle"
-    ],
-    "Annie": [
-      "annie-star-power",
-      "battle-stats"
-    ],
-    "Painwheel": [
-      "painwheel-hatred-install",
-      "battle-stats"
-    ],
-    "RoboFortune": [
-      "robofortune-det-mode",
-      "battle-stats"
-    ],
     "Umbrella": [
       "umbrella-hunger-space",
-      "umbrella-overlay"
+      "umbrella-hunger"
+    ],
+    "Parasoul": [
+      "parasoul-tears",
+      "parasoul-tears"
+    ],
+    "Beowulf": [
+      "beowulf-jump-hype2",
+      "beowulf-chairless"
+    ],
+    "Valentine": [
+      "valentine-attack-vials3",
+      ""
+    ],
+    "MsFortune": [
+      "ms-fortune-headless",
+      ""
+    ],
+    "RoboFortune": [
+      "robo-fortune-heads",
+      ""
+    ],
+    "BlackDahlia": [
+      "black-dahlia-empowered",
+      ""
     ]
   }
 }
