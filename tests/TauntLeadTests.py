@@ -41,6 +41,8 @@ class TauntLeadTests(unittest.TestCase):
                     observation("s.Taunt[1]", root(1), literal(5)),                   # literal destination: ignored
                     observation("s.Taunt[1]", root(1), {"kind": 2, "raw": 4}),        # global table: ignored
                     observation("s.Super1[3] / child#0 / Taunt_FX[1]", child, flag(68)),  # child storage is separate
+                    observation("s.Salvo[4] / child#1 / Missile[0]", [["animation", 4], ["child", 1], ["animation", 0]],
+                                literal(0), left=flag(68, 0x20 | 0x08), comparison=True),  # child reads the fighter's flag
                 ]}
 
     def test_reports_taunt_writes_with_their_readers_rarest_first(self):
@@ -54,7 +56,9 @@ class TauntLeadTests(unittest.TestCase):
         self.assertEqual(buff["writeSitesOutsideTaunt"], ["s.Super1[3]"])
         self.assertEqual(buff["tauntWrites"], ["Taunt_End[2]"])
         self.assertEqual(buff["writtenConstants"], {"1.0": 1, "0.0": 1})
+        self.assertEqual(buff["sameIdReadSitesInOtherTables"], ["s.Salvo[4] / child#1 / Missile[0] (child#1, kind 0x28)"])
         self.assertEqual(summary["leads"][2]["readCountOutsideTaunt"], 0)
+        self.assertEqual(summary["leads"][2]["sameIdReadsInOtherTables"], 0)
         self.assertIn("flag 68", taunt.render(summary))
 
     def test_rejects_non_integral_flag_operands(self):

@@ -52,6 +52,9 @@ def is_taunt(site):
 def leads(report):
     written = collections.OrderedDict()  # key -> {"tauntWrites": Counter(site), "constants": Counter}
     reads = collections.defaultdict(collections.Counter)
+    # Same flag or variable ID seen from any table or context: a child (missile, effect)
+    # may read the fighter's flag through a context pointer, under another key.
+    loose_reads = collections.defaultdict(collections.Counter)
     writes = collections.defaultdict(collections.Counter)
     for observation in report["observations"]:
         table, site = table_of(observation["path"]), observation["site"]
@@ -72,11 +75,15 @@ def leads(report):
             key = operand_key(table, observation[side])
             if key:
                 reads[key][site] += 1
+                loose_reads[key[1], key[3]][(site, key[0], key[2])] += 1
     result = []
     for key, entry in written.items():
         table, kind_class, kind, identifier = key
         other_reads = [site for site, _ in reads[key].most_common() if not is_taunt(site)]
         other_writes = [site for site, _ in writes[key].most_common() if not is_taunt(site)]
+        elsewhere = [f"{site} ({where}, kind 0x{seen_kind:02x})"
+                     for (site, where, seen_kind), _ in loose_reads[kind_class, identifier].most_common()
+                     if (where, seen_kind) != (table, kind) and not is_taunt(site)]
         result.append({
             "table": table, "class": kind_class, "kind": kind,
             "id": identifier if kind_class == "flag" else f"0x{identifier:02x}",
@@ -86,6 +93,8 @@ def leads(report):
             "writeCountOutsideTaunt": sum(c for s, c in writes[key].items() if not is_taunt(s)),
             "readSitesOutsideTaunt": other_reads[:MAX_SITES],
             "writeSitesOutsideTaunt": other_writes[:MAX_SITES],
+            "sameIdReadsInOtherTables": len(elsewhere),
+            "sameIdReadSitesInOtherTables": elsewhere[:MAX_SITES],
         })
     # Rarest first: a buff flag is read by a few moves, generic state by hundreds.
     result.sort(key=lambda lead: (lead["table"] != "root", lead["readCountOutsideTaunt"] == 0,
@@ -107,6 +116,9 @@ def render(summary):
         lines.append("    set in:  " + "; ".join(lead["tauntWrites"]))
         if lead["readSitesOutsideTaunt"]:
             lines.append("    read in: " + "; ".join(lead["readSitesOutsideTaunt"]))
+        if lead["sameIdReadSitesInOtherTables"]:
+            lines.append(f"    same id read from other tables or contexts ({lead['sameIdReadsInOtherTables']}): "
+                         + "; ".join(lead["sameIdReadSitesInOtherTables"]))
         if lead["writeSitesOutsideTaunt"]:
             lines.append("    also written in: " + "; ".join(lead["writeSitesOutsideTaunt"]))
     return "\n".join(lines)
