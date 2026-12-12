@@ -280,6 +280,12 @@ int main() {
             Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An ignited (dormant) air tear was counted.");
             setFloat(base+20*EntityStride+0x9C,13);
             Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An ignited ground tear was counted.");
+            setFloat(base+20*EntityStride+0x9C,7);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"A tear that vanished when Parasoul was hit was counted.");
+            setFloat(base+20*EntityStride+0x9C,40);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An unknown tear animation was counted.");
+            setFloat(base+20*EntityStride+0x9C,std::numeric_limits<float>::quiet_NaN());
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"A NaN tear animation was counted.");
             setFloat(base+20*EntityStride+0x9C,9);memory[base+20*EntityStride+0x298]=0;
             Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An inactive tear was counted.");
             memory[base+20*EntityStride+0x298]=1;

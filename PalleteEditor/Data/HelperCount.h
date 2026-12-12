@@ -1,5 +1,5 @@
 #pragma once
-#include <algorithm>
+#include <initializer_list>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -24,18 +24,24 @@ constexpr uintptr_t OwnerContext=0x2D4;
 // helper more than `ring` spawns old cannot be live.
 // A retired helper is not wiped: it stays in its slot, unchanged and owned, until the pool
 // reuses the slot (about 20 s later for tears). So a slot also has to look active:
-// activeFlag (dword offset) must be nonzero, and the animation at +0x9C must not be one of
-// the endAnimations the helper freezes in once it has gone off.
+// activeFlag (dword offset) must be nonzero, and the animation at +0x9C must be one of the
+// liveAnimations (bit n = animation n of the helper's own table). A whitelist: an end path
+// not seen yet makes the count drop early instead of linger.
 struct HelperKind {
     int serialVariable,slotVariable,ownerSerialVariable,serialOffset,ring;
     uintptr_t activeFlag;
-    std::array<int,2> endAnimations;
+    uint64_t liveAnimations;
 };
+constexpr uint64_t Animations(std::initializer_list<int> values) {
+    uint64_t mask=0;for(int value:values)mask|=uint64_t(1)<<value;return mask;
+}
 // Parasoul's set tears (child table #34): own 0x7C = owner 0x63 + 2, own 0x86 = ring slot 0-6.
-// Training probe (Dec 2026): when a tear ignites, +0x9C goes 6 -> 8 (AirIgnite; 13 is
-// GroundIgnite) and +0x298 goes 1 -> 0; 0.33 s later the tear stops updating and sits
-// dormant with every ownership field intact.
-constexpr HelperKind ParasoulTear{0x7C,0x86,0x63,2,7,0x298,{8,13}};
+// Training probes (Dec 2026): a spent tear sits dormant in its slot with every ownership
+// field intact. Live animations seen: 2 set, 3/4 pre-ignite, 6 pre-ignite (for real) on one
+// path; 9 set, 10/11 pre-ignite, 12 pre-ignite (for real) on the other; 5 is taken as the
+// third pre-ignite strength. Ends seen: 8 and 13 (ignite, +0x298 -> 0) and 7 (vanish when
+// Parasoul is hit, +0x298 stays 1).
+constexpr HelperKind ParasoulTear{0x7C,0x86,0x63,2,7,0x298,Animations({2,3,4,5,6,9,10,11,12})};
 // Indexed by CharacterResource::variable of ComputedHelperCount resources.
 struct CharacterHelperKind {const char* character;HelperKind kind;};
 constexpr std::array<CharacterHelperKind,1> HelperKinds{{{"Parasoul",ParasoulTear}}};
@@ -71,7 +77,8 @@ std::optional<int> CountOwnedHelpers(const std::array<uintptr_t,6>& fighters,uin
         if(!serial || !ring)continue;                       // another kind of helper
         const int spawn=*serial-kind.serialOffset;          // owner serial right after this spawn
         if(spawn>*ownerSerial || *ownerSerial-spawn>=kind.ring || (spawn-1)%kind.ring!=*ring)continue;
-        if(!active || std::find(kind.endAnimations.begin(),kind.endAnimations.end(),static_cast<int>(animation))!=kind.endAnimations.end())continue; // gone off, dormant
+        const auto current=WholeFloat(animation,0,63);
+        if(!active || !current || !(kind.liveAnimations>>*current&1))continue; // gone off or vanished: dormant until reused
         ++count;
     }
     return count;

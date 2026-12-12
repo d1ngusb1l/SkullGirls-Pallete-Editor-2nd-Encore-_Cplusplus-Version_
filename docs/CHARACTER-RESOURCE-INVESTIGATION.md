@@ -458,9 +458,12 @@ A tossed tear counts once it lands (table #34); tears in flight (#33) are not co
 It stays in its slot about 20 s, owned and with `0x7C`/`0x86` intact, until the pool reuses
 the slot, so the first build kept counting it. At ignition `+0x9C` goes 6 → 8 (AirIgnite)
 and `+0x298` goes 1 → 0; 0.33 s later its per-frame counter (`+0x33C`) and position freeze.
-A slot now counts only while `+0x298` is nonzero and the animation is not 8 or 13
-(GroundIgnite). Ground-set tears (animation 9) were not in that probe and need the
-in-game check.
+A second probe found another end: when Parasoul is hit, her tears vanish by going to
+animation 7 with `+0x298` still 1, then sit dormant until reused. A slot now counts
+only while `+0x298` is nonzero and the animation is in a whitelist of live states
+(2-6 and 9-12: set and pre-ignite on both paths; 5 is inferred), so an unseen end path
+drops the count early rather than leaving it stale. Training (Dec 12) passed tosses,
+expiry, ground tears, Trigger and Pillar; the hit case is in the next check.
 
 **In-game checks:** the Tears on screen readout and a rule per value while tossing 1, 2
 and 3 tears, letting them expire, Trigger, Pillar and Tear Shot; mirror Parasoul; tag;
