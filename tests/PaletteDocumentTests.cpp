@@ -221,6 +221,17 @@ int main() {
         auto squigly=multiple;squigly.character="Squigly";squigly.transformations={resourceRule("punch","squigly/punch-charge",1,{{1,2}}),resourceRule("kick","squigly/kick-charge",1,{{1,2}})};
         Reject([&]{Encode(squigly);},"Independent Squigly charges overlapped on one band.");
         squigly.transformations[1].links={{2,1}};Require(Encode(DecodePal(EncodePal(squigly)))==Encode(squigly),"Squigly charges did not round-trip.");
+        // Candidate flag states: single-value flags owned by their own fighter.
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"}}) {
+            const auto state=FindCharacterResource(id);
+            Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
+            auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
+            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
+            Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
+        }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
@@ -229,6 +240,28 @@ int main() {
             Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
         Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
         for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
+        const auto& headless=*FindCharacterResource("ms-fortune/headless");
+        Require(headless.encoding==ResourceEncoding::Count && ResourceCountValue(headless,1)==1 && ResourceCountValue(headless,0)==0 && !ResourceCountValue(headless,2),"Headless domain failed.");
+        {
+            auto off=multiple;off.character="MsFortune";off.transformations={resourceRule("headless","ms-fortune/headless",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(off)))==Encode(off),"Headless rule did not round-trip.");
+            auto wrongCharacter=Encode(off);wrongCharacter["character"]="Beowulf";
+            Reject([&]{Decode(wrongCharacter);},"Headless rule applied to another fighter.");
+        }
+        // Beowulf's chair counts down: 0 held, -1 away. Value 1 must match exactly -1.
+        const auto& chair=*FindCharacterResource("beowulf/chairless");
+        Require(ResourceCountValue(chair,-1)==1 && ResourceCountValue(chair,0)==0 && ResourceCountValue(chair,-0.f)==0,"Chair domain failed.");
+        for(float invalid:{1.f,-2.f,-0.5f})Require(!ResourceCountValue(chair,invalid),"Invalid chair sample reported a value.");
+        Require(ResourceComparisons(chair,1)[0].rhs==-1 && ResourceComparisons(chair,1)[1].rhs==0 && ResourceComparisons(chair,0)[0].rhs==0 && ResourceComparisons(chair,0)[1].rhs==1,"Chair comparison bounds failed.");
+        {
+            auto away=hype;away.transformations={resourceRule("chair","beowulf/chairless",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(away)))==Encode(away),"Chair rule did not round-trip.");
+        }
+        Require(ResourceComparisons(vials,2)[0].rhs==2 && ResourceComparisons(vials,2)[1].rhs==3 && ResourceComparisons(rounds,3)[1].rhs==4000000,"Positive comparison bounds changed.");
+        const auto& heads=*FindCharacterResource("robo-fortune/heads");
+        Require(heads.encoding==ResourceEncoding::Count && ResourceCountValue(heads,4)==4 && ResourceCountValue(heads,0)==0,"Head-drone count domain failed.");
+        for(float invalid:{5.f,1.5f,-1.f})Require(!ResourceCountValue(heads,invalid),"Invalid head-drone count reported a value.");
+        Require(ResourceComparisons(heads,2).size()==2 && ResourceComparisons(heads,2)[0].rhs==2 && ResourceComparisons(heads,2)[1].rhs==3,"Head-drone comparison bounds failed.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};

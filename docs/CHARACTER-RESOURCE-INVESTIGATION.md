@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -365,3 +365,74 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Requested states without archive leads (awaiting captures)
+
+Requested: rules for Ms. Fortune headless, Beowulf without his chair, Robo-Fortune's head
+drone count and Black Dahlia's empower. The move catalog only shows move-scoped names
+(`s.HK_Headless`, `c.HK_NoChair`/`s.Pick_Up_Chair`/`s.Chair_Recall`, `c.HK_Until3Heads`,
+`s.Empower`/`Empower_Success`/`s.HP_Empowered`); the persistent state behind each is not
+decoded from the archive. Headless and chairless now have candidate entries from replay
+correlation (below); empower and head drones have none.
+
+| Request | Leads | Ownership risk |
+| --- | --- | --- |
+| Ms. Fortune headless | `s.HK_Headless`, `c.HP_Headless_Assist`; the survey found no persistent variable | The head is a helper; the fighter may still keep a flag |
+| Beowulf chairless | `c.HK_NoChair*`, `j.HP_NoChair*`, `s.ChairToss_*`, `s.Chair_Recall*`, `s.Pick_Up_Chair*` | The chair is a child entity with its own variables (its `0x64` is not Hype) |
+| Robo-Fortune head drones | `c.HK_Until3Heads*`; child `Head_*` | Heads are helpers; the cap of 3 suggests a counter on the fighter |
+| Black Dahlia empower | `s.Empower`, `Empower_Success`, `s.HP/c.HP_Empowered`, `s.ThrowEmpowered` | Choosing the empowered variant suggests a fighter flag or variable |
+
+**Sampler runs** (`read-character-resources.ps1 -Scan`, flag words bits 0–127 and own
+variables `0x34`–`0xB0`), each 20–40 seconds in Training, mirror match:
+
+1. Ms. Fortune: idle, lose the head (`s.HK_Headless` throw), act headless, pick it back up;
+   then player 2 alone.
+2. Beowulf: idle with chair, throw the chair, act chairless, pick it up; throw again, recall;
+   then player 2 alone.
+3. Robo-Fortune: idle, place heads one at a time up to 3, let them detonate or expire;
+   then player 2 alone.
+4. Black Dahlia: idle, empower, use an empowered move, empower again and wait; then player 2.
+
+**Replayed-round leads** (combined test pass, replay log correlation, Dec 2026). These are
+correlations, not controlled captures:
+
+| Request | Lead | Alignment | Catalog |
+| --- | --- | --- | --- |
+| Ms. Fortune headless | flag 20 sets and `0x8B` goes 0 → 1 at the head spike (anim 167) | 100% at the spike; pick-up/recall never occurred in the logs | `ms-fortune/headless`, flag 20 ≠ 0 (candidate) |
+| Beowulf chairless | flag 21 sets at each toss (191–198), clears at recall | 78%; `0x8B` toggles -1/0 around pick-ups (56%) | `beowulf/chairless`, flag 21 ≠ 0 (candidate) |
+| Black Dahlia empower | during 205–208: `0x6F` 0 → 1 → 2 → 0, `0x72` → 3, flag 21 on about 1.3 s | See live traces below | see below |
+| Robo-Fortune heads | none | | see live traces below |
+
+`0x47`/`0x48` pulse during every super for every character and `0x86` latches after the
+first super: these are generic, not resources. The scan captures above must still show
+flag 20 and flag 21 clearing at the pick-up/recall and staying put through hits, tags and
+assists before the candidates are promoted.
+
+**Live Training traces** (combined test DLL, Dec 12 2026):
+
+| Request | Finding | Catalog |
+| --- | --- | --- |
+| Robo-Fortune heads | `0x6A` = heads available: starts at 4, -1 per Launch Headrone (anim 125), refills over time; 20 of 24 changes at launches. Flag 23 pulses per launch; flag 32 holds about 10 s after launches | `robo-fortune/heads`, Count `0x6A` 0–4 (candidate) |
+| Ms. Fortune headless | flag 20 sets at head-off (anim 467) and clears on tag-in (anim 466); toggles briefly during anims 160/163/164. `0x8B` is a 0.6 s pulse | kept as candidate; may mean "head away" rather than headless |
+| Beowulf chairless | flag 21 sets about 2.5 s after a toss and clears on anim 197 (recall); `0x8B` also flips around unrelated anims | kept as candidate |
+| Black Dahlia empower | flag 21 sets at Empower (anim 207) and stays to the end of the trace; `0x6F`/`0x72` are move scratch | `black-dahlia/empowered`, flag 21 ≠ 0 (candidate) |
+
+**In-game rule checks (Dec 12 2026):** `robo-fortune/heads` and `black-dahlia/empowered`
+pass. `ms-fortune/headless` on flag 20 **failed**: the flag is 0 only during the recall
+(anims 160–162) and at tag-in, and 1 with the head both off and on. A 10 ms trace of six
+throws shows `0x8B` = 1 from the throw (anim 164) to the reattach (anim 163) and 0 otherwise
+(`0x6C` -60/44 and `0xB0` 4/1 flip at the same points); the entry now reads `0x8B` as a
+0/1 count, awaiting a recheck. `beowulf/chairless` on flag 21 failed (turns on after the
+throw but does not follow the chair): it sets on a later move and clears at the next
+throw. The Beowulf trace (12 throws, two fighters) shows own `0x8B` = -1 from the throw
+frame until the catch (anim 185) or the end of a recall (anim 21 after 188), 0 otherwise.
+The entry now reads `0x8B` with scale -1 (value 1 = sample -1), awaiting a recheck. Ms.
+Fortune uses the same variable with the opposite sign, so it is likely a shared
+"item away" slot.
+
+Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
+a head pick-up, and a 0-heads reading for Robo-Fortune.
+
+A candidate is a flag bit or integer variable that changes exactly at those moments and
+nowhere else. If a state lives only on a helper outside the six-slot table, the sampler
+cannot see it and the request stops at the ownership condition, as Umbrella's Hunger did.
