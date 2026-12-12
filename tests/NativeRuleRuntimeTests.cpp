@@ -310,6 +310,44 @@ int main(){try {
         ResetTransformation(c,"electric");ResetTransformation(c,"rounds");
         Check(!observerInstalled && Read(address,12)==original && resourceGates.Bindings().empty(),"Last computed removal kept the observer, bindings or header");
         c.Char_Name="Filia";
+        // Battle stats (schema 10): DLL-computed gates, refused while the stat is unlocated.
+        auto stat=[&](const char* id,PaletteData::StatCondition condition,std::map<int,int> links){auto r=chair;r.id=id;r.name=id;r.moveId.clear();r.enabled=true;r.stat=condition;r.links=links;return r;};
+        auto low=stat("low",{"hp","self","<=",30},{{1,2}}),high=stat("high",{"hp","self",">",30},{{1,3}}),combo=stat("combo",{"combo","self",">=",10},{{5,6}});
+        auto& layout=PaletteData::BattleStatLayout();const auto shipped=layout;
+        // Shipped layout: health entity+0x100 over definition(+0x2E8)+0x100; hits received entity+0x36C; points root+0x19C.
+        writeWord(entity+0x2e8,context.actor);writeFloat(entity+0x100,200);writeFloat(context.actor+0x100,1000);
+        writeWord(root+0x19c,0);writeWord(root+0x19c+12,3);writeWord(otherEntity+0x36c,12);writeWord(entity+0x36c,0);
+        layout.entries[0].field.located=false;const auto unlocatedHeader=Read(address,12);
+        Check(ReadStatProvider(c,context,*low.stat).availability==HypeAvailability::Unsupported,"Unlocated stat reported available");
+        Reject([&]{ApplyTransformation(c,low);});Check(Read(address,12)==unlocatedHeader,"Unlocated stat mutated appearance");
+        layout=shipped;
+        Check(ReadStatProvider(c,context,*low.stat).value==20 && ReadStatProvider(c,context,*combo.stat).value==12,"Stat provider misread a located sample");
+        ApplyTransformation(c,low);ApplyTransformation(c,high);ApplyTransformation(c,combo);
+        Check(Word(address+4)-Word(address)==132,"Exclusive health ranges could not share a source");
+        Check(observerInstalled && colorAssignments.at(address).resourceGates.size()==3,"Stat rules did not install one gate per record");
+        for(DWORD record=Word(address);record<Word(address+4);record+=44) {
+            const DWORD node=Word(record+12);
+            Check(Read(node,1)[0]==0 && Read(node+32,1)[0]==0x13 && floatAt(node+20)==1.f && !Word(node+28) && floatAt(node+4)==0.f,"Stat gate is not a closed literal >= 1 node");
+        }
+        auto statGate=[&](const char* compare){for(const auto& g:colorAssignments.at(address).resourceGates)if(g.stat && g.stat->compare==compare)return floatAt((DWORD)g.address);Check(false,"Missing stat gate");return -1.f;};
+        auto noVariable=[](uintptr_t,int)->std::optional<float>{return std::nullopt;};
+        auto statSample=[&](const PaletteData::ResourceFrame& frame,const PaletteData::StatCondition& condition){
+            return PaletteData::ReadBattleStat(root,frame.slot,condition,[](uintptr_t a,uint32_t& o){try{o=Word((DWORD)a);return true;}catch(...){return false;}},
+                [&](uintptr_t a,float& o){try{o=floatAt((DWORD)a);return true;}catch(...){return false;}});
+        };
+        PaletteData::ResourceFrame filia{context.actor,context.palette,entity,0,0,"Filia"};
+        resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
+        Check(statGate("<=")==1 && statGate(">")==0 && statGate(">=")==1,"Stat gates disagree with 20 % health and a 12-hit combo");
+        writeFloat(entity+0x100,900);writeWord(otherEntity+0x36c,3);resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
+        Check(statGate("<=")==0 && statGate(">")==1 && statGate(">=")==0,"Stat gates did not follow the samples");
+        writeFloat(entity+0x100,std::numeric_limits<float>::quiet_NaN());resourceGates.Observe(filia,noVariable,statSample,live,writeGate);
+        Check(statGate("<=")==0 && statGate(">")==0,"Invalid health left a stat gate open");writeFloat(entity+0x100,200);
+        auto overlap=combo;overlap.id="overlap";overlap.links={{1,4}};Reject([&]{ApplyTransformation(c,overlap);});
+        auto mixedStat=combo;mixedStat.id="mixed";mixedStat.activationTag="ATTACK";mixedStat.links={{7,8}};Reject([&]{ApplyTransformation(c,mixedStat);});
+        const int stableStat=allocations;ApplyTransformation(c,combo);Check(allocations==stableStat,"Repeated stat Apply allocated memory");
+        for(auto id:{"low","high","combo"})ResetTransformation(c,id);
+        Check(!observerInstalled && Read(address,12)==original && resourceGates.Bindings().empty(),"Last stat removal kept the observer, bindings or header");
+        layout=shipped;
     }
     // Reproduce the native teardown ownership requirement: two links and two
     // ranges require four fully independent graphs, including constant tails.
@@ -329,6 +367,6 @@ int main(){try {
     const auto generation=ruleGeneration;ClearColorAssignments();
     Check(ruleGeneration!=generation && colorAssignments.empty() && !observerInstalled,"Match cleanup retained rules/observer");
     Check(writes==writesBeforeCleanup,"Match cleanup wrote into already released condition memory");
-    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity and character resources.\n";
+    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity, character resources and battle stats.\n";
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<"\n";return 1;}}

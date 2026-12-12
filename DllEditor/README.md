@@ -84,6 +84,6 @@ partial masks and other shader effects remain unpreviewed. Beowulf completed Hyp
 predicates. Valentine (loaded vial, vial count), Squigly (punch and kick charges) and Black
 Dahlia (rounds left, next round in chamber) have character-resource triggers under
 **Trigger type → Resources**; V8 saves preserve them. Black Dahlia's next round is
-computed by the DLL each time the game evaluates her palette. Native appearance validation status is recorded in the resource report. See
+computed by the DLL each time the game evaluates her palette. Annie (Star Power), Painwheel (Hatred Install) and Robo-Fortune (Lvl 3 Det Mode) have install-super triggers. Native appearance validation status is recorded in the resource report. See
 [rule validation](../docs/MULTIPLE-TRANSFORMATIONS.md) and
 [resource evidence](../docs/BEOWULF-RESOURCE-INVESTIGATION.md).

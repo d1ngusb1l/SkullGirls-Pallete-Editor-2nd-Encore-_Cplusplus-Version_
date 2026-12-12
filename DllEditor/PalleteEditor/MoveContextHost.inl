@@ -74,7 +74,13 @@ inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
         if(computed) {
             PaletteData::ResourceFrame frame;
             frame.actor=actor;frame.palette=palette;frame.entity=entity;frame.slot=slot;frame.character=name;frame.paletteIndex=index;
-            resources.Observe(frame,Sample,Header,Write);
+            // Battle stats: a few direct reads of the match root and fighter actors, no allocation.
+            auto statSample=[root](const PaletteData::ResourceFrame& stat,const PaletteData::StatCondition& condition)->std::optional<double> {
+                return PaletteData::ReadBattleStat(root,stat.slot,condition,
+                    [](uintptr_t address,uint32_t& out){DWORD value=0;if(!Word(address,value))return false;out=value;return true;},
+                    [](uintptr_t address,float& out){return Read(address,&out,4);});
+            };
+            resources.Observe(frame,Sample,statSample,Header,Write);
         }
     } catch(...) {SuspendAll();}
 }
