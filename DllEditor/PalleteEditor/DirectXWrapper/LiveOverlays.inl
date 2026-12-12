@@ -17,15 +17,6 @@ struct RenderEffect {
     std::function<bool()> active;
     std::function<PaletteTextureMatch::Rows()> currentColors;
     bool visible = false;
-    // Game-driven alternates: one texture and band selector each, chosen per frame.
-    std::vector<Texture> alternates;
-    std::vector<ComPtr<IDirect3DTexture9>> selectors;
-    std::function<int()> alternate;
-    int current=-1;
-    // Tints are captured from the native draw on first use (see OverlayDrawValidation::Run).
-    std::vector<std::set<int>> alternateBands;
-    unsigned primaryTint=0;
-    mutable std::vector<char> tintReady;
 };
 struct Pending {
     Request request;
@@ -72,10 +63,6 @@ void RecordPalette(IDirect3DBaseTexture9* base) {
 }
 
 bool Busy() { return pending.has_value(); }
-bool HasActiveEffect(int slot,int palette) {
-    const auto found=effects.find({slot,palette});
-    try {return found!=effects.end() && found->second.active && found->second.active();}catch(...) {return false;}
-}
 void Start(Request request) {
     if(Busy())throw std::runtime_error("Another two-texture palette is being prepared.");
     if(RendererTrace::OverlayDrawValidation::deadline || RendererTrace::OverlayDrawValidation::captureSlot)
@@ -97,7 +84,6 @@ void Finish(const std::string& error) {
         complete.effect.active=std::move(complete.request.active);
         complete.effect.currentColors=std::move(complete.request.currentColors);
         complete.effect.colors=std::move(complete.request.finalColors);
-        complete.effect.alternate=std::move(complete.request.alternate);
         complete.effect.visible=true;
         effects.insert_or_assign(std::pair{complete.request.slot,complete.request.palette},std::move(complete.effect));
     }
@@ -117,11 +103,6 @@ inline void Tick(IDirect3DDevice9* device) {
     for(auto& [slot,effect]:effects) {
         try {
             effect.visible=effect.active();
-            if(effect.visible && effect.alternate) {
-                // Substitute only while the game enables one of the alternates.
-                effect.current=effect.alternate();
-                effect.visible=effect.current>=0 && effect.current<static_cast<int>(effect.alternates.size());
-            }
             if(effect.visible)effect.colors=effect.currentColors();
         }catch(...) {effect.visible=false;}
     }
@@ -134,19 +115,9 @@ inline void Tick(IDirect3DDevice9* device) {
         if(task.marker.empty()) {
             if(task.observed.empty())return;
             task.effect.primary=RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,task.request.primary.texture);
-            if(task.request.alternates.empty()) {
-                task.effect.secondary=RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,task.request.secondary.texture);
-                RendererTrace::OverlayDrawValidation::BuildResources(device,task.request.secondary.bands,
-                    task.request.primary.tintBand,task.request.secondary.tintBand,task.effect.shader,task.effect.bands);
-            } else for(const auto& alternate:task.request.alternates) {
-                task.effect.alternateBands.push_back(alternate.bands);
-                task.effect.primaryTint=static_cast<unsigned>(task.request.primary.tintBand);
-                task.effect.tintReady.push_back(0);
-                task.effect.alternates.push_back(RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,alternate.texture));
-                task.effect.selectors.emplace_back();
-                RendererTrace::OverlayDrawValidation::BuildResources(device,alternate.bands,
-                    task.request.primary.tintBand,alternate.tintBand,task.effect.shader,task.effect.selectors.back());
-            }
+            task.effect.secondary=RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,task.request.secondary.texture);
+            RendererTrace::OverlayDrawValidation::BuildResources(device,task.request.secondary.bands,
+                task.request.primary.tintBand,task.request.secondary.tintBand,task.effect.shader,task.effect.bands);
             task.marker.swap(task.observed);
             task.request.stagePrimary();
             task.frames=0;
@@ -228,9 +199,7 @@ inline void Observe(const Texture& feature,const Texture& overlay,IDirect3DBaseT
 inline const RenderEffect* Find(IDirect3DBaseTexture9* feature,IDirect3DBaseTexture9* overlay,IDirect3DBaseTexture9* palette) {
     const RenderEffect* result=nullptr;
     for(const auto& [slot,effect]:effects) {
-        // With alternates the game binds the enabled alternate's own texture object, so the
-        // draw is identified by its feature texture and palette colors alone.
-        if(!effect.visible || effect.binding.feature.Get()!=feature || (effect.alternates.empty() && effect.binding.overlay.Get()!=overlay) || !Matches(palette,effect.colors))continue;
+        if(!effect.visible || effect.binding.feature.Get()!=feature || effect.binding.overlay.Get()!=overlay || !Matches(palette,effect.colors))continue;
         if(result)return nullptr;
         result=&effect;
     }
