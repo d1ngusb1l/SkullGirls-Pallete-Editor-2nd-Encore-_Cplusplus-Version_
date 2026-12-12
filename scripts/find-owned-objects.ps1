@@ -10,8 +10,14 @@
 # Objects are grouped by vtable; for each group the sample records the count and, per
 # object, its address and current/previous animation (floats at +0x9C/+0xA0, as on fighter
 # entities). A group whose count follows the tears on screen is the tear helper class.
-# The owner offset is an assumption carried over from fighter entities: if no group
-# tracks the tears, the helpers store their owner elsewhere.
+# -OwnerOffset 0x2D4 -OwnerIsEntity matches the script context the FOIT inventory shows
+# spawned helpers using for their owner: Parasoul's tear tables write the owner's
+# variables through [e+0x2D4], so a live tear holds her fighter entity (not her actor)
+# there. Each of the fighter's six-slot entities is then searched as the owner value.
+# -Variables 0x7C,0x86 adds those kind-1 variables per object (for tears: spawn serial + 2
+# and ring slot, written by the tear's StartState).
+#
+#   powershell -File scripts/find-owned-objects.ps1 -Character Parasoul -Seconds 120 -AnyHeader -OwnerOffset 0x2D4 -OwnerIsEntity -Variables 0x7C,0x86
 # -AnyHeader drops the vtable test (pooled helpers can start with a zero dword) and keeps
 # objects whose +0x9C animation is a whole number 0-4095; groups are then keyed by the
 # allocation region, and each group reports the smallest spacing between its objects.
@@ -22,6 +28,9 @@ param(
     [ValidateRange(0,120)][int]$Seconds=0,
     [ValidateRange(100,5000)][int]$IntervalMs=250,
     [switch]$AnyHeader,
+    [ValidateSet(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4,0x330)][int]$OwnerOffset=0x330,
+    [switch]$OwnerIsEntity,
+    [ValidateCount(0,16)][int[]]$Variables=@(),
     [string]$OutputPath='',
     [string]$GamePath=''
 )
@@ -40,14 +49,15 @@ public static class OwnedObjectScanner {
  [DllImport("kernel32.dll",SetLastError=true)] static extern UIntPtr VirtualQueryEx(IntPtr process,IntPtr address,out MBI info,UIntPtr length);
  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
  const uint MEM_COMMIT=0x1000, MEM_PRIVATE=0x20000, PAGE_READWRITE=0x04, PAGE_GUARD=0x100;
- const int Owner=0x330, Chunk=1<<20;
- // Returns [base, vtable] pairs. Reads only; chunks overlap by Owner+4 bytes so an object
- // straddling a chunk boundary is still seen once.
+ const int Overlap=0x400, Chunk=1<<20;
+ // Returns [base, vtable] pairs. Reads only; chunks overlap by Overlap bytes so an object
+ // straddling a chunk boundary is still seen once. ownerOffset must be below Overlap-4.
  // anyHeader: skip the vtable test; require a whole-number animation 0-4095 at +0x9C and
  // report the allocation base in place of the vtable.
- public static List<uint[]> Scan(IntPtr process,uint owner,uint imageLow,uint imageHigh,bool anyHeader) {
+ public static List<uint[]> Scan(IntPtr process,uint owner,int ownerOffset,uint imageLow,uint imageHigh,bool anyHeader) {
+  if(ownerOffset<0 || ownerOffset>Overlap-4 || (ownerOffset&3)!=0) throw new ArgumentException("ownerOffset");
   var found=new List<uint[]>(); var seen=new HashSet<uint>();
-  long address=0x10000; var buffer=new byte[Chunk+Owner+4];
+  long address=0x10000; var buffer=new byte[Chunk+Overlap];
   while(address<0xFFFF0000L) {
    MBI info;
    if(VirtualQueryEx(process,new IntPtr(address),out info,(UIntPtr)Marshal.SizeOf(typeof(MBI)))==UIntPtr.Zero) break;
@@ -55,11 +65,11 @@ public static class OwnedObjectScanner {
    if(size<=0) break;
    if(info.State==MEM_COMMIT && info.Type==MEM_PRIVATE && (info.Protect&0xFF)==PAGE_READWRITE && (info.Protect&PAGE_GUARD)==0) {
     for(long offset=0;offset<size;offset+=Chunk) {
-     long want=Math.Min(Chunk+Owner+4,size-offset); UIntPtr read;
+     long want=Math.Min(Chunk+Overlap,size-offset); UIntPtr read;
      if(!ReadProcessMemory(process,new IntPtr(start+offset),buffer,(UIntPtr)(ulong)want,out read)) continue;
      int length=(int)read.ToUInt64();
-     for(int i=0;i+Owner+4<=length && i<Chunk;i+=4) {
-      if(BitConverter.ToUInt32(buffer,i+Owner)!=owner) continue;
+     for(int i=0;i+ownerOffset+4<=length && i<Chunk;i+=4) {
+      if(BitConverter.ToUInt32(buffer,i+ownerOffset)!=owner) continue;
       uint vtable=BitConverter.ToUInt32(buffer,i);
       if(anyHeader) {
        if(i+0xA0>length) continue;
@@ -94,6 +104,15 @@ function Try-Bytes([long]$Address,[int]$Count){try{return ,(Read-Bytes $Address 
 function U32([long]$Address){[BitConverter]::ToUInt32((Read-Bytes $Address 4),0)}
 function Hex([long]$Value){'{0:X8}' -f $Value}
 function Float-Value([float]$Value){if([float]::IsNaN($Value) -or [float]::IsInfinity($Value)){return "non-finite"};return $Value}
+function Read-Variables([long]$Entity,[int[]]$Ids) {
+    $values=[ordered]@{}
+    foreach($id in $Ids) {
+        if($id -lt 0 -or $id -gt 0x3FF){throw 'Variable id out of range.'}
+        $bytes=Try-Bytes ($Entity+4*$id) 4
+        $values[('0x{0:x2}' -f $id)]=$(if($bytes){Float-Value ([BitConverter]::ToSingle($bytes,0))}else{'unreadable'})
+    }
+    return $values
+}
 
 $observations=[Collections.Generic.List[object]]::new();$reason='Completed';$initialRoot=0
 try {
@@ -113,7 +132,8 @@ try {
             $tableEntities=@{}
             for($n=0;$n -lt 6;++$n){$e=U32 ($initialRoot+0x1d4+4*$n);if($e){$tableEntities[[long]$e]=$n}}
             $groups=[ordered]@{}
-            foreach($pair in [OwnedObjectScanner]::Scan($processHandle,[uint32]$actor,$imageLow,$imageHigh,[bool]$AnyHeader)) {
+            $owners=@(if($OwnerIsEntity){$tableEntities.Keys|Where-Object{(U32 ($_+0x330)) -eq $actor}}else{$actor})
+            foreach($pair in @($owners|ForEach-Object{[OwnedObjectScanner]::Scan($processHandle,[uint32]$_,$OwnerOffset,$imageLow,$imageHigh,[bool]$AnyHeader)})) {
                 $base=[long]$pair[0];$key=Hex $pair[1]
                 if(!$groups.Contains($key)){$groups[$key]=[ordered]@{vtable=$(if($AnyHeader){"region $key"}else{$key});count=0;objects=@()}}
                 $motion=Try-Bytes ($base+0x9c) 8
@@ -121,7 +141,9 @@ try {
                 $groups[$key].objects+=[ordered]@{address=(Hex $base)
                     fighterTableSlot=$(if($tableEntities.ContainsKey($base)){$tableEntities[$base]}else{$null})
                     animation=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,0))}else{'unreadable'})
-                    previous=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,4))}else{'unreadable'})}
+                    previous=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,4))}else{'unreadable'})
+                    owner=(Hex (U32 ($base+$OwnerOffset)))
+                    variables=$(if($Variables.Count){Read-Variables $base $Variables}else{$null})}
             }
             foreach($group in $groups.Values) {
                 $addresses=@($group.objects|ForEach-Object{[Convert]::ToInt64($_.address,16)}|Sort-Object)
@@ -144,6 +166,6 @@ try {
     [void][OwnedObjectScanner]::CloseHandle($processHandle)
     $directory=Split-Path -Parent $OutputPath;if($directory){New-Item -ItemType Directory -Force $directory | Out-Null}
     $report=[ordered]@{gameBuild=26588330;pid=$game.Id;root=(Hex $initialRoot);character=$Character;readOnly=$true
-        ownerOffset='0x330';anyHeader=[bool]$AnyHeader;endReason=$reason;observations=$observations.ToArray()}
+        ownerOffset=('0x{0:X}' -f $OwnerOffset);ownerIsEntity=[bool]$OwnerIsEntity;anyHeader=[bool]$AnyHeader;endReason=$reason;observations=$observations.ToArray()}
     $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $OutputPath -Encoding utf8
 }
