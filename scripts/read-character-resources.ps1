@@ -53,7 +53,7 @@ $candidates=@{
     Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
     Parasoul    =@{self=@();context=@{}}                                        # next Egret Call quote
     Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
-    Umbrella    =@{self=@(0x40..0xBF);context=@{'0x2D4'=@(0x40..0xBF);'0x2D8'=@(0x40..0xBF);'0x2DC'=@(0x40..0xBF);'0x2E0'=@(0x40..0xBF);'0x2E4'=@(0x40..0xBF)};contextState=$true;overlays=$true;omitZero=$true} # Hunger: unknown variable, scanned
+    Umbrella    =@{self=@(0x30..0xBF);context=@{'0x2D4'=@(0x30..0xBF);'0x2D8'=@(0x30..0xBF);'0x2DC'=@(0x30..0xBF);'0x2E0'=@(0x30..0xBF);'0x2E4'=@(0x30..0xBF)};contextState=$true;overlays=$true;omitZero=$true} # Hunger: unknown variable, scanned
 }
 $selected=$candidates[$Character]
 if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan

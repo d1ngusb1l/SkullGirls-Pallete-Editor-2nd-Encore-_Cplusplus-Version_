@@ -318,6 +318,13 @@ int main() {
         Require(heads.encoding==ResourceEncoding::Count && ResourceCountValue(heads,4)==4 && ResourceCountValue(heads,0)==0,"Head-drone count domain failed.");
         for(float invalid:{5.f,1.5f,-1.f})Require(!ResourceCountValue(heads,invalid),"Invalid head-drone count reported a value.");
         Require(ResourceComparisons(heads,2).size()==2 && ResourceComparisons(heads,2)[0].rhs==2 && ResourceComparisons(heads,2)[1].rhs==3,"Head-drone comparison bounds failed.");
+        const auto& hunger=*FindCharacterResource("umbrella/hunger");
+        Require(ResourceCountValue(hunger,1)==1 && ResourceCountValue(hunger,4)==4,"Hunger levels failed.");
+        for(float invalid:{0.f,5.f,2.5f,-1.f,std::numeric_limits<float>::quiet_NaN()})Require(!ResourceCountValue(hunger,invalid),"Invalid Hunger sample reported a value.");
+        Require(ResourceComparisons(hunger,3)[0].rhs==3 && ResourceComparisons(hunger,3)[1].rhs==4,"Hunger comparisons failed.");
+        auto umbrella=multiple;umbrella.character="Umbrella";umbrella.transformations={resourceRule("low","umbrella/hunger",1,{{1,2}}),resourceRule("high","umbrella/hunger",4,{{1,2}})};
+        Require(Encode(DecodePal(EncodePal(umbrella)))==Encode(umbrella),"Umbrella Hunger rules did not round-trip.");
+        umbrella.transformations[1].resourceValue=5;Reject([&]{Encode(umbrella);},"Out-of-range Hunger level accepted.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};

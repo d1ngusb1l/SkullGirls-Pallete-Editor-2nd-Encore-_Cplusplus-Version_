@@ -351,6 +351,7 @@ palettes save and reload (see the color-zero note in PAL-FORMAT). Catalog: `Pall
 | `valentine/vial-count` | `0x63` integer 0-3, both mirrors | ≥ v, < v+1 |
 | `squigly/punch-charge`, `squigly/kick-charge` | flags 15/16, both mirrors | flag ≠ 0 |
 | `black-dahlia/rounds` | `0x63` millions digit, both mirrors | ≥ v·10⁶, < (v+1)·10⁶ |
+| `umbrella/hunger` | `0x68` integer 1-4, live Training traces (needs in-game rule check and HUD names) | ≥ v, < v+1 |
 | `black-dahlia/next-round` | `0x63 mod 10`, labels from the maintainer's load order | DLL-computed gate |
 
 `black-dahlia/next-round` meets the packed-field stop condition for a native
@@ -578,6 +579,46 @@ names suggest at least empty (starving), full (satiated) and overstuffed states.
 The variable or flag that holds Hunger, and whether it lives on her own entity or on a
 helper, is unknown (**Hypothesis:** helper-owned, reached through a context pointer).
 
+**Replay leads (2026-12-10, recorded rounds, own entity).** During Hungern Rush
+(animations 209–217) var `0x36` went 1.5 → 0.5 → 1.5 and var `0x7A` 0 → −10 → 0 at
+each of four events; `0x6F`/`0x70`/`0x71` pulsed 0 → 4 → 0; flag 69 was set for a
+while after. Feeding Time only moved the generic super pulses (`0x47`, `0x48`, `0x86`).
+`0x36` is the strongest Hunger candidate but is unconfirmed: its 1.5 baseline and the
+drop could equally be a move state. The sampler scan starts at `0x30` to include it.
+
+**Live Training traces (2026-12-12, combined test DLL).** `0x36` is not Hunger: it
+sits at 1.5 and dips only during Hungern Rush and tag-in. Variable `0x68` on her own
+entity is a small integer 1–4 that holds for seconds, steps up on her feeding moves
+and drains one step every few seconds (match 4: 3,2,3,4,3,2,…,3,4,3,2,1,3,4). `0x65`
+moves in lockstep as a per-level parameter. No helper was reached through her context
+pointers. `0x68` is enabled as `umbrella/hunger`, states 1 (emptiest) to 4 (fullest), matching the four Hunger states the maintainer describes;
+the in-game names of the states are not matched yet.
+
+Native overlay records of Color 1 without an editor overlay: `umbrella_veins` on band 25
+(head `01-01-00-00`) and `umbrella_crack` on band 25 (head `00-01-3F-00`). On Color 2 the
+heads read `00-01-01-00` and `00-01-FF-3F`. **Hypothesis:** the game rewrites the record
+heads at run time to show the Hunger shader (byte 0 enables, bytes 2–3 intensity),
+which the editor's replacement vector does not contain. The maintainer confirmed in
+game that a Space palette overlay hides the Ravenous Veins.
+
+**Overlay capture (2026-12-12, Color 1 against Filia, Space palette applied mid-match).**
+The Hunger meter is `0x6A` (0–1000); state `0x68` is 4 near 0, 3 from about 223 to 777,
+2 from about 778 to 999 and 1 at the 1000 cap, at every one of 16 transitions. The live
+vector holds two records, veins then crack (heads `00-01-FF-FF`). The game sets byte 0
+to 1 on veins in state 2 and on crack in state 1, and 0 otherwise. When the editor's
+overlay was applied, the header moved to a new one-record vector (the Space record), the
+game wrote nothing further, and the orphaned native records never changed again: the
+game writes through the live vector only.
+
+**Fix.** `OverlayEditor::Apply` now keeps Umbrella's `umbrella_veins` and `umbrella_crack`
+native records at the front of the vector it installs, in their native order, with the
+enable bytes last written by the game, then adds the palette's own record. Removing the
+overlay carries the enable bytes back to the native records before restoring them.
+Two-texture overlays are unchanged: their substituted shader picks textures per band.
+Open: while veins or crack is enabled, the draw's single texture binding means the
+Hunger texture also shows on the palette overlay's own bands; only the two-texture path
+could show both textures at once.
+
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native
 overlay vector (`[palette+0x14]+12*index`). The new vector holds only the editor's
@@ -605,7 +646,7 @@ and refuse editor bands that overlap Hungern's; (c) if both textures must show a
 once, route the Hunger record through the existing two-texture draw substitution.
 
 **Trace procedure.** `scripts/read-character-resources.ps1 -Character Umbrella -Seconds 60`
-scans kind-1 variables `0x40`–`0xBF` on her entity and on every non-self context
+scans kind-1 variables `0x30`–`0xBF` on her entity and on every non-self context
 pointer, records each context's animation and flag words, and records her current
 palette's native overlay records. In Training, with no palette overlay applied:
 idle baseline; feed Hungern until full, then overstuffed; let Hunger drain to empty

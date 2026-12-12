@@ -79,6 +79,11 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
             {{1,"Empowered"}},
             "Set by Empower. Candidate: when it clears (empowered move used, hit, tag) is not yet observed."},
+        // Live Training traces (2026-12-12): integer 1-4 on her own entity, raised by feeding
+        // moves and drained one step at a time. HUD names per level are not matched yet.
+        {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
+            {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
+            "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
     };
     return resources;
 }

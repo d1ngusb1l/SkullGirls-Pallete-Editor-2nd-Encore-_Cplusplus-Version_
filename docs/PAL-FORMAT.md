@@ -245,6 +245,7 @@ rejected. Legacy transformation presets cannot carry the predicate.
 | `squigly/punch-charge` | Squigly | 1 stored | entity flag 15 ≠ 0 |
 | `squigly/kick-charge` | Squigly | 1 stored | entity flag 16 ≠ 0 |
 | `black-dahlia/rounds` | BlackDahlia | 0–6 | variable 0x63 ≥ v·10⁶ and < (v+1)·10⁶ |
+| `umbrella/hunger` | Umbrella | 1–4 (1 emptiest, 4 fullest) | variable 0x68 ≥ v and < v+1 |
 | `black-dahlia/next-round` | BlackDahlia | 1 regular, 2 buckshot, 3 laser, 4 fire, 5 ice, 6 electric | DLL-computed gate ≥ 1 |
 
 Different values of the same resource are mutually exclusive, so their rules may
