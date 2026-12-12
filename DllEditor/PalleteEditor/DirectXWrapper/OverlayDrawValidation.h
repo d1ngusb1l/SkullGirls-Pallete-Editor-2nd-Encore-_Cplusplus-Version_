@@ -42,17 +42,6 @@ inline void Reset() {
 
 #endif
 
-// Band selector rows: red selects the second texture, green holds the band's tint index.
-inline bool FillBandMap(IDirect3DTexture9* bandMap,const std::set<int>& bands,unsigned primaryTint,unsigned secondaryTint) {
-    D3DLOCKED_RECT lock{};
-    if(FAILED(bandMap->LockRect(0,&lock,nullptr,0)))return false;
-    for(int row=0;row<256;row++) {
-        const bool alternate=bands.count(row)!=0;
-        const DWORD value=0xff000000 | (alternate?0x00ff0000:0) | ((alternate?secondaryTint:primaryTint)<<8);
-        memcpy(static_cast<unsigned char*>(lock.pBits)+row*lock.Pitch,&value,sizeof(value));
-    }
-    return SUCCEEDED(bandMap->UnlockRect(0));
-}
 inline void BuildResources(IDirect3DDevice9* device,const std::set<int>& bands,unsigned primaryTint,
     unsigned secondaryTint,ComPtr<IDirect3DPixelShader9>& shaderOut,ComPtr<IDirect3DTexture9>& bandMap) {
     std::ifstream shader("overlay-shader/prototype.bin",std::ios::binary|std::ios::ate);
@@ -65,7 +54,14 @@ inline void BuildResources(IDirect3DDevice9* device,const std::set<int>& bands,u
         throw std::runtime_error("Could not create the prototype shader.");
     if(FAILED(device->CreateTexture(1,256,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,bandMap.ReleaseAndGetAddressOf(),nullptr)))
         throw std::runtime_error("Could not create the band selector.");
-    if(!FillBandMap(bandMap.Get(),bands,primaryTint,secondaryTint))throw std::runtime_error("Could not write the band selector.");
+    D3DLOCKED_RECT lock{};
+    if(FAILED(bandMap->LockRect(0,&lock,nullptr,0)))throw std::runtime_error("Could not write the band selector.");
+    for(int row=0;row<256;row++) {
+        const bool alternate=bands.count(row)!=0;
+        const DWORD value=0xff000000 | (alternate?0x00ff0000:0) | ((alternate?secondaryTint:primaryTint)<<8);
+        memcpy(static_cast<unsigned char*>(lock.pBits)+row*lock.Pitch,&value,sizeof(value));
+    }
+    if(FAILED(bandMap->UnlockRect(0)))throw std::runtime_error("Could not finish the band selector.");
 }
 
 #ifdef SGPE_DLL_VALIDATION
@@ -161,19 +157,8 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
         return draw();
     }
     if(!live && (currentFeature.Get()!=feature.Get() || overlay.Get()!=first.Get() || GetTickCount64()>=deadline))return draw();
-    const bool alternate=live && !live->alternates.empty();
-    if(alternate && !live->tintReady[live->current]) {
-        // The game sets the enabled Hunger record's effective tint in c29 (veins read 39/255 in
-        // Training, not the record's own field). Take it from the first native draw, once.
-        float paletteIndex[4]{};
-        if(SUCCEEDED(device->GetPixelShaderConstantF(29,paletteIndex,1))) {
-            const auto tintIndex=static_cast<unsigned>(std::clamp(paletteIndex[0],0.0f,1.0f)*255.0f+0.5f);
-            if(FillBandMap(live->selectors[live->current].Get(),live->alternateBands[live->current],live->primaryTint,tintIndex))
-                live->tintReady[live->current]=true;
-        }
-    }
-    auto* secondTexture=live?(alternate?live->alternates[live->current].Get():live->secondary.Get()):second.Get();
-    auto* selector=live?(alternate?live->selectors[live->current].Get():live->bands.Get()):bandMap.Get();
+    auto* secondTexture=live?live->secondary.Get():second.Get();
+    auto* selector=live?live->bands.Get():bandMap.Get();
     auto* shaderOverride=live?live->shader.Get():replacement.Get();
     // Save exactly what is set below: s3-s5 textures, s4 and s5 sampler states and the pixel shader.
     DrawStateSnapshot state(device);

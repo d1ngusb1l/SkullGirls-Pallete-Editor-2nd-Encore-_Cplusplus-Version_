@@ -418,30 +418,23 @@ Training (2026-12-12): the Hunger-state rule followed all four states, and veins
 crack showed with a Space overlay applied. While either was enabled, its texture also
 covered the Space bands (single texture binding).
 
-**Bleed fix.** With `overlay-shader/prototype.bin` installed, the DLL now identifies
-Umbrella's draw once per installed vector, with the marker procedure of two-texture
-overlays (staged vectors leave the Hunger records out so an enabled one cannot mask the
-marker), then puts the full vector back. While the game enables veins or crack, the
-draw is substituted: the palette texture stays on its bands and the enabled Hunger
-texture goes on that record's bands with its native tint. Otherwise the draw is
-untouched. The draw is matched by feature texture and palette colors, because the game
-binds the enabled Hunger texture's own object. Open: the enable bytes in the restored
-vector are the ones copied before staging, until the game next writes them.
-
-Training 2026-12-12 (87788d1): identification never saw her draw and restarted every
-7 s, staging a vector without the Hunger records for 6 s each time. The test palette's
-Hunger rules recolor half her groups through color links, so the stored colors never
-matched. Identification now ignores rows of linked bands, waits until her palette has
-been seen in a draw, and stops after four failures.
-
+**Bleed: known limitation.** A DLL-side fix was tried and removed. It identified
+Umbrella's draw with the two-texture marker procedure and substituted the two-texture
+shader only while the game enabled a Hunger record. In Training it never fixed the
+bleed: first identification never matched her draw (the test palette's Hunger rules
+recolor half her groups) and restarted every 7 s, and after matching was relaxed the
+Space bands still showed veins in states 1 and 2 (2026-12-12, Umbrella mirror match).
+The removed code is in this branch's history.
 **Two-texture probe on Umbrella (validation build, state 2, Space on bands 2/3/40).**
 All of her draws share one sprite, palette, feature and overlay texture, so Hungern is
 not a separate draw. Six lit draws per frame (shader `4f2d54bdda78e7fd`, c29 = 39/255,
-the veins tint); nine unlit trail draws (`f2ea7116985d8e29`) are not substituted. The
-timed preview (veins captured first, Space second on 2/3/40) replaced 2,117 draws and the
-maintainer saw veins on Hungern and Space on her body at the same time, while Hunger
-stayed in state 2. The effective Hunger tint is therefore read from c29 of the native
-draw on first use instead of the record.
+the veins tint); nine unlit trail draws (`f2ea7116985d8e29`). The timed preview (veins
+captured first, Space second on 2/3/40) replaced 2,117 draws and the maintainer saw
+veins on Hungern and Space on her body at the same time while Hunger stayed in state 2.
+A per-band two-texture draw can therefore show both; what failed was driving it
+automatically. Starting points for later work: identify the draw without staging
+marker vectors (e.g. by her feature texture, which was stable in the trace), handle
+mirror matches, and take the Hunger tint from c29 (39/255 for veins, not the record).
 
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native
