@@ -50,6 +50,7 @@ try {
         $recorder.ModuleBase=$game.MainModule.BaseAddress.ToInt64();$recorder.IntervalMs=$IntervalMs
         $recorder.UseProcess($handle)
         $recorder.KeyDown=[Func[int,bool]]{param($k)$false}   # keys off: control files only
+        $recorder.TrackOverlays=$true   # overlay header + records per sample (trace-overlays.py)
         $recorder.ControlPath=Join-Path $control 'command.txt'
         $recorder.Log=[Action[string]]{param($t)Write-Host "  $t"}
         if(!$recorder.SupportedBuild()){throw 'Unsupported game build (expected 26588330); nothing recorded.'}

@@ -112,6 +112,23 @@ $outcome=$r.RunStep((Join-Path $temp 'none.jsonl.gz'),'{"id":"T3"}',60)
 Check ($outcome -eq 'next' -and !(Test-Path (Join-Path $temp 'none.jsonl.gz'))) 'Waiting for a match should skip on F8 without a file.'
 $g.W32($root+0x168,4)
 
+# Overlay tracking: header and records become regions; a moved header keeps the old records.
+$ovPal=0x4000000;$outer=0x6000000;$recA=0x6100000;$recB=0x6200000
+$g.Add($outer,0x40);$g.Add($recA,240);$g.Add($recB,120)
+$g.W32($ovPal+0x14,$outer);$g.W32($outer,$recA);$g.W32($outer+4,$recA+240)
+$g.Now=0;$g.KeyScript.Clear()
+$g.Events.Add((New-Object 'Collections.Generic.KeyValuePair[long,Action[SimulatedGame]]' 200,([Action[SimulatedGame]]{param($s)$s.W32(0x6000000,0x6200000);$s.W32(0x6000004,0x6200000+120)})))
+$g.Events.Add((New-Object 'Collections.Generic.KeyValuePair[long,Action[SimulatedGame]]' 300,([Action[SimulatedGame]]{param($s)$s.W32(0x6100000,0x01010000)})))
+$g.Events.Add((New-Object 'Collections.Generic.KeyValuePair[long,Action[SimulatedGame]]' 400,([Action[SimulatedGame]]{param($s)$s.W32(0x1000000+0x168,2)})))
+$r.TrackOverlays=$true
+$outcome=$r.RunStep((Join-Path $temp 'overlay.jsonl.gz'),'{"id":"T5"}',60)
+$r.TrackOverlays=$false;$g.W32($root+0x168,4);$g.W32($ovPal+0x14,0)
+$reader=New-Object IO.StreamReader((New-Object IO.Compression.GZipStream([IO.File]::OpenRead((Join-Path $temp 'overlay.jsonl.gz')),[IO.Compression.CompressionMode]::Decompress)))
+$ov=@();while(($l=$reader.ReadLine()) -ne $null){$ov+=($l|ConvertFrom-Json)};$reader.Close()
+$ovRegions=@($ov | Where-Object {$_.type -eq 'region' -and $_.field -like 'overlay-*'} | ForEach-Object {$_.name})
+Check (($ovRegions -join ',') -eq 'ovh0@06000000,ovr06100000,ovr06100078,ovr06200000') "Overlay regions are wrong: $($ovRegions -join ',')"
+Check (@($ov | Where-Object {$_.type -eq 'tick' -and $_.changes.PSObject.Properties.Name -contains 'ovr06100000:0' -and $_.changes.'ovr06100000:0' -eq '01010000'}).Count -eq 1) 'Old overlay record stopped being tracked after the header moved.'
+
 # Chat control: commands from a file act like keys and the file is consumed.
 $control=Join-Path $temp 'command.txt';$r.ControlPath=$control
 $g.Now=0;$g.KeyScript.Clear()

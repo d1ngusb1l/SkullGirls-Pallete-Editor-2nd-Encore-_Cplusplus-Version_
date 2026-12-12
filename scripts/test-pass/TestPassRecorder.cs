@@ -36,6 +36,10 @@ public class TestPassRecorder {
     public Action<int> Sleep;         // Thread.Sleep when null
     public long ModuleBase;
     public int IntervalMs=33, MaxPointers=96, MaxObjects=48;
+    // Track each fighter's live overlay header ([palette+0x14]+12*index) and every 120-byte
+    // record it has pointed to, per sample. Records stay tracked after the header moves away.
+    public bool TrackOverlays=false;
+    public int MaxOverlayRegions=64;
     public int KeyRedo=0x76, KeyNext=0x77, KeyMarker=0x78, KeyPass=0x79, KeyFail=0x7A; // F7 F8 F9 F10 F11
     public const int RootGlobal=0x85ea4c, ImageSize=0x8bd000;
     public const uint PeTimestamp=0x6af3723f;
@@ -195,6 +199,28 @@ public class TestPassRecorder {
             Pause(100);
         }
     }
+    // Adds regions for overlay headers and records not tracked yet: "ovh<slot>@<address>" (12 bytes:
+    // begin, end, capacity) and "ovr<address>" (one 120-byte record), each announced by a region line.
+    void TrackOverlayRegions(uint root,List<Region> regions,HashSet<long> known,StreamWriter w,long ms,ref int added) {
+        for(int slot=0;slot<6 && added<MaxOverlayRegions;++slot) {
+            uint actor,palette,outer,begin,end;
+            if(!TryWord(root+0x5e8+4*slot,out actor) || actor==0 || !TryWord(actor+0x328,out palette) || palette==0)continue;
+            var idx=Read(actor+0x330,1);if(idx==null || !TryWord(palette+0x14,out outer) || outer==0)continue;
+            long header=outer+12L*idx[0];
+            if(known.Add(header)) {
+                string name="ovh"+slot+"@"+Hex(header);
+                regions.Add(new Region{Name=name,Address=header,Size=12});++added;
+                w.WriteLine("{\"type\":\"region\",\"ms\":"+ms+",\"name\":\""+name+"\",\"size\":12,\"owner\":\"slot"+slot+"\",\"field\":\"overlay-header\",\"paletteIndex\":"+idx[0]+"}");
+            }
+            if(!TryWord(header,out begin) || !TryWord(header+4,out end) || end<begin || (end-begin)%120!=0 || end-begin>120*16)continue;
+            for(long a=begin;a<end && added<MaxOverlayRegions;a+=120) {
+                if(!known.Add(a))continue;
+                string name="ovr"+Hex(a);
+                regions.Add(new Region{Name=name,Address=a,Size=120});++added;
+                w.WriteLine("{\"type\":\"region\",\"ms\":"+ms+",\"name\":\""+name+"\",\"size\":120,\"owner\":\"slot"+slot+"\",\"field\":\"overlay-record\"}");
+            }
+        }
+    }
     // Waits for an active match, then records until F8 (next), F7 (redo), the match ends, or
     // maxSeconds pass. Returns "next", "redo", "timeout", "match-ended" or "no-game". stepJson
     // is copied into meta. A file is written only once a match is active.
@@ -232,7 +258,7 @@ public class TestPassRecorder {
         for(int i=0;i<regions.Count;++i){if(i>0)meta.Append(',');meta.Append("{\"name\":\"").Append(regions[i].Name).Append("\",\"size\":").Append(regions[i].Size).Append('}');}
         meta.Append("]}");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-        string reason="timeout";int ticks=0,markers=0,objects=0;
+        string reason="timeout";int ticks=0,markers=0,objects=0,overlayRegions=0;
         using(var file=File.Create(path))using(var zip=new GZipStream(file,CompressionLevel.Optimal))using(var w=new StreamWriter(zip,new UTF8Encoding(false))) {
             w.WriteLine(meta.ToString());
             long start=Now(watch);
@@ -273,6 +299,7 @@ public class TestPassRecorder {
                         w.WriteLine("{\"type\":\"region\",\"ms\":"+ms+",\"name\":\""+name+"\",\"size\":1024,\"owner\":\""+e.Key+"\",\"field\":\"0x"+field.ToString("X3")+"\"}");
                     }
                 }
+                if(TrackOverlays)TrackOverlayRegions(root,regions,known,w,ms,ref overlayRegions);
                 ++ticks;Pause(IntervalMs);
             }
             w.WriteLine("{\"type\":\"end\",\"ms\":"+(Now(watch)-start)+",\"ticks\":"+ticks+",\"markers\":"+markers+",\"objects\":"+objects+",\"reason\":\""+reason+"\"}");
