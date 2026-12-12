@@ -6,7 +6,8 @@
 #include <vector>
 
 // Allowlisted character resources for build 26588330 (PE 0x6AF3723F, image 0x8BD000).
-// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Every entry is read from the
+// Evidence: docs/CHARACTER-RESOURCE-INVESTIGATION.md. Install-super entries are archive
+// leads pending runtime confirmation (see that document). Every entry is read from the
 // fighter's own entity (the evaluating entity of its palette); nothing else is reachable.
 namespace PaletteData {
 // How a resource value compiles:
@@ -50,6 +51,19 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
+        // Install supers (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers").
+        // Annie: flag 25 is set for the whole install (flag 14 covers only the activation move).
+        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,25,0,
+            {{1,"Active"}},
+            "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
+        // Painwheel: the same flag 25 (flag 24 from the archive was never set in game).
+        {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,25,0,
+            {{1,"Active"}},
+            "While the Hatred Install is active, including through a tag out."},
+        // Robo-Fortune: Lvl 3 Det Mode is flag 29 (flag 30 marks the detonation for one tick).
+        {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
+            {{1,"Active"}},
+            "While Det Mode is active. Ends when she detonates."},
     };
     return resources;
 }
