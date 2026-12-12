@@ -290,6 +290,20 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
 // vector, identify Umbrella's draw as two-texture overlays do, then substitute only
 // while the game enables a Hunger record: the palette texture stays on its bands and the
 // Hunger texture on Hungern's. Without overlay-shader/prototype.bin nothing changes.
+// Her palette as drawn, for draw matching. Color links (static and rule links, enabled or
+// not) can change the drawn rows of the bands they touch, so those rows match anything.
+PaletteTextureMatch::Rows HungerRows(const Character& c) {
+    const auto live=OverlayEditor::CapturePalette(c);
+    auto rows=PaletteTextureMatch::Build(live.colors,live.groupSizes);
+    std::set<int> linked;
+    auto add=[&](const PaletteData::Links& links){for(const auto& [from,to]:links){linked.insert(from);linked.insert(to);}};
+    if(live.colorLinks)add(live.colorLinks->links);
+    for(const auto& rule:live.transformations)add(rule.links);
+    if(linked.empty())return rows;
+    const auto data=OverlayEditor::AppearanceData(c);
+    for(size_t row=0;row<data.groups.size();++row)if(linked.count(data.groups[row].band))PaletteTextureMatch::IgnoreRow(rows,row);
+    return rows;
+}
 struct HungerAttempt {OverlayEditor::Bytes header;ULONGLONG retryAfter=0;int failures=0;};
 std::map<DWORD,HungerAttempt> hungerAttempts;
 void StartHungerOverlay(const Character& c,DWORD address,const OverlayEditor::Bytes& installed,
@@ -301,8 +315,7 @@ void StartHungerOverlay(const Character& c,DWORD address,const OverlayEditor::By
     // Staged vectors leave the Hunger records out, so an enabled one cannot mask the marker.
     const auto markerHeader=OverlayHeader(marker);
     const auto primaryHeader=OverlayHeader(primary);
-    const auto live=CapturePalette(c);
-    const auto rows=PaletteTextureMatch::Build(live.colors,live.groupSizes);
+    const auto rows=HungerRows(c);
     bool uniqueColors=true;
     for(int slot=0;slot<6;++slot)if(slot!=c.ID) {
         try {
@@ -334,10 +347,7 @@ void StartHungerOverlay(const Character& c,DWORD address,const OverlayEditor::By
             try {return current() && Read(owner.address,12)==installed;}
             catch(...) {return false;}
         },
-        [c]() {
-            auto value=CapturePalette(c);
-            return PaletteTextureMatch::Build(value.colors,value.groupSizes);
-        }
+        [c]() {return HungerRows(c);}
     };
     request.alternates=std::move(alternates);
     request.alternate=[address]() {
@@ -369,8 +379,7 @@ void WatchHungerOverlays(const std::vector<DWORD>& match) {
         if(GetTickCount64()<attempt.retryAfter)continue;
         // Stage nothing until her current palette has been seen in a draw (tagged in and
         // matching), as Auto-load does for two-texture palettes.
-        const auto live=CapturePalette(c);
-        if(!LiveOverlays::VisiblePalette(PaletteTextureMatch::Build(live.colors,live.groupSizes))) {
+        if(!LiveOverlays::VisiblePalette(HungerRows(c))) {
             attempt.retryAfter=GetTickCount64()+1000;continue;
         }
         attempt.retryAfter=ULLONG_MAX;
