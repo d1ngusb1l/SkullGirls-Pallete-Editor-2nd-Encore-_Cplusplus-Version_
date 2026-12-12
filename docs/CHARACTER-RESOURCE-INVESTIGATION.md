@@ -350,6 +350,7 @@ palettes save and reload (see the color-zero note in PAL-FORMAT). Catalog: `Pall
 | `valentine/vial-count` | `0x63` integer 0-3, both mirrors | ≥ v, < v+1 |
 | `squigly/punch-charge`, `squigly/kick-charge` | flags 15/16, both mirrors | flag ≠ 0 |
 | `black-dahlia/rounds` | `0x63` millions digit, both mirrors | ≥ v·10⁶, < (v+1)·10⁶ |
+| `umbrella/hunger` | `0x68` integer 1-4, live Training traces (needs in-game rule check and HUD names) | ≥ v, < v+1 |
 | `black-dahlia/next-round` | `0x63 mod 10`, labels from the maintainer's load order | DLL-computed gate |
 
 `black-dahlia/next-round` meets the packed-field stop condition for a native
@@ -383,6 +384,21 @@ each of four events; `0x6F`/`0x70`/`0x71` pulsed 0 → 4 → 0; flag 69 was set 
 while after. Feeding Time only moved the generic super pulses (`0x47`, `0x48`, `0x86`).
 `0x36` is the strongest Hunger candidate but is unconfirmed: its 1.5 baseline and the
 drop could equally be a move state. The sampler scan starts at `0x30` to include it.
+
+**Live Training traces (2026-12-12, combined test DLL).** `0x36` is not Hunger: it
+sits at 1.5 and dips only during Hungern Rush and tag-in. Variable `0x68` on her own
+entity is a small integer 1–4 that holds for seconds, steps up on her feeding moves
+and drains one step every few seconds (match 4: 3,2,3,4,3,2,…,3,4,3,2,1,3,4). `0x65`
+moves in lockstep as a per-level parameter. No helper was reached through her context
+pointers. `0x68` is enabled as `umbrella/hunger`, levels 1 (emptiest) to 4 (fullest);
+the HUD names of the levels are not matched yet.
+
+Native overlay records of Color 1 without an editor overlay: `umbrella_veins` on band 25
+(head `01-01-00-00`) and `umbrella_crack` on band 25 (head `00-01-3F-00`). On Color 2 the
+heads read `00-01-01-00` and `00-01-FF-3F`. **Hypothesis:** the game rewrites the record
+heads at run time to show the Hunger shader (byte 0 enables, bytes 2–3 intensity),
+which the editor's replacement vector does not contain. The maintainer confirmed in
+game that a Space palette overlay hides the Ravenous Veins.
 
 **Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
 by `OverlayEditor::Apply`, which writes a new header over the palette number's native
