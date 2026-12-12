@@ -4,6 +4,7 @@
 #include "OverlayDrawValidation.h"
 #include "TrailShadowEffects.inl"
 #include "LineEffects.inl"
+#include "ColorFills.inl"
 #ifdef SGPE_DLL_VALIDATION
 #include "TrailBindingValidation.h"
 #include "LineEffectsValidation.h"
@@ -143,6 +144,7 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
     RendererTrace::OverlayDrawValidation::ReleaseDevice();
     TrailShadowEffects::ReleaseDevice();
     LineEffects::ReleaseDevice();
+    ColorFills::ReleaseDevice();
 	if (callbacks[PRERESET])
 		((D3D9DevicePreResetFunc)callbacks[PRERESET])();
 
@@ -440,6 +442,7 @@ float   IDirect3DDevice9Proxy::GetNPatchMode(void)
 
 HRESULT IDirect3DDevice9Proxy::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount)
 {
+	try {ColorFills::Prepare(origIDirect3DDevice9);} catch(...) {}
 	auto draw=[&]{return origIDirect3DDevice9->DrawPrimitive(PrimitiveType,StartVertex,PrimitiveCount);};
 	auto lines=[&]{return LineEffects::Run(origIDirect3DDevice9,draw);};
 #ifdef SGPE_DLL_VALIDATION

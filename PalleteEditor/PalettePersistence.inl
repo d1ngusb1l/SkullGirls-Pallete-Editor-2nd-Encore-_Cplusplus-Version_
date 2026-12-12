@@ -78,7 +78,7 @@ inline PaletteData::Document CapturePalette(const Character& c) {
         for(const auto& settings:a.transformations) {
             d.transformations.push_back({settings.links,settings.shadeMask,
                 (int)settings.mode,settings.activationTag,settings.moveId.empty() && settings.hypeLevel<0 && settings.resourceId.empty() && !settings.stat && settings.activationTag.empty()?TransformTrigger(c):"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
-            d.transformations.back().resourceId=settings.resourceId;d.transformations.back().resourceValue=settings.resourceValue;d.transformations.back().stat=settings.stat;
+            d.transformations.back().resourceId=settings.resourceId;d.transformations.back().resourceValue=settings.resourceValue;d.transformations.back().stat=settings.stat;d.transformations.back().fills=settings.fills;
         }
     }
     auto trail=superShadowAssignments.find(SuperShadowKey(c,data));
@@ -94,7 +94,7 @@ inline TransformSettings DocumentTransformation(const Character& c,const Appeara
     TransformSettings settings; settings.links=value.links; settings.shadeMask=value.shadeMask;
     settings.mode=(TransformMode)value.previewMode; settings.activationTag=value.activationTag;
     settings.id=value.id; settings.name=value.name; settings.enabled=value.enabled; settings.hypeLevel=value.hypeLevel;settings.moveId=value.moveId;
-    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;settings.stat=value.stat;
+    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;settings.stat=value.stat;settings.fills=value.fills;
     if(value.moveId.empty() && value.hypeLevel<0 && value.resourceId.empty() && !value.stat && value.activationTag.empty() && value.legacyTrigger!=TransformTrigger(c)) throw std::runtime_error("Legacy transformation trigger does not match this character/palette.");
     ValidateTransformation(c,data,settings); return settings;
 }
@@ -186,7 +186,7 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
         auto message=std::string(error.what());
         try {
             AppearanceTransaction(owner,[&]() { for(auto& value:rollback) Write(value.first,value.second); });
-            originals=savedOriginals; overlayAssignments=savedOverlays; rainbowAssignments=savedRainbows; colorAssignments=savedLinks;
+            originals=savedOriginals; overlayAssignments=savedOverlays; rainbowAssignments=savedRainbows; colorAssignments=savedLinks;++colorAssignmentRevision;
             superShadowAssignments=savedTrails; lineEffectAssignments=savedLines; ruleLineAssignments=savedRuleLines;
             Refresh(); SyncPaletteModel(c);
         } catch(...) { restoreDrafts(); throw std::runtime_error(message+" Palette restoration also failed; the match may have ended."); }

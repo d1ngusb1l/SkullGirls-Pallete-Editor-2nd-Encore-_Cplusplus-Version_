@@ -32,8 +32,12 @@ struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbo
 // lineEffects (schema 7): line effect drawn while this rule is active, replacing the palette's base one.
 // resourceId/resourceValue (schema 8): allowlisted character resource, see CharacterResources.h.
 // stat (schema 10): numeric health/meter/undizzy/combo comparison, see BattleStats.h.
+// fills (schema 11): group -> its own colors while the rule is active, one color per palette entry of
+// that group, in palette order and format. Each fill is a native redirect to an unused palette-texture
+// row that the DLL paints (see NativeRedirectPlan.h AssignFillRows); no other group is borrowed.
+using Fills=std::map<int,std::vector<uint32_t>>;
 struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId;
-    std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1; std::optional<StatCondition> stat; };
+    std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1; std::optional<StatCondition> stat; Fills fills; };
 // Effect drawn on the super-shadow afterimages only (never on the fighter itself).
 // texture: built-in overlay resource or empty; blend: 1 texture colors, 0 multiplied by the
 // shadow-color shading; tintBand: 0 off, else recolor the texture through that trail palette row;
@@ -104,6 +108,24 @@ inline Links ReadLinks(const Json& j) {
     }
     return result;
 }
+inline Fills ReadFills(const Json& j) {
+    if(!j.is_array() || j.empty() || j.size()>255) throw std::runtime_error("Invalid color fill list.");
+    Fills result;
+    for(auto& fill:j) {
+        if(!fill.is_object() || fill.size()!=2 || !fill.at("colors").is_array()) throw std::runtime_error("Color fills need a group and its colors.");
+        const int band=Integer(fill.at("band"),1,255,"color fill group");
+        const auto& colors=fill.at("colors");
+        if(colors.empty() || colors.size()>255) throw std::runtime_error("Invalid color fill size.");
+        std::vector<uint32_t> values; for(auto& value:colors) values.push_back(Color(value));
+        if(!result.emplace(band,std::move(values)).second) throw std::runtime_error("Duplicate color fill group.");
+    }
+    return result;
+}
+inline Json WriteFills(const Fills& fills) {
+    Json result=Json::array();
+    for(const auto& [band,colors]:fills) result.push_back({{"band",band},{"colors",colors}});
+    return result;
+}
 inline bool SupportedTag(const std::string& tag) {
     // The V1 file schema explicitly pins the currently supported native tags.
     for(auto value:{"SUPER","ATTACK","NORMAL","SPECIAL","HITSTUN","BLOCKSTUN","BLOCKING","PUSHBLOCK","KNOCKDOWN",
@@ -119,7 +141,11 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
         const auto& rule=rules[index];
         if(rule.id.empty() || rule.id.size()>64 || !std::all_of(rule.id.begin(),rule.id.end(),[](unsigned char c){return (c>='a'&&c<='z') || (c>='A'&&c<='Z') || (c>='0'&&c<='9') || c=='-' || c=='_';}) || !ids.insert(rule.id).second)throw std::runtime_error("Rule IDs must be unique ASCII identifiers (64 bytes maximum).");
         if(rule.name.empty() || rule.name.size()>96 || std::any_of(rule.name.begin(),rule.name.end(),[](unsigned char c){return c<32 || c==127;}))throw std::runtime_error("Rule names require 1 to 96 bytes of printable text.");
-        if(rule.links.empty() || rule.shadeMask<1 || rule.shadeMask>255)throw std::runtime_error("Each rule needs links and at least one shader shade.");
+        if((rule.links.empty() && rule.fills.empty()) || rule.shadeMask<1 || rule.shadeMask>255)throw std::runtime_error("Each rule needs links or color fills and at least one shader shade.");
+        for(const auto& [band,colors]:rule.fills) {
+            if(band<1 || band>255 || colors.empty() || colors.size()>255)throw std::runtime_error("Invalid color fill.");
+            if(rule.links.count(band))throw std::runtime_error("Group "+std::to_string(band)+" both borrows and sets colors in one rule.");
+        }
         if(rule.hypeLevel < -1 || rule.hypeLevel>3)throw std::runtime_error("Unsupported Beowulf Hype level.");
         if(rule.hypeLevel>=0 && (rule.previewMode!=0 || !rule.activationTag.empty() || !rule.legacyTrigger.empty() || !rule.moveId.empty() || !rule.resourceId.empty()))throw std::runtime_error("Hype predicates cannot combine with other triggers or live overrides.");
         if(rule.resourceId.empty()!=(rule.resourceValue<0))throw std::runtime_error("Incomplete character resource predicate.");
@@ -141,7 +167,10 @@ inline void ValidateRuleConflicts(const std::vector<Transformation>& rules) {
                 (!rule.resourceId.empty() && rule.resourceId==previous.resourceId && rule.resourceValue!=previous.resourceValue) ||
                 (rule.stat && previous.stat && StatConditionsExclusive(*rule.stat,*previous.stat));
             if(exclusive || !(rule.shadeMask&previous.shadeMask))continue;
-            for(const auto& link:rule.links)if(previous.links.count(link.first))throw std::runtime_error("Rules overlap on native band "+std::to_string(link.first)+". Use disjoint shades or mutually exclusive triggers.");
+            // Links and fills both redirect their source band, so they reserve its shades alike.
+            auto owns=[](const Transformation& r,int band){return r.links.count(band)>0 || r.fills.count(band)>0;};
+            std::vector<int> sources;for(const auto& link:rule.links)sources.push_back(link.first);for(const auto& fill:rule.fills)sources.push_back(fill.first);
+            for(int source:sources)if(owns(previous,source))throw std::runtime_error("Rules overlap on native band "+std::to_string(source)+". Use disjoint shades or mutually exclusive triggers.");
         }
     }
 }
@@ -166,7 +195,7 @@ inline Json WriteLineEffects(const LineEffects& l) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,10,"palette version");
+    const int version=Integer(j.at("version"),1,11,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -207,7 +236,13 @@ inline Document Decode(const Json& j) {
     }
     auto readTransformation=[&](const Json& e) {
         Transformation value;
-        value.links=ReadLinks(e.at("links")); value.shadeMask=Integer(e.at("shadeMask"),1,255,"transformation shade mask");
+        // Schema 11 rules may set colors without borrowing any group: their link list can be empty.
+        if(e.contains("fills")) {
+            if(version<11) throw std::runtime_error("Color fills require palette schema version 11.");
+            value.fills=ReadFills(e.at("fills"));
+        }
+        if(value.fills.empty() || !e.at("links").is_array() || !e.at("links").empty()) value.links=ReadLinks(e.at("links"));
+        value.shadeMask=Integer(e.at("shadeMask"),1,255,"transformation shade mask");
         value.previewMode=Integer(e.at("previewMode"),0,2,"transformation preview mode");
         value.activationTag=e.at("activationTag").get<std::string>(); value.legacyTrigger=e.at("legacyTrigger").get<std::string>();
         if((!value.activationTag.empty() && !SupportedTag(value.activationTag)) ||
@@ -290,6 +325,8 @@ inline Document Decode(const Json& j) {
     if(version==9)throw std::runtime_error("Unsupported palette schema version 9.");
     if(version==10 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.stat.has_value();}))
         throw std::runtime_error("Palette schema version 10 requires a battle stat rule.");
+    if(version==11 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return !rule.fills.empty();}))
+        throw std::runtime_error("Palette schema version 11 requires a color fill.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
     if(d.superShadow && d.superShadow->tintBand) band(d.superShadow->tintBand);
     if(d.overlay) { for(int value:d.overlay->bands) band(value); if(d.overlay->tintBand) band(d.overlay->tintBand); }
@@ -297,6 +334,10 @@ inline Document Decode(const Json& j) {
     if(d.rainbow) for(int value:d.rainbow->bands) band(value);
     if(d.colorLinks) for(auto& rule:d.colorLinks->links) { band(rule.first); band(rule.second); }
     for(const auto& transformation:d.transformations) for(auto& rule:transformation.links) { band(rule.first); band(rule.second); }
+    for(const auto& transformation:d.transformations) for(const auto& [value,colors]:transformation.fills) {
+        band(value);
+        if(colors.size()!=(size_t)d.groupSizes[value]) throw std::runtime_error("Color fill for group "+std::to_string(value)+" needs one color per palette entry.");
+    }
     ValidateRuleConflicts(d.transformations);
     return d;
 }
@@ -311,14 +352,15 @@ inline Json Encode(const Document& d) {
     if(d.rainbow) effects["rainbow"]={{"bands",d.rainbow->bands},{"speed",d.rainbow->speed},{"interval",d.rainbow->interval}};
     if(d.colorLinks) effects["colorLinks"]={{"links",d.colorLinks->links},{"shadeMask",d.colorLinks->shadeMask}};
     effects.erase("transformation"); effects["transformations"]=Json::array();
-    bool resources=false,moves=false,lineRules=false,characterResources=false,stats=false;
+    bool resources=false,moves=false,lineRules=false,characterResources=false,stats=false,fills=false;
     for(const auto& rule:d.transformations) { effects["transformations"].push_back({{"id",rule.id},{"name",rule.name},{"enabled",rule.enabled},
-        {"links",rule.links},{"shadeMask",rule.shadeMask},{"previewMode",rule.previewMode},{"activationTag",rule.activationTag},{"legacyTrigger",rule.legacyTrigger}});
+        {"links",rule.links.empty()?Json::array():Json(rule.links)},{"shadeMask",rule.shadeMask},{"previewMode",rule.previewMode},{"activationTag",rule.activationTag},{"legacyTrigger",rule.legacyTrigger}});
         if(rule.hypeLevel>=0){resources=true;effects["transformations"].back()["predicate"]={{"provider","beowulf-hype"},{"level",rule.hypeLevel}};}
         if(!rule.moveId.empty()){moves=true;effects["transformations"].back()["predicate"]={{"provider","character-move"},{"move",rule.moveId}};}
         if(!rule.resourceId.empty()){characterResources=true;effects["transformations"].back()["predicate"]={{"provider","character-resource"},{"resource",rule.resourceId},{"value",rule.resourceValue}};}
         if(rule.stat){stats=true;effects["transformations"].back()["predicate"]={{"provider","battle-stat"},{"stat",rule.stat->stat},{"subject",rule.stat->subject},{"compare",rule.stat->compare},{"value",rule.stat->value}};}
         if(rule.lineEffects){lineRules=true;effects["transformations"].back()["lineEffects"]=WriteLineEffects(*rule.lineEffects);}
+        if(!rule.fills.empty()){fills=true;effects["transformations"].back()["fills"]=WriteFills(rule.fills);}
     }
     if(d.superShadow) {
         const auto& s=*d.superShadow;
@@ -326,7 +368,7 @@ inline Json Encode(const Document& d) {
             {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
     }
     if(d.lineEffects) effects["lineEffects"]=WriteLineEffects(*d.lineEffects);
-    Json j={{"format","skullgirls-palette"},{"version",stats?10:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    Json j={{"format","skullgirls-palette"},{"version",fills?11:stats?10:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }

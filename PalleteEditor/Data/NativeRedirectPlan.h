@@ -14,9 +14,24 @@ inline uint32_t RedirectWord(const unsigned char* bytes) {
 inline void RedirectPut(unsigned char* bytes,uint32_t value) {
     for(int i=0;i<4;++i)bytes[i]=static_cast<unsigned char>(value>>(8*i));
 }
+// Color fills: the fighter's palette texture has 256 gradient rows but sprites only reference
+// rows below the palette's band count. Each fill gets one of those spare rows, counted down from
+// 255 in rule order (disabled rules included, so enabling a rule never moves another fill), and
+// becomes an ordinary redirect "band -> spare row". The DLL paints the fill colors into that row.
+struct FillRow { int rule=-1,band=0,row=0; };
+inline std::vector<FillRow> AssignFillRows(const std::vector<Transformation>& rules,int bandCount) {
+    std::vector<FillRow> result;int next=255;
+    for(int i=0;i<(int)rules.size();++i)for(const auto& fill:rules[i].fills) {
+        if(bandCount<1 || bandCount>256 || next<bandCount)throw std::runtime_error("Too many color fills: this palette has "+std::to_string(bandCount>=1 && bandCount<=256?256-bandCount:0)+" spare color rows.");
+        result.push_back({i,fill.first,next--});
+    }
+    return result;
+}
 // Native records first, then static links, then disjoint conditional rules.
 // A static assignment replaces only its shades, preserving all other native bytes.
-inline std::vector<RedirectRecord> BuildRedirectPlan(const std::vector<unsigned char>& native,const Links& links,int mask,const std::vector<Transformation>& rules) {
+// bandCount is required when rules carry fills; includeFills=false leaves fills out of the
+// native table (the standalone editor cannot paint spare rows, so it never redirects to them).
+inline std::vector<RedirectRecord> BuildRedirectPlan(const std::vector<unsigned char>& native,const Links& links,int mask,const std::vector<Transformation>& rules,int bandCount=0,bool includeFills=true) {
     ValidateRuleConflicts(rules);
     if(native.size()%44 || native.size()>44*1024)throw std::runtime_error("Unsupported native color-link vector.");
     if(mask<1 || mask>255)throw std::runtime_error("Invalid static shade mask.");
@@ -32,12 +47,15 @@ inline std::vector<RedirectRecord> BuildRedirectPlan(const std::vector<unsigned 
         record.conditionRange=range;result.push_back(record);
     };
     for(const auto& link:links)append(link.first,link.second,mask,-1);
+    const auto fillRows=includeFills?AssignFillRows(rules,bandCount):std::vector<FillRow>{};
     for(int i=0;i<(int)rules.size();++i) {
         const auto& rule=rules[i];if(!rule.enabled || rule.previewMode==1)continue;
         const auto move=FindCharacterMove(rule.moveId);
         const int rangeCount=move?(int)move->ranges.size():1;
-        for(int range=0;range<rangeCount;++range)
+        for(int range=0;range<rangeCount;++range) {
             for(const auto& link:rule.links)append(link.first,link.second,rule.shadeMask,rule.previewMode==0?i:-1,range);
+            for(const auto& fill:fillRows)if(fill.rule==i)append(fill.band,fill.row,rule.shadeMask,rule.previewMode==0?i:-1,range);
+        }
     }
     if(result.size()>2048)throw std::runtime_error("Composed native color-link table is too large.");
     return result;

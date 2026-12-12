@@ -1,4 +1,4 @@
-# Versioned `.pal` format (V1–V8)
+# Versioned `.pal` format (V1–V11)
 
 V1 retains the existing `.pal` extension and binary prefix. The new reader accepts plain legacy files and files with the optional V1 effect block. Existing readers can read the colors from an extended file, because the added block follows the fields they already read. Saving through an older editor strips the extra block and loses its advanced assignments.
 
@@ -305,3 +305,37 @@ out-of-range sample closes the gate. It requires the synchronized DLL host and b
 verified (`BattleStatLayout` in `Data/BattleStats.h`); otherwise Apply refuses it and
 files carrying it still load and save. Sampled values and gate addresses are never
 serialized. Evidence: BATTLE-STAT-INVESTIGATION.md.
+
+## V11 color fills ("Set colors")
+
+A document containing a rule with a color fill saves as schema **11**; documents
+without one keep their earlier versions, and a V11 document without one is rejected.
+A fill gives a group its own colors while the rule is active, instead of borrowing
+another group's colors through a link. A rule may have links, fills or both:
+
+```json
+"links": [],
+"fills": [{"band": 3, "colors": [4278194256, 4278198384]}]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `band` | Present, nontransparent native group (1–255). |
+| `colors` | One unsigned 32-bit color per palette entry of that group, in palette order and in the same format as `colors`. |
+
+`fills` is optional and only allowed in V11. With fills, `links` may be an empty
+array; a rule with neither is rejected. A group cannot both borrow and set colors in
+one rule, a group appears once per rule, and the color count must match the group's
+`groupSizes` entry. Fills reserve their group's shades exactly like links, so a fill
+and a link (or two fills) on the same group in different rules follow the same
+overlap rules as links. Legacy transformation presets cannot carry fills, and a
+colors-only export drops them with the rest of the effect block.
+
+At runtime each fill is a native redirect from its group to a spare row of the
+fighter's palette texture: rows from 255 downward, one per fill in rule order
+(disabled rules included, so enabling a rule never moves another fill), past the
+palette's band count. The DLL paints the fill's gradient into that row, keeping the
+group's own alpha and lighting flag. The rule's trigger and shades are evaluated by
+the game, as for links. The standalone EXE saves, loads and edits fills but does not
+install them, since it cannot paint the spare rows. See
+[INDEPENDENT-GROUP-COLORS.md](INDEPENDENT-GROUP-COLORS.md).
