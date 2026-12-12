@@ -129,16 +129,24 @@ Add a step to a session in `test-pass-plan.json` (`id`, `say`, `do`, `covers`, o
 
 ## Peacock Item Drop charge level (capture)
 
-Item Drop (214P) charges while the punch button is held, level 1 -> 2 -> 3, and drops when
-the button is released; being hit loses the charge, blocking keeps it. The level has no
-known memory location yet. One Training capture finds it:
+Item Drop (214P) puts a shadow on the ground; the item drops where it is when the punch
+button is released. Per Mizuumi the level rises while held, shown by exclamation points
+on the shadow: level 1 up to about 81 frames after the summon, level 2 from 82, level 3
+from 206 (about 1.4 s and 3.4 s). A hit on Peacock removes the shadow without a drop;
+blocking keeps it. Since the shadow shows the level, the level may live on the shadow
+helper rather than on Peacock; a charge timer on Peacock is the other likely shape.
 
-1. Start the logger (`log-matches.ps1`), then Training with Peacock on point against any
+1. Start the logger with `-IntervalMs 10`, then Training with Peacock on point against a
    standing dummy.
 2. Leave about 2 s between each of these: 214LP released at once (level 1); 214LP held
-   about 1 s (level 2); 214LP held about 4 s (level 3); 214LP held about 4 s while walking
-   back and forth, then released.
+   about 2 s (level 2, one "!"); 214LP held about 5 s (level 3); 214MP held about 5 s;
+   214LP held about 5 s while walking, then released; 214LP held while the dummy hits her
+   (charge lost) and while she blocks (charge kept). After each drop wait until the item
+   flashes, or the next 214P won't come out.
 3. Leave Training, then create `build/test-pass/control/stop`.
+
+If the logger finds no level field on Peacock or a context helper, run
+`find-owned-objects.ps1` (Parasoul tear branch) during a level 3 hold to locate the shadow.
 
 Then rank the fields that behave like a charge level:
 
