@@ -19,9 +19,9 @@ namespace PaletteData {
 // ComputedDigit: kind-1 float holds C*1000000 + six chamber digits. "Next round" is the
 //   last digit, which native comparisons cannot isolate; the DLL computes it at the
 //   appearance evaluator entry and writes a 1/0 gate into a node it owns.
-// ComputedHelperCount: live helpers of one kind owned by the fighter, counted by the DLL
+// ComputedHelperCount: a value read from helpers the fighter owns, computed by the DLL
 //   (HelperCount.h; `variable` indexes HelperKinds()) and written into a gate like
-//   ComputedDigit. Values are exact counts.
+//   ComputedDigit. Values are exact: a live helper count, or a held charge level.
 enum class ResourceEncoding { Flag, Count, ComputedDigit, ComputedHelperCount };
 struct ResourceValue { int value; const char* label; };
 struct CharacterResource {
@@ -91,6 +91,9 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
             {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
             "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
+        {"peacock/item-drop-level","Peacock","Item Drop charge",ResourceEncoding::ComputedHelperCount,1,0,
+            {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
+            "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
     };
     return resources;
 }
