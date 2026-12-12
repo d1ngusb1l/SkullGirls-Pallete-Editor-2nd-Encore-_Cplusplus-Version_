@@ -12,11 +12,15 @@
 # entities). A group whose count follows the tears on screen is the tear helper class.
 # The owner offset is an assumption carried over from fighter entities: if no group
 # tracks the tears, the helpers store their owner elsewhere.
+# -AnyHeader drops the vtable test (pooled helpers can start with a zero dword) and keeps
+# objects whose +0x9C animation is a whole number 0-4095; groups are then keyed by the
+# allocation region, and each group reports the smallest spacing between its objects.
 # Raw output, including process pointers, belongs in ignored build/.
 param(
     [Parameter(Mandatory=$true)][ValidateSet('Parasoul','Peacock','Eliza','Fukua','Umbrella','RoboFortune','Annie')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [ValidateRange(100,5000)][int]$IntervalMs=250,
+    [switch]$AnyHeader,
     [string]$OutputPath='',
     [string]$GamePath=''
 )
@@ -38,7 +42,9 @@ public static class OwnedObjectScanner {
  const int Owner=0x330, Chunk=1<<20;
  // Returns [base, vtable] pairs. Reads only; chunks overlap by Owner+4 bytes so an object
  // straddling a chunk boundary is still seen once.
- public static List<uint[]> Scan(IntPtr process,uint owner,uint imageLow,uint imageHigh) {
+ // anyHeader: skip the vtable test; require a whole-number animation 0-4095 at +0x9C and
+ // report the allocation base in place of the vtable.
+ public static List<uint[]> Scan(IntPtr process,uint owner,uint imageLow,uint imageHigh,bool anyHeader) {
   var found=new List<uint[]>(); var seen=new HashSet<uint>();
   long address=0x10000; var buffer=new byte[Chunk+Owner+4];
   while(address<0xFFFF0000L) {
@@ -54,7 +60,12 @@ public static class OwnedObjectScanner {
      for(int i=0;i+Owner+4<=length && i<Chunk;i+=4) {
       if(BitConverter.ToUInt32(buffer,i+Owner)!=owner) continue;
       uint vtable=BitConverter.ToUInt32(buffer,i);
-      if(vtable<imageLow || vtable>=imageHigh) continue;
+      if(anyHeader) {
+       if(i+0xA0>length) continue;
+       float animation=BitConverter.ToSingle(buffer,i+0x9C);
+       if(float.IsNaN(animation) || animation<0 || animation>4095 || animation!=(float)Math.Floor(animation)) continue;
+       vtable=(uint)info.AllocationBase.ToInt64();
+      } else if(vtable<imageLow || vtable>=imageHigh) continue;
       uint objectBase=(uint)(start+offset+i);
       if(seen.Add(objectBase)) found.Add(new uint[]{objectBase,vtable});
      }
@@ -101,15 +112,20 @@ try {
             $tableEntities=@{}
             for($n=0;$n -lt 6;++$n){$e=U32 ($initialRoot+0x1d4+4*$n);if($e){$tableEntities[[long]$e]=$n}}
             $groups=[ordered]@{}
-            foreach($pair in [OwnedObjectScanner]::Scan($processHandle,[uint32]$actor,$imageLow,$imageHigh)) {
+            foreach($pair in [OwnedObjectScanner]::Scan($processHandle,[uint32]$actor,$imageLow,$imageHigh,[bool]$AnyHeader)) {
                 $base=[long]$pair[0];$key=Hex $pair[1]
-                if(!$groups.Contains($key)){$groups[$key]=[ordered]@{vtable=$key;count=0;objects=@()}}
+                if(!$groups.Contains($key)){$groups[$key]=[ordered]@{vtable=$(if($AnyHeader){"region $key"}else{$key});count=0;objects=@()}}
                 $motion=Try-Bytes ($base+0x9c) 8
                 $groups[$key].count++
                 $groups[$key].objects+=[ordered]@{address=(Hex $base)
                     fighterTableSlot=$(if($tableEntities.ContainsKey($base)){$tableEntities[$base]}else{$null})
                     animation=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,0))}else{'unreadable'})
                     previous=$(if($motion){Float-Value ([BitConverter]::ToSingle($motion,4))}else{'unreadable'})}
+            }
+            foreach($group in $groups.Values) {
+                $addresses=@($group.objects|ForEach-Object{[Convert]::ToInt64($_.address,16)}|Sort-Object)
+                $gaps=@(for($n=1;$n -lt $addresses.Count;++$n){$addresses[$n]-$addresses[$n-1]})
+                $group.minimumSpacing=$(if($gaps.Count){'0x{0:X}' -f ($gaps|Measure-Object -Minimum).Minimum}else{$null})
             }
             $fighters+=[ordered]@{slot=$slot;team=$(if($slot -lt 3){1}else{2});actor=(Hex $actor);groups=@($groups.Values)}
         }
@@ -127,6 +143,6 @@ try {
     [void][OwnedObjectScanner]::CloseHandle($processHandle)
     $directory=Split-Path -Parent $OutputPath;if($directory){New-Item -ItemType Directory -Force $directory | Out-Null}
     $report=[ordered]@{gameBuild=26588330;pid=$game.Id;root=(Hex $initialRoot);character=$Character;readOnly=$true
-        ownerOffset='0x330';endReason=$reason;observations=$observations.ToArray()}
+        ownerOffset='0x330';anyHeader=[bool]$AnyHeader;endReason=$reason;observations=$observations.ToArray()}
     $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $OutputPath -Encoding utf8
 }
