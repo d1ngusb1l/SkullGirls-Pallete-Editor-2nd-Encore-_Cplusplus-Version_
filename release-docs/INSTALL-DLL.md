@@ -15,6 +15,8 @@ Apply settings before saving. **Save Palette** saves colors and applied shader a
 
 In **Advanced → Overlay textures**, use **Add second texture** for two independent group assignments with shared lighting. Click **Apply overlays** before saving. **Shader settings → Assign overlay** stages a group's choice for the same Apply button. Each palette also supports one rainbow timing configuration and one conditional transformation trigger.
 
+**Advanced → Custom textures (this PC only)** is off by default. Turned on, it uses your own PNG or DDS images from a `custom-textures` folder beside the game in place of a palette's built-in line or trail texture. Saved and shared palettes keep the built-in texture, so other players see that. Turning the option off clears every custom texture choice. See `docs/CUSTOM-TEXTURES.md` in the source for the file rules.
+
 The **Sprite preview** can generate one local animation asset for the 18 playable characters. Click **Prepare combined sprite asset**, and select `characters-foits.gfs` in the local game's `data01` folder. The editor builds the asset itself; Python is not required. The generated `sprite-preview.bin` stays beside the game and is not included in this package; no game artwork is uploaded or distributed.
 
 Online palette sending, receiving, and the editor's Steam lobby/chat tools are disabled at build time (since 1.0.1). The DLL does not register those callbacks or link to Steam's API library. There is no setting to turn sharing back on. The game's own online play is unchanged. Palette assignments and auto-load remain local, and the Steam-dependent "only my side" option is unavailable.
