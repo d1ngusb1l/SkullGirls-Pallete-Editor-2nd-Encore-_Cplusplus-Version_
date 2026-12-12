@@ -47,7 +47,7 @@ Star Power and Hatred Install follow the recorded install flag (flag 25), and De
 follows flag 29. See
 "Install supers" in the investigation.
 | Ms. Fortune: Head (candidate) | Attached, Off (headless) |
-| Beowulf: Chairless (candidate) | No chair |
+| Beowulf: Chair (candidate) | Held, Away (chairless) |
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
 
