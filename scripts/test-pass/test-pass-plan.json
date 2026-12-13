@@ -574,6 +574,36 @@
           }
         }
       ]
+    },
+    "bigband-taunt-buff": {
+      "character": "BigBand",
+      "rules": [
+        {
+          "id": "taunt",
+          "name": "Test: Taunt buff",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "bigband/taunt-blockbuster",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "robofortune-taunt-buff": {
+      "character": "RoboFortune",
+      "rules": [
+        {
+          "id": "taunt",
+          "name": "Test: Taunt buff",
+          "color": "00FF00",
+          "predicate": {
+            "provider": "character-resource",
+            "resource": "robofortune/taunt-salvo",
+            "value": 1
+          }
+        }
+      ]
     }
   },
   "sessions": [
@@ -1237,17 +1267,17 @@
     "Other open threads: add their steps here when they land."
   ],
   "training": {
-    "Peacock": [
-      "peacock-taunt-buff",
-      "peacock-item-drop"
+    "BigBand": [
+      "bigband-taunt-buff",
+      "bigband-taunt-buff"
     ],
-    "Parasoul": [
-      "parasoul-tears",
-      "parasoul-tears"
+    "RoboFortune": [
+      "robofortune-taunt-buff",
+      "robofortune-taunt-buff"
     ],
     "Umbrella": [
-      "umbrella-overlay",
-      "umbrella-hunger-space"
+      "umbrella-hunger",
+      ""
     ]
   }
 }
