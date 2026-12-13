@@ -13,6 +13,8 @@ private:
 	inline static bool bDrawAll = true;
 	inline static bool bDrawAboutWindow = false;
 	inline static bool bDrawSimpleColorEdit = false;
+	// Off by default: players keep the keyboard for the game while the editor is open.
+	inline static int keyboardNavigation = -1; // -1 until read from settings
 #ifdef _DEBUG
 	inline static bool bDrawDevWindow = true;
 	inline static bool bDrawConsole = true;

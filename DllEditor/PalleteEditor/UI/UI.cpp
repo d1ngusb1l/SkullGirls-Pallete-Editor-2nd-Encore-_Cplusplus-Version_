@@ -66,7 +66,7 @@ bool UI::Initialize(HWND hwnd, IDirect3DDevice9* device)
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // Keyboard navigation is a user setting, applied each frame by Drawing::Draw.
     //io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
     io.ConfigDpiScaleFonts |= ImGuiConfigFlags_DpiEnableScaleFonts;
