@@ -138,3 +138,26 @@ Offline checks cover schema, redirect masks and the x86 decision across all
 64 fighter masks, preview states, native outcomes and a nonfighter. Live checks
 remain for the cache timing, identical-palette mirror matches, tag switches,
 natural supers, and the visual match to Annie in Training.
+
+### Capturing native Star Power
+
+In a validation build only, create an empty `annie-star-power.probe` beside
+the offline runner executable before starting it. Use Training with Annie
+in the first P1 slot and no editor effects on her palette. Keep Display
+super shadow off and use a different character for P2. Idle for three
+seconds, activate Star Power, then move, jump and attack from seconds
+3 through 9. Deactivate and wait three more seconds.
+
+After the first match frames the recorder watches P1 flag 25. It arms
+two-frame draw traces at baseline, activation, three points during the
+install, release, and after recovery. Timing uses rendered frames. Each
+JSON in `annie-probe/<session>/` has a pre-capture fighter sample, shader
+constants, draw geometry, texture identities and sampled gradient rows
+for managed 16x256 stage-one palettes. Each file caps draws at 512. These
+traces sample device state after draw wrappers restore it. Use an unstyled
+palette for native identification. A custom palette is a separate visual
+comparison. Keep captures local.
+
+The marker stays enabled across launches and can capture any supported
+match with Annie in slot zero. Remove the marker before the next launch
+to disable it. This diagnostic is for offline use only.
