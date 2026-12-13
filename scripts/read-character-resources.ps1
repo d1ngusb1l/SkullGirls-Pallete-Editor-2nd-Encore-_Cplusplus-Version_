@@ -47,7 +47,7 @@ $candidates=@{
     BigBand     =@{self=@();context=@{}}                                        # Lvl 1 Blockbuster extra hits; Taunt_End sets flags 25/68
     Cerebella   =@{self=@();context=@{}}                                        # next Lock n' Load cat chance
     Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
-    Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
+    Eliza       =@{self=@();context=@{}}                                        # DHC into Bite (flag 23)
     Marie       =@{self=@();context=@{}}                                        # bunny buff; Taunt_End sets flag 16, s.Taunt writes 0x9A-0x9D
 }
 $selected=$candidates[$Character]
