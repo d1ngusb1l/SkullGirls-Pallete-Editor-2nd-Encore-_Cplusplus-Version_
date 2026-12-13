@@ -115,6 +115,26 @@ move resets. It ignores the air jump counter (`0x7C`) and dash lockout
 cancel into an aerial normal, then land and jump again. Check a double
 jump alone on Peacock and compare the separate AIRDASH tag.
 
+## Double jump remaining
+
+Resources → Double jump remaining reads the fighter's kind-1 slot
+`0x7C` (+`0x1F0`). Zero means Spent and one means Unspent. This tracks
+the resource through animation changes. A move that consumes or restores
+the resource can also change the condition.
+
+The ReplayLab runner archive scan found `DoubleJump_ForReal` writes and
+an initial count of one for Cerebella, Peacock, Ms. Fortune, Valentine,
+Double, Squigly, Big Band, Fukua, Robo-Fortune and Marie. Some other
+fighters retain the script with a zero initial count. Umbrella and
+Black Dahlia have a nonzero initial count but lack that spend path.
+Robo-Fortune requires Det Mode flag 29 clear for both states.
+
+Training verification pending. On Peacock, spend each option separately
+and check the other counter. Follow a double jump with an aerial normal,
+then land and jump again to check the refresh. On Robo-Fortune, check
+that activating Det Mode disables both double-jump states and enables
+the air-dash conditions, then check the reverse on expiration.
+
 ## Valentine: loaded vial
 
 **Archive.** All on her root table, with flags resolving on `e` itself (no context bits):

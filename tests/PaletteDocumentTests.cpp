@@ -456,6 +456,28 @@ int main() {
             auto variable=[&](int id)->std::optional<float>{auto found=vars.find(id);if(found==vars.end())return std::nullopt;return found->second;};
             auto flag=[&](int bit)->std::optional<bool>{return flags.count(bit)>0;};
             std::set<std::string> dashRoster;
+            std::set<std::string> jumpRoster;
+            for(const auto& r:CharacterResources())if(std::string(r.id).ends_with("/double-jump")) {
+                jumpRoster.insert(r.character);
+                auto doc=multiple;doc.character=r.character;
+                doc.transformations={resourceRule("jump",r.id,0,{{1,2}})};
+                Require(Encode(DecodePal(EncodePal(doc)))==Encode(doc),"Double jump lost on reload.");
+                doc.character="Filia";Reject([&]{Encode(doc);},"Double jump accepted for Filia.");
+                const auto spent=ResourceCondition(r.id,0),fresh=ResourceCondition(r.id,1);
+                vars.clear();flags.clear();
+                Require(!EvaluateCondition(spent,variable,flag).has_value(),"Missing jump count matched.");
+                for(int remaining:{1,0,0,1}) {
+                    vars[0x7C]=float(remaining);vars[0x7D]=float(1-remaining);
+                    Require(EvaluateCondition(spent,variable,flag)==(remaining==0) &&
+                            EvaluateCondition(fresh,variable,flag)==(remaining==1),"Double jump spend or refresh failed.");
+                    if(std::string(r.character)=="RoboFortune") {
+                        flags.insert(29);
+                        Require(EvaluateCondition(spent,variable,flag)==false && EvaluateCondition(fresh,variable,flag)==false,"Jump during Det Mode.");
+                        flags.clear();
+                    }
+                }
+            }
+            Require(jumpRoster==std::set<std::string>{"Cerebella","Peacock","MsFortune","Valentine","Double","Squigly","BigBand","Fukua","RoboFortune","Marie"},"Double jump roster changed.");
             for(const auto& r:CharacterResources())if(std::string(r.id).find("/air-dash")!=std::string::npos) {
                 dashRoster.insert(r.character);
                 auto doc=multiple;doc.character=r.character;

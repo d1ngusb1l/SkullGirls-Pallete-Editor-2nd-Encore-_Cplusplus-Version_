@@ -55,6 +55,12 @@ int main(){try {
             const DWORD lower=Word(node+28),upper=Word(lower+28);
             Check(Word(lower+4)==0x7D && Word(upper+4)==0x7D && Word(lower+20)==0 && Word(upper+20)==0x3f800000,"Wrong spent dash bounds");
         }
+        dash.resourceId="robo-fortune/double-jump";
+        for(DWORD node:{TransformCondition(robo,dash),CombinedCondition(robo,dash,0,owner)}) {
+            Check(memory.at(node)==0x20 && Word(node+4)==0x41e80000 && memory.at(node+32)==0x12,"Double jump must require Det Mode off");
+            const DWORD lower=Word(node+28),upper=Word(lower+28);
+            Check(Word(lower+4)==0x7C && Word(upper+4)==0x7C && Word(lower+20)==0 && Word(upper+20)==0x3f800000,"Wrong spent jump bounds");
+        }
     }
     Character c;AppearanceContext context;Write(0x3000,Bytes(12));Bytes palette(4);Put(palette,0,context.palette);Write(context.actor+0x328,palette);Write(context.actor+0x330,{0});
     const auto original=Read(0x3000,12);

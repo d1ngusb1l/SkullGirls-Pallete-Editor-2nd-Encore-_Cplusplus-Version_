@@ -179,7 +179,8 @@ std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag 
         const auto resource=FindCharacterResource(c.resourceId);if(!resource)return std::nullopt;
         if(resource->requiredFlag>=0) {
             const auto enabled=flag(resource->requiredFlag);
-            if(!enabled || !*enabled)return enabled;
+            if(!enabled)return std::nullopt;
+            if(*enabled!=resource->requiredFlagSet)return false;
         }
         if(resource->encoding==ResourceEncoding::Flag)return flag(resource->variable+c.resourceValue-1);
         if(resource->encoding==ResourceEncoding::ComputedHelperCount) {

@@ -144,8 +144,8 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
         if(entities.size()!=1)return {};
         const DWORD entity=*entities.begin();int value=-1;std::string text;
         const int required=resource->requiredFlag;
-        if(required>=0 && !(Word(entity+0x2c4+4*(required/32))&(1u<<(required%32))))
-            return {HypeAvailability::Unavailable,-1,"Unavailable outside Det Mode."};
+        if(required>=0 && bool(Word(entity+0x2c4+4*(required/32))&(1u<<(required%32)))!=resource->requiredFlagSet)
+            return {HypeAvailability::Unavailable,-1,resource->requiredFlagSet?"Unavailable outside Det Mode.":"Unavailable during Det Mode."};
         if(resource->encoding==PaletteData::ResourceEncoding::Flag) {
             int set=0;
             for(const auto& entry:resource->values) {
@@ -288,9 +288,9 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
     if(settings.mode==TransformMode::Automatic && settings.activationTag.empty() && TransformTrigger(c)=="preview-only")
         throw std::runtime_error("Automatic activation is validated for Annie and Filia Color 30 only. Use a manual preview here.");
 }
-inline DWORD FlagConditionNode(int bit,DWORD next) {
+inline DWORD FlagConditionNode(int bit,DWORD next,bool set=true) {
     Bytes node(48);node[0]=0x20;float flag=(float)bit;memcpy(node.data()+4,&flag,4);
-    node[24]=1;Put(node,28,next);node[32]=0x15;
+    node[24]=1;Put(node,28,next);node[32]=set?0x15:0x12;
     const DWORD memory=Allocate(node.size());Write(memory,node);return memory;
 }
 inline DWORD TransformCondition(const Character& c,const TransformSettings& settings,int rangeIndex=0,DWORD contextGate=0) {
@@ -312,7 +312,7 @@ inline DWORD TransformCondition(const Character& c,const TransformSettings& sett
                 node[24]=1;Put(node,28,next);node[32]=static_cast<unsigned char>(it->opcode);
                 const DWORD memory=Allocate(node.size());Write(memory,node);next=memory;
             }
-            return resource.requiredFlag>=0?FlagConditionNode(resource.requiredFlag,next):next;
+            return resource.requiredFlag>=0?FlagConditionNode(resource.requiredFlag,next,resource.requiredFlagSet):next;
         }
         if(!contextGate)throw std::runtime_error("Missing computed resource gate.");
         return contextGate;
@@ -410,7 +410,7 @@ inline DWORD CombinedCondition(const Character& c,const TransformSettings& setti
                 std::vector<std::pair<int,float>> comparisons;
                 for(const auto& comparison:PaletteData::ResourceComparisons(resource,condition.resourceValue))comparisons.push_back({comparison.opcode,comparison.rhs});
                 next=ComparisonChain(resource.variable,comparisons,next);
-                if(resource.requiredFlag>=0)next=FlagConditionNode(resource.requiredFlag,next);
+                if(resource.requiredFlag>=0)next=FlagConditionNode(resource.requiredFlag,next,resource.requiredFlagSet);
             } else {
                 next=GateNode(next);installing.resourceGates.push_back({next+4,condition.resourceId,condition.resourceValue});
             }
