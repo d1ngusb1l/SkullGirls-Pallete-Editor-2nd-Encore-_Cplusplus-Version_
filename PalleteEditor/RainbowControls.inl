@@ -27,7 +27,7 @@ inline void ApplyRainbow(const Character& c) {
     rainbowStatus="Rainbow applied to this palette number.";
 }
 inline void DrawRainbow(const Character& c) {
-    if(!ImGui::CollapsingHeader("Rainbow")) return;
+    SectionUi::Section section("Rainbow"); if(!section) return;
     try {
         ImGui::TextWrapped("Animated hue cycling for selected groups. Larger hue steps cycle faster; larger frame intervals cycle slower.");
         ImGui::SliderInt("Hue step",&rainbowSpeed,1,255);

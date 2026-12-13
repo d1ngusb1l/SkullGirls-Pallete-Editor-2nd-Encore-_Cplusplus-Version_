@@ -794,7 +794,7 @@ std::string GroupEffects(const ColorGroup& group) {
 namespace {
 // Super-shadow trail: an effect on the afterimages only. Edits are staged until Apply.
 void DrawSuperShadow(const Character& c) {
-    if(!ImGui::CollapsingHeader("Super shadow trail"))return;
+    SectionUi::Section section("Super shadow trail");if(!section)return;
     static std::pair<int,int> key{-1,-1};
     static PaletteData::SuperShadow draft{"Space",1,0,0,0};
     static int groupCount=0;
@@ -865,7 +865,7 @@ void DrawSuperShadow(const Character& c) {
 }
 // Line effects: texture, rainbow, opacity and pulse on the fighter's line art. Staged until Apply.
 void DrawLineEffects(const Character& c) {
-    if(!ImGui::CollapsingHeader("Line effects"))return;
+    SectionUi::Section section("Line effects");if(!section)return;
     static std::pair<int,int> key{-1,-1};
     static std::string target,seenTarget;   // empty: base effect; otherwise a transformation rule ID
     static std::optional<PaletteData::LineEffects> seen;
@@ -995,7 +995,7 @@ void DrawCustomTextureChoice(const Character& c,LocalTextures::Target target,con
     ImGui::PopID();
 }
 void DrawCustomTextures(const Character& c) {
-    if(!ImGui::CollapsingHeader("Custom textures (this PC only)"))return;
+    SectionUi::Section section("Custom textures (this PC only)");if(!section)return;
     ImGui::TextWrapped("Use your own PNG or DDS images in place of a palette's built-in overlay, line or trail texture. "
         "Save Palette stores choices beside the .pal in a .pal.textures.json file. Keep the pair together. The .pal alone uses built-in textures.");
     bool enabled=LocalTextures::Enabled();
