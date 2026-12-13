@@ -72,6 +72,32 @@ int main() {
         corrupt=plain; corrupt[16]=0; corrupt[17]=corrupt[18]=corrupt[19]=0;
         Reject([&]{DecodePal(corrupt);},"Zero color-count legacy file accepted.");
         corrupt=plain; corrupt.push_back(1); Reject([&]{DecodePal(corrupt);},"Unknown legacy suffix silently ignored.");
+        {
+            // Early community files end after the colors: no line or super-shadow trailer.
+            // Shaped like a real 121-color Filia file (unused hue interval byte 0xFE, 502 bytes).
+            std::vector<unsigned char> early(16,0); const std::string name="Filia"; std::copy(name.begin(),name.end(),early.begin());
+            AppendWord(early,121); early.push_back(0); early.push_back(0xFE);
+            for(uint32_t i=1;i<121;i++) AppendWord(early,0xFF000000u|i*0x010203u);
+            Require(early.size()==502,"Early colors-only fixture has the wrong size.");
+            auto loaded=DecodePal(early);
+            Require(loaded.legacy && loaded.legacyKeepsLineAndShadows && loaded.character=="Filia" && loaded.colors.size()==121 &&
+                    loaded.colors[0]==0 && loaded.colors[120]==(0xFF000000u|120*0x010203u) && !loaded.rainbow,"Colors-only legacy palette was not loaded.");
+            Require(!DecodePal(plain).legacyKeepsLineAndShadows,"Complete legacy palette lost its line and shadow colors.");
+            auto partial=early; for(int i=0;i<8;i++) partial.push_back(0);
+            Reject([&]{DecodePal(partial);},"Partial line and shadow trailer accepted.");
+            partial=early; partial.pop_back(); Reject([&]{DecodePal(partial);},"Truncated colors-only palette accepted.");
+            // The same file written by a December 2025 build in Windows text mode.
+            auto withNewlines=early; withNewlines[22]=0x0A; withNewlines[23]=0x0D; withNewlines[24]=0x0A;
+            std::vector<unsigned char> textMode;
+            for(auto byte:withNewlines){ if(byte==0x0A) textMode.push_back(0x0D); textMode.push_back(byte); }
+            Require(textMode.size()==withNewlines.size()+(size_t)std::count(withNewlines.begin(),withNewlines.end(),0x0A) && textMode.size()>withNewlines.size()+1,
+                    "Text-mode fixture has the wrong size.");
+            auto restored=DecodePal(textMode);
+            Require(restored.legacyKeepsLineAndShadows && restored.colors==DecodePal(withNewlines).colors && restored.colors[1]==(0xFF000000u|0x0A0D0Au),
+                    "Text-mode colors-only palette was not restored.");
+            auto fullTextMode=plain; fullTextMode.insert(fullTextMode.begin()+30,{0x0D,0x0A});
+            Reject([&]{DecodePal(fullTextMode);},"Line-ending repair applied to a full legacy palette.");
+        }
         auto bad=json; bad["version"]=8; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
         bad=json; bad["colors"][1]=-1; Reject([&]{Decode(bad);},"Negative packed color accepted.");
         bad=json; bad["colors"][1]=4294967296ULL; Reject([&]{Decode(bad);},"Overflowing packed color accepted.");
