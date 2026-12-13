@@ -25,7 +25,7 @@
 # bands, lighting, tint and the unexplained bytes +84..+95), because the game's own
 # Hungern shaders appear to live there and a palette-applied overlay replaces them.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','Parasoul','Umbrella','BigBand','Cerebella','Peacock','Eliza')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','Parasoul','Umbrella','BigBand','Cerebella','Peacock','Eliza','Marie')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [switch]$Scan,
     [string]$OutputPath='',
@@ -55,6 +55,7 @@ $candidates=@{
     Cerebella   =@{self=@();context=@{}}                                        # next Lock n' Load cat chance
     Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
     Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
+    Marie       =@{self=@(0x95,0x98,0x9a,0x9b,0x9c,0x9d);context=@{}}           # bunny buff after taunt; archive leads 0x95/0x98/0x9a-0x9d, flag 16
 }
 $selected=$candidates[$Character]
 if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan
