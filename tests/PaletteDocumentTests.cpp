@@ -687,6 +687,24 @@ int main() {
             Require(BuildRedirectPlan({}, {},255,trails.transformations).empty(),"Normal preview emitted a trail.");
             rule.previewMode=2;
             Require(BuildRedirectPlan({}, {},255,trails.transformations).at(0).conditionRule==-1,"Forced trail still conditional.");
+            {
+                auto outlines=d;
+                auto& o=outlines.transformations[0];
+                o.links.clear();o.outline=true;o.previewMode=0;
+                const auto savedOutline=Encode(outlines);
+                Require(savedOutline["version"]==14 && DecodePal(EncodePal(outlines)).transformations[0].outline,"Outline-only round trip failed.");
+                auto old=savedOutline;old["version"]=13;
+                Reject([&]{Decode(old);},"Old schema accepted an outline.");
+                old=savedOutline;old["effects"]["transformations"][0]["outline"]="yes";
+                Reject([&]{Decode(old);},"Non-boolean outline accepted.");
+                auto outlinePlan=BuildRedirectPlan({}, {},255,outlines.transformations);
+                Require(outlinePlan.size()==1 && outlinePlan[0].outline && !outlinePlan[0].trail && !outlinePlan[0].bytes[8],"Expected one zero-shade outline record.");
+                o.trail=true;
+                outlinePlan=BuildRedirectPlan({}, {},255,outlines.transformations);
+                Require(outlinePlan.size()==1 && outlinePlan[0].outline && outlinePlan[0].trail,"Trail and outline should share one record.");
+                o.outline=false;o.trail=false;
+                Reject([&]{Encode(outlines);},"Rule with nothing to do accepted.");
+            }
             auto rainbow=d;rainbow.superShadow=SuperShadow{};rainbow.superShadow->rainbowTrail=true;
             Require(DecodePal(EncodePal(rainbow)).superShadow->rainbowTrail,"Rainbow trail round trip failed.");
         }
