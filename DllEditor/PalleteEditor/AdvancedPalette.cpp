@@ -840,6 +840,8 @@ void DrawSuperShadow(const Character& c) {
         ImGui::TextWrapped("%s",summary.c_str());
         const auto error=TrailShadowEffects::TextureError(applied->texture);
         if(!error.empty())ImGui::TextWrapped("Texture could not be loaded: %s",error.c_str());
+        if(TrailShadowEffects::SharedShadowConflict())
+            ImGui::TextWrapped("Two fighters have the same Shadow 1 and Shadow 2 colors but different trail effects, so neither trail is styled. Change a shadow color on one of them.");
         const auto local=LocalTextures::Binding(c.Char_Name,c.Current_Pallete_Num,LocalTextures::Target::Trail);
         if(!local.empty() && !applied->texture.empty())ImGui::TextDisabled("On this PC: custom texture %s (see Custom textures).",local.c_str());
     } else ImGui::TextDisabled("No trail effect on this palette.");

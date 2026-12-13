@@ -17,6 +17,9 @@ struct SlotInput {
 void Update(const std::array<SlotInput,6>& input);
 void Clear();
 void ReleaseDevice();
+// True while two fighters share both shadow colors but want different trail effects.
+// Trails are matched by shadow color, so neither of those trails is styled.
+bool SharedShadowConflict();
 // Last texture load error for a resource name, or empty.
 std::string TextureError(const std::string& name);
 }
