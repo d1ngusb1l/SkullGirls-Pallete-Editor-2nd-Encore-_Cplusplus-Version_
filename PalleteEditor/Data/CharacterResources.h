@@ -36,9 +36,41 @@ struct CharacterResource {
     // Misc: shown under the "Misc" trigger type instead of "Resources". Display grouping
     // only; it compiles and saves exactly like any other character resource.
     bool misc=false;
+    int requiredFlag=-1;
+    bool requiredFlagSet=true;
 };
 inline const std::vector<CharacterResource>& CharacterResources() {
+    // Only fighters whose root dash scripts spend kind-1 slot 0x7D.
+    // Initial values alone also match fighters without an air dash.
+    static const auto airDash=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Air dash remaining",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},
+            "Tracks the stored dash until it refreshes, even after the dash animation ends. Ignores temporary lockouts."};
+    };
+    static const auto doubleJump=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Double jump remaining",ResourceEncoding::Count,0x7C,1,
+            {{0,"Spent"},{1,"Unspent"}},"Tracks the stored double jump until it refreshes, independently of air dash."};
+    };
     static const std::vector<CharacterResource> resources={
+        airDash("filia/air-dash","Filia"),
+        airDash("peacock/air-dash","Peacock"),
+        airDash("ms-fortune/air-dash","MsFortune"),
+        airDash("valentine/air-dash","Valentine"),
+        airDash("eliza/air-dash","Eliza"),
+        {"robo-fortune/air-dash","RoboFortune","Air dash remaining (Det Mode)",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode. Tracks the stored dash after the animation ends.",false,29},
+        airDash("annie/air-dash","Annie"),
+        doubleJump("cerebella/double-jump","Cerebella"),
+        doubleJump("peacock/double-jump","Peacock"),
+        doubleJump("ms-fortune/double-jump","MsFortune"),
+        doubleJump("valentine/double-jump","Valentine"),
+        doubleJump("double/double-jump","Double"),
+        doubleJump("squigly/double-jump","Squigly"),
+        doubleJump("big-band/double-jump","BigBand"),
+        doubleJump("fukua/double-jump","Fukua"),
+        {"robo-fortune/double-jump","RoboFortune","Double jump remaining (outside Det Mode)",ResourceEncoding::Count,0x7C,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode to be off.",false,29,false},
+        doubleJump("marie/double-jump","Marie"),
         {"valentine/loaded-vial","Valentine","Loaded vial",ResourceEncoding::Flag,23,0,
             {{1,"Vial A (purple)"},{2,"Vial B (green)"},{3,"Vial C (orange)"}},
             "Most recently loaded vial type. Cleared when the syringe is thrown and by the poison counter super."},
