@@ -34,9 +34,9 @@ The sprite viewer simulates fills as extra bands after the real ones.
 - Without fills the draw hook exits immediately. With fills, slot data and
   texture identities use fixed storage. The render hook performs no file I/O.
 - Palette switches and assignment changes invalidate cached inputs. The DLL
-  checks live colors and managed texture contents every 100 ms because the
-  game can rebuild a texture in place. A rebuild may briefly show through
-  until the next check. Only changed palette inputs rebuild gradients.
+  checks live colors and texture ownership every 100 ms. Only changed inputs
+  rebuild gradients. Once per presented frame per owned texture, the first
+  draw compares the spare rows against the cached RGB and live source alpha.
 - Texture ownership requires a match on at least 90% of nonempty band rows.
   A write lock is taken only for a missing or stale fill. The spare row
   inherits the source group's alpha and lighting bits.
@@ -69,15 +69,24 @@ recorded s1 row 255 as `7f00ff00` and repeated s2 row 2 transitions between
 `00000000` and `00ffff00`. This confirms the native updater accepts row 255
 beyond Parasoul's 47 bands.
 
-After that check the renderer changed to fixed storage and periodic validation.
-Run `g++ -std=c++20 tests/ColorFillTextureTests.cpp -o build/fill-test.exe`
+A follow-up Training run caught flicker when spare-row checks were throttled
+to 100 ms. The trace showed 270 green-to-black resets in 30 seconds. The game
+can replace the row on the very next frame, so only ownership checks remain
+throttled in the draw hook. A reset can require a repair every frame.
+
+The corrected 30-second Training run recorded 17 attack-to-idle cycles and
+4,960 observed draws with the expected green and source alpha. All 1,781
+frame checks found a black reset and verified the repair. The player confirmed
+steady green only during attacks. Unchanged frames are covered by the portable
+test because the game reset the row on every checked frame in this match.
+
+Run g++ -std=c++20 tests/ColorFillTextureTests.cpp -o build/fill-test.exe`
 and run the resulting binary to test the draw hook with padded rows, unchanged
 frames, a texture rebuild, device reset, alpha changes and an ownership mismatch.
 
 ## Remaining in-game checks
 
-- Repeat the attack check with the optimized build and change a color while
-  the rule is active. Check for visible delay after a texture rebuild.
+- Change a color in the editor while the rule is active.
 - Check partial shades, save/load, tag-out and return, mirror matches,
   a new match and a display-mode change.
 - Check line effects linked to a fill-only rule.

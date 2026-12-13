@@ -55,18 +55,29 @@ int main(){
     assert(t.pixels[255][16]==0 && t.pixels[2][0]==0x7f123456);
     for(int i=0;i<90;++i){++ticks;Prepare(&device);}
     assert(t.reads==1 && t.writes==1);
-    ticks+=100;Prepare(&device);
+    ticks+=100;EndFrame();Prepare(&device);
     assert(t.reads==2 && t.writes==1);
-    t.pixels[255].fill(0);
-    ticks+=100;Prepare(&device);
+    // Training rewrites the spare row one frame later, before the ownership timeout.
+    t.pixels[255].fill(0xff000000);
+    ticks+=16;EndFrame();Prepare(&device);
     assert(t.writes==2 && t.pixels[255][15]==0x7f00ff00);
     t.pixels[2][0]=0xff123456;
     ReleaseDevice();Prepare(&device);
     assert(t.writes==3 && t.pixels[255][0]==0xff00ff00);
     t.pixels[1].fill(0);t.pixels[255].fill(0);
-    ticks+=100;Prepare(&device);
+    ticks+=100;EndFrame();Prepare(&device);
     assert(t.writes==3);
+    t.pixels[1].fill(0x7f123456);
+    ticks+=100;
+    for(int i=0;i<60;++i){
+        ticks+=16;EndFrame();
+        if(i%2==0)t.pixels[255].fill(0xff000000);
+        const int before=t.reads;
+        for(int draw=0;draw<5;++draw)Prepare(&device);
+        assert(t.reads==before+1 && t.writes==4+i/2);
+        assert(t.pixels[255][0]==0xff00ff00);
+    }
     Clear();Prepare(&device);
-    assert(!SpareRow(255) && t.writes==3);
+    assert(!SpareRow(255) && t.writes==33);
 }
 

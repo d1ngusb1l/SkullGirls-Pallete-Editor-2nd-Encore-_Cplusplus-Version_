@@ -2,7 +2,7 @@
 // Keeps each fighter's color-fill rows painted in its palette texture (s1, 16 x 256, managed).
 //
 // A fixed cache bounds draw work. Managed textures can be rewritten directly by the
-// game, so revalidate periodically even when editor inputs have not changed.
+// game every frame. Throttle ownership scans, never the painted-row check.
 #include <algorithm>
 #include "ColorFills.h"
 
@@ -13,9 +13,10 @@ namespace detail {
 inline std::array<SlotInput,6> slots;
 inline bool anyRows=false;
 inline std::array<bool,256> spareRows{};
-struct TextureState {IDirect3DBaseTexture9* key=nullptr;ULONGLONG nextCheck=0;};
+struct TextureState {IDirect3DBaseTexture9* key=nullptr;ULONGLONG nextCheck=0,frame=0;int slot=-1;};
 inline std::array<TextureState,64> textures{};
 inline size_t replaceIndex=0;
+inline ULONGLONG frame=1;
 inline IDirect3DTexture9* PaletteTexture(IDirect3DBaseTexture9* base) {
     if(!base || base->GetType()!=D3DRTYPE_TEXTURE)return nullptr;
     auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
@@ -81,6 +82,8 @@ void Clear() {
 
 bool SpareRow(int row) {return row>=0 && row<256 && detail::spareRows[row];}
 
+inline void EndFrame(){++detail::frame;}
+
 void ReleaseDevice() {detail::textures={};}
 
 // Before each draw: make sure the bound palette texture's spare rows hold its slot's fills.
@@ -89,20 +92,25 @@ inline void Prepare(IDirect3DDevice9* device) {
     if(!anyRows)return;
     ComPtr<IDirect3DBaseTexture9> base;
     if(FAILED(device->GetTexture(1,base.GetAddressOf())) || !base)return;
-    const auto now=GetTickCount64();
-    auto* state=static_cast<TextureState*>(nullptr);
+    TextureState* state=nullptr;
     for(auto& entry:textures)if(entry.key==base.Get()){state=&entry;break;}
-    if(state && now<state->nextCheck)return;
-    if(!state)state=&textures[replaceIndex++%textures.size()];
-    *state={base.Get(),now+100};
+    if(state && state->frame==frame)return;
+    if(!state){
+        state=&textures[replaceIndex++%textures.size()];
+        *state={base.Get()};
+    }
+    state->frame=frame;
+    const auto now=GetTickCount64();
+    const bool recheck=now>=state->nextCheck;
+    if(!recheck && state->slot<0)return;
     IDirect3DTexture9* texture=PaletteTexture(base.Get());
-    if(!texture)return;
-    int slot=-1;
+    if(!texture){state->slot=-1;state->nextCheck=now+100;return;}
+    int slot=state->slot;
     D3DLOCKED_RECT lock{};
     if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_READONLY)))return;
     bool paint=false;
     if(lock.pBits && lock.Pitch>=64) {
-        slot=Resolve(lock);
+        if(recheck){state->slot=slot=Resolve(lock);state->nextCheck=now+100;}
         paint=slot>=0 && !Painted(lock,slots[slot].rows);
     }
     texture->UnlockRect(0);
