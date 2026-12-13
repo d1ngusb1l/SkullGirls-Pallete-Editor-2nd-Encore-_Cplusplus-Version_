@@ -150,6 +150,7 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
     try {
         Bytes colors(4*data.colorCount); memcpy(colors.data(),document.colors.data(),colors.size());
         Bytes lineBytes(4),shadowBytes(8); Put(lineBytes,0,document.lineColor); Put(shadowBytes,0,document.shadow1); Put(shadowBytes,4,document.shadow2);
+        if(document.legacyKeepsLineAndShadows) { lineBytes=rollback.at(line); shadowBytes=rollback.at(shadow); }
         AppearanceTransaction(owner,[&]() {
             Write(data.colors,colors); Write(line,lineBytes); Write(shadow,shadowBytes);
             // Loaded alpha becomes part of the saved colors, rather than an

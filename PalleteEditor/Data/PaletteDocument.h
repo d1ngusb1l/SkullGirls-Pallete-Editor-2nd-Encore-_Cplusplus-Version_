@@ -117,6 +117,9 @@ struct Document {
     std::optional<SuperShadow> superShadow;
     std::optional<LineEffects> lineEffects;
     bool legacy=false;
+    // Early community .pal files stop after the colors, without the line and
+    // super-shadow trailer. Loading them keeps the live line and shadow colors.
+    bool legacyKeepsLineAndShadows=false;
     int legacyHueSpeed=0,legacyHueInterval=0;
 };
 inline int Integer(const Json& j,int low,int high,const char* name) {
@@ -472,11 +475,14 @@ inline Document DecodeLegacyPrefix(const std::vector<unsigned char>& bytes) {
     if(end==bytes.begin()+16 || end==bytes.begin()) throw std::runtime_error("Invalid legacy character identifier.");
     Document d; d.legacy=true; d.character=std::string(bytes.begin(),end);
     uint32_t count=LittleEndian(bytes,16);
-    if(count<1 || count>4096 || bytes.size()<22+4*(size_t)(count-1)+12) throw std::runtime_error("Legacy palette size or color count is invalid.");
+    const size_t colorsEnd=count<1 || count>4096?0:22+4*(size_t)(count-1);
+    const bool colorsOnly=colorsEnd && bytes.size()==colorsEnd;
+    if(!colorsEnd || (!colorsOnly && bytes.size()<colorsEnd+12)) throw std::runtime_error("Legacy palette size or color count is invalid.");
     d.legacyHueSpeed=bytes[20]; d.legacyHueInterval=bytes[21];
     if(d.legacyHueSpeed && !d.legacyHueInterval) throw std::runtime_error("Legacy rainbow has an invalid interval.");
     d.colors.push_back(0); size_t offset=22;
     for(uint32_t color=1;color<count;color++,offset+=4) d.colors.push_back(LittleEndian(bytes,offset));
+    if(colorsOnly) { d.legacyKeepsLineAndShadows=true; return d; }
     d.lineColor=LittleEndian(bytes,offset); d.shadow1=LittleEndian(bytes,offset+4); d.shadow2=LittleEndian(bytes,offset+8);
     return d;
 }
@@ -502,7 +508,7 @@ inline std::vector<unsigned char> EncodePal(const Document& d,bool colorsOnly=fa
 }
 inline Document DecodePal(const std::vector<unsigned char>& bytes) {
     auto legacy=DecodeLegacyPrefix(bytes); size_t prefix=22+4*(legacy.colors.size()-1)+12;
-    if(bytes.size()==prefix) return legacy;
+    if(legacy.legacyKeepsLineAndShadows || bytes.size()==prefix) return legacy;
     const unsigned char marker[]={'S','G','P','E','F','X','1',0};
     if(bytes.size()<prefix+12 || !std::equal(std::begin(marker),std::end(marker),bytes.begin()+prefix))
         throw std::runtime_error("Unsupported or damaged .pal extension.");
