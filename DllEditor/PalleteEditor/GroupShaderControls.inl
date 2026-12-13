@@ -81,7 +81,7 @@ void DrawGroup(const ColorGroup& group) {
                 }
                 ImGui::TreePop();
             }
-            ImGui::SeparatorText("Transformation rules");
+            SectionUi::Title("Transformation rules");
             ImGui::BeginDisabled(Busy());
             OverlayEditor::DrawTransformationEditor(c,bands);
             ImGui::EndDisabled();

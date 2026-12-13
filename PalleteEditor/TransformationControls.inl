@@ -319,7 +319,7 @@ inline void ApplyPick(TransformSettings& rule,const RuleEditor::Option& option) 
     ruleNotice=error;
 }
 inline void DrawWhen(const Character& c,const AppearanceContext& data,TransformSettings& rule) {
-    ImGui::SeparatorText("When");
+    SectionUi::Title("When");
     rulePickerId=ImGui::GetID("Choose condition");
     int mode=rule.toggle?1:0;
     if(ImGui::RadioButton("While these hold",&mode,0) && rule.toggle){RuleEditor::SetToggle(rule,false);rule.mode=TransformMode::Automatic;ruleNotice.clear();}
@@ -348,7 +348,7 @@ inline void DrawSwatches(const std::vector<uint32_t>& colors) {
     if(colors.size()>8){ImGui::SameLine(0,4);ImGui::TextDisabled("+%d",(int)colors.size()-8);}
 }
 inline void DrawThen(const Character& c,const AppearanceContext& data,TransformSettings& rule,const std::set<int>& sourceBands) {
-    ImGui::SeparatorText("Then");
+    SectionUi::Title("Then");
     const auto groups=RuleEditor::ChangedGroups(rule);
     auto inScope=[&](int band){return sourceBands.empty() || sourceBands.count(band)!=0;};
     int erase=-1,shown=0;
@@ -530,5 +530,5 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
     } catch(const std::exception& e){transformStatus=e.what();ImGui::TextWrapped("%s",transformStatus.c_str());}
 }
 inline void DrawTransformation(const Character& c) {
-    if(ImGui::CollapsingHeader("Transformation rules"))DrawTransformationEditor(c);
+    SectionUi::Section section("Transformation rules");if(section)DrawTransformationEditor(c);
 }

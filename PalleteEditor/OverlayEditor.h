@@ -30,6 +30,7 @@
 #include "Data/ResourceGateService.h"
 #include "Data/MiscConditions.h"
 #include "Data/RuleEditorModel.h"
+#include "SectionHeader.h"
 
 // Phase 1 overlay prototype. Native layouts are guarded to the researched build.
 namespace OverlayEditor {

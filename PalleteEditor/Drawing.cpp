@@ -153,7 +153,7 @@ void Drawing::Draw()
 							};
 							ImGui::Separator();
 
-							if (ImGui::CollapsingHeader("Advanced")) {
+							if (SectionUi::Section advanced("Advanced"); advanced) {
 								ImGui::TextWrapped("Apply effect changes before saving the palette.");
 								PalEdit::DrawAdvanced();
 							}
