@@ -127,7 +127,7 @@ std::optional<int> HeldChargeLevel(const std::array<uintptr_t,6>& fighters,uintp
         if(!readFloat(slot+4*kind.levelVariable,stored) || !readFloat(slot+4*kind.rampVariable,ramp))return std::nullopt;
         const auto value=WholeFloat(stored,0,static_cast<float>(kind.maxStoredLevel));
         if(!value || !std::isfinite(ramp) || ramp<0 || ramp>1.1f)continue;                     // not a charge object
-        level=std::max(level,*value+1);
+        level=(std::max)(level,*value+1);
     }
     return level;
 }

@@ -16,13 +16,14 @@ struct TransformSettings {
     std::vector<PaletteData::Condition> conditions; // also required at the same time (schema 9)
     std::optional<PaletteData::Toggle> toggle;      // latched start/stop, evaluated by the DLL (schema 9)
     std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
+    std::map<int,int> fillShaders;
     PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
