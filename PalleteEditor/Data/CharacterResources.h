@@ -14,7 +14,8 @@ namespace PaletteData {
 //   selects bit variable+value-1. Compiles to "flag != 0" (0x15), the shape of the
 //   live-validated Filia Color 30 trigger.
 // Count: kind-1 float at entity+4*variable holds an integer; value v compiles to
-//   ">= v*scale AND < (v+1)*scale" (0x13 then 0x10, as Beowulf Hype).
+//   ">= v*scale AND < v*scale+|scale|" (0x13 then 0x10, as Beowulf Hype). A scale of -1
+//   reads a variable that counts down (Beowulf's chair: 0 held, -1 away) as value 0/1.
 // ComputedDigit: kind-1 float holds C*1000000 + six chamber digits. "Next round" is the
 //   last digit, which native comparisons cannot isolate; the DLL computes it at the
 //   appearance evaluator entry and writes a 1/0 gate into a node it owns.
@@ -29,7 +30,7 @@ struct CharacterResource {
     const char* label;
     ResourceEncoding encoding;
     int variable;     // flag base bit, or kind-1 variable ID
-    float scale;      // Count only
+    float scale;      // Count only; negative for a variable that counts down
     std::vector<ResourceValue> values;
     const char* note;
     // Misc: shown under the "Misc" trigger type instead of "Resources". Display grouping
@@ -56,6 +57,32 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"black-dahlia/next-round","BlackDahlia","Next round in chamber",ResourceEncoding::ComputedDigit,0x63,0,
             {{1,"Regular"},{2,"Buckshot"},{3,"Laser"},{4,"Fire"},{5,"Ice"},{6,"Electric"}},
             "Type of the round fired next. Computed by the DLL each time the game evaluates this palette; false when empty."},
+        // Install supers (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers").
+        // Annie: flag 25 is set for the whole install (flag 14 covers only the activation move).
+        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,25,0,
+            {{1,"Active"}},
+            "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
+        // Painwheel: the same flag 25 (flag 24 from the archive was never set in game).
+        {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,25,0,
+            {{1,"Active"}},
+            "While the Hatred Install is active, including through a tag out."},
+        // Robo-Fortune: Lvl 3 Det Mode is flag 29 (flag 30 marks the detonation for one tick).
+        {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
+            {{1,"Active"}},
+            "While Det Mode is active. Ends when she detonates."},
+        // Found by Training traces and checked in game (Dec 2026); see the investigation document.
+        {"ms-fortune/headless","MsFortune","Head",ResourceEncoding::Count,0x8B,1,
+            {{0,"Attached"},{1,"Off (headless)"}},
+            "While the head is off: from the head throw until it reattaches. Kept through tag out and in; a tag-in can also start headless."},
+        {"beowulf/chairless","Beowulf","Chair",ResourceEncoding::Count,0x8B,-1,
+            {{0,"Held"},{1,"Away (chairless)"}},
+            "While the chair is away: from the throw until the catch or the end of a recall."},
+        {"robo-fortune/heads","RoboFortune","Heads available",ResourceEncoding::Count,0x6A,1,
+            {{0,"No heads"},{1,"1 head"},{2,"2 heads"},{3,"3 heads"},{4,"4 heads"}},
+            "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time."},
+        {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
+            {{1,"Empowered"}},
+            "Set by Empower."},
         {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
             {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
             "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
@@ -90,20 +117,21 @@ inline std::string ResourceRuleLabel(const std::string& id,int value) {
 // Validated reading of a sample. Nullopt means unavailable: non-finite, fractional,
 // negative or outside the researched domain. Never reported as "inactive".
 inline std::optional<int> ResourceCountValue(const CharacterResource& resource,float sample) {
-    if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || sample<0 || std::floor(sample)!=sample)return std::nullopt;
+    if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || std::floor(sample)!=sample)return std::nullopt;
     if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
-        if(sample>64)return std::nullopt;
+        if(sample<0 || sample>64)return std::nullopt;
         const int count=static_cast<int>(sample);
         return FindResourceValue(resource,count)?std::optional<int>(count):std::nullopt;
     }
     if(resource.encoding==ResourceEncoding::ComputedDigit) {
+        if(sample<0)return std::nullopt;
         if(sample>=7000000)return std::nullopt;
         const long whole=static_cast<long>(sample);const int count=static_cast<int>(whole/1000000),digit=static_cast<int>(whole%10);
         if(!count)return 0;                       // empty: no next round
         return digit>=1 && digit<=6?std::optional<int>(digit):std::nullopt;
     }
-    const float level=sample/resource.scale;
-    if(std::floor(level)!=level && resource.scale==1)return std::nullopt;
+    const float level=sample/resource.scale+0.f;  // +0 turns -0 into 0
+    if(level<0 || (std::floor(level)!=level && std::fabs(resource.scale)==1))return std::nullopt;
     const int value=static_cast<int>(std::floor(level));
     return FindResourceValue(resource,value)?std::optional<int>(value):std::nullopt;
 }
@@ -118,6 +146,6 @@ struct ResourceComparison { int opcode; float rhs; };
 // Native comparisons for a Count resource value: lower bound then exclusive upper bound.
 inline std::vector<ResourceComparison> ResourceComparisons(const CharacterResource& resource,int value) {
     if(resource.encoding!=ResourceEncoding::Count || !FindResourceValue(resource,value))throw std::runtime_error("Unsupported resource comparison.");
-    return {{0x13,value*resource.scale},{0x10,(value+1)*resource.scale}};
+    return {{0x13,value*resource.scale},{0x10,value*resource.scale+std::fabs(resource.scale)}};
 }
 }

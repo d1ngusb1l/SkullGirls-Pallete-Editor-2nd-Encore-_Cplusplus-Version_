@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, Parasoul; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune, Parasoul; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -365,6 +365,171 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Install supers
+
+Requested: a rule that is active while a character's install super lasts. Installs
+outlive their activation move, so whole-move triggers cannot express them; they need a
+persistent state, like the resources above.
+
+| Character | Install | Archive lead | Catalog entry |
+| --- | --- | --- | --- |
+| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 25 ≠ 0 (runtime, below) |
+| Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 25 ≠ 0 (runtime, below) |
+| Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | `robofortune/det-mode`, flag 29 ≠ 0 (runtime, below) |
+
+**Hypothesis.** The activation move sets the flag on the fighter's own entity and it
+stays set until the install ends (timer, deactivate move, or being hit out of it). Flags
+0, 5, 12 and 13 are generic for most characters, so a candidate must be shown
+not to toggle during ordinary moves. The entries ship
+in a draft change so that the in-game readout (Transformation rules shows
+"Star Power: Available: … is Active/none") can be used as a second check.
+
+### Annie runtime evidence (test-pass recorder, 2026-12-10)
+
+Steps A2/A3, Annie's own entity, per-tick deltas at about 30 Hz.
+
+| Observation | Flag 14 | Flag 25 | `0x63` |
+| --- | --- | --- | --- |
+| Baseline | 0 | 0 | 0 |
+| `s.StarPower` (animation 237) starts | 1, clears about 2.5 s later | 0 | 0 |
+| About 1.4 s after activation | | 1 (one tick after `0x63`) | 100 |
+| During the install | 0 | 1 | counts down about 2.86/s (about 35 s) |
+| `s.StarPowerDeactivate` (animation 238) | | 0 on the same tick `0x63` reaches 0 | 0 |
+| Player-2 Annie (slot 3), idle | unchanged | unchanged | unchanged |
+| Step A4: player-2 Annie activates, timer runs out | on 20.4–22.8 s | on 21.9–57.9 s (about 36 s) | 100 at 21.9 s, 0 at 57.9 s |
+| Step A4: player-1 Annie, idle after an earlier install | **stuck on** for the whole step | 0 | 0 |
+
+Flag 14 starts with the activation move and can stay set after the install ends, so it
+is not usable; the install is flag 25, with `0x63` as its timer, in both mirror directions.
+Bit 26 of the same word toggles every frame and is unrelated. Also held through the
+install: `0x8F` = 64, `0x9A`/`0x9B`/`0x9C` = 253/143/61 (likely a tint colour), `0xAC` = 1.
+Not yet captured: tag out during the install.
+
+### Painwheel runtime evidence (test-pass recorder step A5)
+
+Player-1 Painwheel, two installs, each starting with animation 231.
+
+- Flag 24 (the archive lead) was never set.
+- Flag 25 was on 13.3–27.1 s and 34.6–51.3 s, one span per install. During the second
+  install the maintainer tagged out and back in; flag 25 held until the install ended.
+- Own `0x8F` goes 0 → 64 at activation and back to 0 at each end, exactly as for Annie
+  in step A4. Flag 25 with `0x8F` = 64 looks like a shared "install active" marker.
+- `0x4C` is nonzero only during installs but not constant; `0x63` is unrelated here.
+  Flag 78 was on 25.9–27.1 s, just before the first end (likely the end animation).
+- Step A6 (player-2 Painwheel only, slot 4) matches: flag 25 on 8.2–21.9 s and 27.2–39.9 s,
+  animation 231 at each start, `0x8F` 0 → 64 → 0; player 1's Painwheel unchanged.
+
+### Robo-Fortune runtime evidence (test-pass recorder, end of A6 and A7)
+
+Player-1 Robo-Fortune (slot 2).
+
+- Det Mode starts during animation 195: flag 29 sets, own `0x8F` 0 → 64, `0x4C` 0 → 2,
+  `0x4B` 0 → 2.02.
+- It stays on through the start of A7 (flag 29, `0x8F` = 64, `0x6A` = 4). Flag 30 sets at
+  1.7 s; at 1.8 s flags 29 and 30 clear together and `0x8F` returns to 0. Animations
+  199 → 200 → 201 (1.8–3.8 s) are the explosion.
+- After it: `0x3B` 0 → 2 → 3, `0x3E` 1 → 2, `0xB0` 15225 → 360 → 0, `0x6A` 3 → 2.
+- Player-2 Robo-Fortune (slot 5) unchanged.
+
+Det Mode is flag 29 for its whole duration; flag 30 is a one-tick detonation marker, and
+flag 25 is not involved. `0x8F` = 64 is common to all three installs. Not captured: Det
+Mode ending without a detonation, a tag out during it, and the player-2 direction.
+
+### In-game validation (2026-12-12)
+
+Training, build 26588330, DLL built from a branch containing these entries. Each rule
+recolored for the whole install: Star Power until its timer ran out, Hatred Install for its
+full duration, and Det Mode until it ended without a detonation.
+
+**Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
+`RoboFortune`; flag words cover bits 0–127):
+
+1. Idle baseline, then normals and specials without the install: candidate bit stays 0.
+2. Activate the install: the bit goes to 1 when the install starts.
+3. Keep acting (normals, specials, getting hit, blocking) during the install: bit stays 1.
+4. End it each available way (timer runs out; Annie's deactivate; KO; tag out if allowed):
+   the bit returns to 0 at the end and not earlier.
+5. Mirror match, player 2 activates alone: only that fighter's bit changes.
+
+Keep an entry only while runs 1–5 match; otherwise correct the
+bit in `PalleteEditor/Data/CharacterResources.h` from the trace.
+## Requested states without archive leads (awaiting captures)
+
+Requested: rules for Ms. Fortune headless, Beowulf without his chair, Robo-Fortune's head
+drone count and Black Dahlia's empower. The move catalog only shows move-scoped names
+(`s.HK_Headless`, `c.HK_NoChair`/`s.Pick_Up_Chair`/`s.Chair_Recall`, `c.HK_Until3Heads`,
+`s.Empower`/`Empower_Success`/`s.HP_Empowered`); the persistent state behind each is not
+decoded from the archive. Headless and chairless now have candidate entries from replay
+correlation (below); empower and head drones have none.
+
+| Request | Leads | Ownership risk |
+| --- | --- | --- |
+| Ms. Fortune headless | `s.HK_Headless`, `c.HP_Headless_Assist`; the survey found no persistent variable | The head is a helper; the fighter may still keep a flag |
+| Beowulf chairless | `c.HK_NoChair*`, `j.HP_NoChair*`, `s.ChairToss_*`, `s.Chair_Recall*`, `s.Pick_Up_Chair*` | The chair is a child entity with its own variables (its `0x64` is not Hype) |
+| Robo-Fortune head drones | `c.HK_Until3Heads*`; child `Head_*` | Heads are helpers; the cap of 3 suggests a counter on the fighter |
+| Black Dahlia empower | `s.Empower`, `Empower_Success`, `s.HP/c.HP_Empowered`, `s.ThrowEmpowered` | Choosing the empowered variant suggests a fighter flag or variable |
+
+**Sampler runs** (`read-character-resources.ps1 -Scan`, flag words bits 0–127 and own
+variables `0x34`–`0xB0`), each 20–40 seconds in Training, mirror match:
+
+1. Ms. Fortune: idle, lose the head (`s.HK_Headless` throw), act headless, pick it back up;
+   then player 2 alone.
+2. Beowulf: idle with chair, throw the chair, act chairless, pick it up; throw again, recall;
+   then player 2 alone.
+3. Robo-Fortune: idle, place heads one at a time up to 3, let them detonate or expire;
+   then player 2 alone.
+4. Black Dahlia: idle, empower, use an empowered move, empower again and wait; then player 2.
+
+**Replayed-round leads** (combined test pass, replay log correlation, Dec 2026). These are
+correlations, not controlled captures:
+
+| Request | Lead | Alignment | Catalog |
+| --- | --- | --- | --- |
+| Ms. Fortune headless | flag 20 sets and `0x8B` goes 0 → 1 at the head spike (anim 167) | 100% at the spike; pick-up/recall never occurred in the logs | `ms-fortune/headless`, flag 20 ≠ 0 (candidate) |
+| Beowulf chairless | flag 21 sets at each toss (191–198), clears at recall | 78%; `0x8B` toggles -1/0 around pick-ups (56%) | `beowulf/chairless`, flag 21 ≠ 0 (candidate) |
+| Black Dahlia empower | during 205–208: `0x6F` 0 → 1 → 2 → 0, `0x72` → 3, flag 21 on about 1.3 s | See live traces below | see below |
+| Robo-Fortune heads | none | | see live traces below |
+
+`0x47`/`0x48` pulse during every super for every character and `0x86` latches after the
+first super: these are generic, not resources. The scan captures above must still show
+flag 20 and flag 21 clearing at the pick-up/recall and staying put through hits, tags and
+assists before the candidates are promoted.
+
+**Live Training traces** (combined test DLL, Dec 12 2026):
+
+| Request | Finding | Catalog |
+| --- | --- | --- |
+| Robo-Fortune heads | `0x6A` = heads available: starts at 4, -1 per Launch Headrone (anim 125), refills over time; 20 of 24 changes at launches. Flag 23 pulses per launch; flag 32 holds about 10 s after launches | `robo-fortune/heads`, Count `0x6A` 0–4 (candidate) |
+| Ms. Fortune headless | flag 20 sets at head-off (anim 467) and clears on tag-in (anim 466); toggles briefly during anims 160/163/164. `0x8B` is a 0.6 s pulse | kept as candidate; may mean "head away" rather than headless |
+| Beowulf chairless | flag 21 sets about 2.5 s after a toss and clears on anim 197 (recall); `0x8B` also flips around unrelated anims | kept as candidate |
+| Black Dahlia empower | flag 21 sets at Empower (anim 207) and stays to the end of the trace; `0x6F`/`0x72` are move scratch | `black-dahlia/empowered`, flag 21 ≠ 0 (candidate) |
+
+**In-game rule checks (Dec 12 2026):** `robo-fortune/heads` and `black-dahlia/empowered`
+pass. `ms-fortune/headless` on flag 20 **failed**: the flag is 0 only during the recall
+(anims 160–162) and at tag-in, and 1 with the head both off and on. A 10 ms trace of six
+throws shows `0x8B` = 1 from the throw (anim 164) to the reattach (anim 163) and 0 otherwise
+(`0x6C` -60/44 and `0xB0` 4/1 flip at the same points); the entry now reads `0x8B` as a
+0/1 count, awaiting a recheck. `beowulf/chairless` on flag 21 failed (turns on after the
+throw but does not follow the chair): it sets on a later move and clears at the next
+throw. The Beowulf trace (12 throws, two fighters) shows own `0x8B` = -1 from the throw
+frame until the catch (anim 185) or the end of a recall (anim 21 after 188), 0 otherwise.
+The entry now reads `0x8B` with scale -1 (value 1 = sample -1), awaiting a recheck. Ms.
+Fortune uses the same variable with the opposite sign, so it is likely a shared
+"item away" slot.
+
+**Recheck (Dec 12 2026): both pass.** Ms. Fortune `0x8B` = 1 at the throw (anims 164, 167,
+once 345) and 0 at the reattach, which is anim **161** every time (not 163). It holds through
+a tag out and back in, and once went to 1 at tag-in (anim 467) and stayed. Beowulf `0x8B` =
+-1 at the throw (anim 197) and 0 at the catch (185) or after a recall (188), on both slots.
+All four requested states are now validated in game.
+
+Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
+a head pick-up, and a 0-heads reading for Robo-Fortune.
+
+A candidate is a flag bit or integer variable that changes exactly at those moments and
+nowhere else. If a state lives only on a helper outside the six-slot table, the sampler
+cannot see it and the request stops at the ownership condition, as Umbrella's Hunger did.
 
 ## Parasoul: tears (Misc section)
 

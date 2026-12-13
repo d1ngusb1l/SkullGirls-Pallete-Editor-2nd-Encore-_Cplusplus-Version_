@@ -2,10 +2,10 @@
 #include "Data/AtomicFile.h"
 #include "Data/NativeRedirectPlan.h"
 #include "Data/BeowulfHype.h"
-#include "Data/MiscConditions.h"
-#include "Data/HelperCount.h"
-#include "Data/ResourceGateService.h"
 #include <unordered_map>
+#include "Data/ResourceGateService.h"
+#include "Data/HelperCount.h"
+#include "Data/MiscConditions.h"
 #include <limits>
 #include <iostream>
 #include <functional>
@@ -320,6 +320,28 @@ int main() {
             frame.helperCounts[0]=9;service.Observe(frame,sample,live,write);
             Require(gates[0x5000]==0 && gates[0x5004]==0,"Out-of-domain count left a gate open.");
         }
+        // Install supers: single-value flags owned by their own fighter.
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
+            const auto install=FindCharacterResource(id);
+            Require(install && install->encoding==ResourceEncoding::Flag && install->values.size()==1 && install->values[0].value==1,"Install super is not a single flag value.");
+            auto active=multiple;active.character=character;active.transformations={resourceRule("install",id.c_str(),1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Install super did not round-trip.");
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            Reject([&]{Decode(wrongCharacter);},"Install super applied to another fighter.");
+            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
+            Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
+        }
+        // Candidate flag states: single-value flags owned by their own fighter.
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"}}) {
+            const auto state=FindCharacterResource(id);
+            Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
+            auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
+            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
+            Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
+        }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
@@ -328,6 +350,28 @@ int main() {
             Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
         Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
         for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
+        const auto& headless=*FindCharacterResource("ms-fortune/headless");
+        Require(headless.encoding==ResourceEncoding::Count && ResourceCountValue(headless,1)==1 && ResourceCountValue(headless,0)==0 && !ResourceCountValue(headless,2),"Headless domain failed.");
+        {
+            auto off=multiple;off.character="MsFortune";off.transformations={resourceRule("headless","ms-fortune/headless",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(off)))==Encode(off),"Headless rule did not round-trip.");
+            auto wrongCharacter=Encode(off);wrongCharacter["character"]="Beowulf";
+            Reject([&]{Decode(wrongCharacter);},"Headless rule applied to another fighter.");
+        }
+        // Beowulf's chair counts down: 0 held, -1 away. Value 1 must match exactly -1.
+        const auto& chair=*FindCharacterResource("beowulf/chairless");
+        Require(ResourceCountValue(chair,-1)==1 && ResourceCountValue(chair,0)==0 && ResourceCountValue(chair,-0.f)==0,"Chair domain failed.");
+        for(float invalid:{1.f,-2.f,-0.5f})Require(!ResourceCountValue(chair,invalid),"Invalid chair sample reported a value.");
+        Require(ResourceComparisons(chair,1)[0].rhs==-1 && ResourceComparisons(chair,1)[1].rhs==0 && ResourceComparisons(chair,0)[0].rhs==0 && ResourceComparisons(chair,0)[1].rhs==1,"Chair comparison bounds failed.");
+        {
+            auto away=hype;away.transformations={resourceRule("chair","beowulf/chairless",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(away)))==Encode(away),"Chair rule did not round-trip.");
+        }
+        Require(ResourceComparisons(vials,2)[0].rhs==2 && ResourceComparisons(vials,2)[1].rhs==3 && ResourceComparisons(rounds,3)[1].rhs==4000000,"Positive comparison bounds changed.");
+        const auto& heads=*FindCharacterResource("robo-fortune/heads");
+        Require(heads.encoding==ResourceEncoding::Count && ResourceCountValue(heads,4)==4 && ResourceCountValue(heads,0)==0,"Head-drone count domain failed.");
+        for(float invalid:{5.f,1.5f,-1.f})Require(!ResourceCountValue(heads,invalid),"Invalid head-drone count reported a value.");
+        Require(ResourceComparisons(heads,2).size()==2 && ResourceComparisons(heads,2)[0].rhs==2 && ResourceComparisons(heads,2)[1].rhs==3,"Head-drone comparison bounds failed.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};
@@ -425,6 +469,53 @@ int main() {
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0]["lineEffects"]["rainbow"]=0; badRule["effects"]["transformations"][0]["lineEffects"]["pulse"]=0;
         Reject([&]{Decode(badRule);},"Rule line effect that changes nothing accepted.");
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0].erase("lineEffects"); Reject([&]{Decode(badRule);},"V7 without any line effects accepted.");
+        // V11 color fills: a rule sets a group's own colors instead of borrowing another group.
+        {
+            auto fills=d; fills.transformations[0].fills={{1,{0xff112233,0xff445566}}};
+            const auto fillsJson=Encode(fills);
+            Require(fillsJson["version"]==11 && fillsJson["effects"]["transformations"][0]["fills"][0]["band"]==1,"Color fills did not select V11.");
+            Require(DecodePal(EncodePal(fills)).transformations[0].fills==fills.transformations[0].fills,"Color fills did not round-trip.");
+            Require(DecodeLegacyPrefix(EncodePal(fills)).colors==d.colors,"Color fills changed the legacy prefix.");
+            Require(!DecodePal(EncodePal(fills,true)).transformations.size(),"Colors-only export retained color fills.");
+            Require(Encode(d)["version"]==3 && !Encode(d)["effects"]["transformations"][0].contains("fills"),"A palette without fills changed format.");
+            // Fill-only rule: an empty link list is valid only with fills.
+            auto only=d; only.transformations[0].links.clear(); only.transformations[0].fills={{2,{1,2,3}}};
+            const auto onlyJson=Encode(only);
+            Require(onlyJson["effects"]["transformations"][0]["links"].is_array() && onlyJson["effects"]["transformations"][0]["links"].empty(),"Fill-only rule did not save an empty link list.");
+            Require(Decode(onlyJson).transformations[0].fills==only.transformations[0].fills && Decode(onlyJson).transformations[0].links.empty(),"Fill-only rule did not round-trip.");
+            auto bad=onlyJson; bad["effects"]["transformations"][0].erase("fills"); Reject([&]{Decode(bad);},"Rule without links or fills accepted.");
+            bad=fillsJson; bad["version"]=10; Reject([&]{Decode(bad);},"Color fills silently downgraded to V10.");
+            bad=fillsJson; bad["effects"]["transformations"][0].erase("fills"); Reject([&]{Decode(bad);},"V11 without a color fill accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["colors"]={1}; Reject([&]{Decode(bad);},"Fill with the wrong color count accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["band"]=9; Reject([&]{Decode(bad);},"Fill on an absent group accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["band"]=0; Reject([&]{Decode(bad);},"Fill on the transparent group accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["colors"][0]=-1; Reject([&]{Decode(bad);},"Negative fill color accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["extra"]=1; Reject([&]{Decode(bad);},"Unknown fill field accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"].push_back(bad["effects"]["transformations"][0]["fills"][0]); Reject([&]{Decode(bad);},"Duplicate fill group accepted.");
+            auto both=d; both.transformations[0].fills={{2,{1,2,3}}}; Reject([&]{Encode(both);},"A group that both borrows and sets colors accepted.");
+            // Fills reserve their source shades like links.
+            auto two=multiple; two.transformations[0].fills={{2,{1,2,3}}}; two.transformations[1].links.clear(); two.transformations[1].fills={{2,{4,5,6}}};
+            Reject([&]{Encode(two);},"Overlapping fills accepted.");
+            two.transformations[0].shadeMask=15; two.transformations[1].shadeMask=240;
+            Require(Decode(Encode(two)).transformations.size()==2,"Fills on disjoint shades rejected.");
+            auto linkThenFill=multiple; linkThenFill.transformations[1].links.clear(); linkThenFill.transformations[1].fills={{linkThenFill.transformations[0].links.begin()->first,{1,2}}};
+            if(linkThenFill.transformations[0].shadeMask&linkThenFill.transformations[1].shadeMask) Reject([&]{Encode(linkThenFill);},"A fill overlapping another rule's link accepted.");
+            // Spare rows count down from 255 in rule order, disabled rules included.
+            std::vector<Transformation> rules(3);
+            rules[0].fills={{1,{1}},{3,{1}}}; rules[1].fills={{2,{1}}}; rules[1].enabled=false; rules[2].fills={{4,{1}}};
+            const auto rows=AssignFillRows(rules,5);
+            Require(rows.size()==4 && rows[0].row==255 && rows[0].band==1 && rows[1].row==254 && rows[1].band==3 && rows[2].rule==1 && rows[2].row==253 && rows[3].row==252,"Spare rows were not assigned in rule order.");
+            Reject([&]{AssignFillRows(rules,253);},"More fills than spare rows accepted.");
+            Require(AssignFillRows(rules,252).size()==4,"Exactly enough spare rows rejected.");
+            // Native plan: a fill is a redirect from its group to its spare row, with the rule's shades and condition.
+            std::vector<Transformation> planRules{Transformation{{{1,2}},0x0f,0,"ATTACK",""}};
+            planRules[0].id="a";planRules[0].name="A";planRules[0].fills={{3,{1,2,3}}};
+            const auto fillPlan=BuildRedirectPlan({}, {},255,planRules,5);
+            Require(fillPlan.size()==2 && RedirectWord(fillPlan[1].bytes.data())==3 && RedirectWord(fillPlan[1].bytes.data()+4)==255 && fillPlan[1].bytes[8]==0x0f && fillPlan[1].conditionRule==0,"Fill redirect record is wrong.");
+            Require(BuildRedirectPlan({}, {},255,planRules,5,false).size()==1,"Standalone plan installed a fill redirect.");
+            Reject([&]{BuildRedirectPlan({}, {},255,planRules,256);},"Fill installed without a spare row.");
+            planRules[0].enabled=false; Require(BuildRedirectPlan({}, {},255,planRules,5).empty(),"Disabled fill installed.");
+        }
         auto folder=std::filesystem::current_path()/"document-test-files";
         std::filesystem::create_directories(folder);
         auto path=folder/L"palette-unicode-\u03A9.pal";

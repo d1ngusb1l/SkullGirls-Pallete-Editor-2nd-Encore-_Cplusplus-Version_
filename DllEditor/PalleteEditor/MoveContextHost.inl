@@ -83,7 +83,13 @@ inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
                     frame.helperCounts[kind]=PaletteData::CountOwnedHelpers(fighters,entity,PaletteData::HelperKinds[kind].kind,
                         [](uintptr_t address,uint32_t& value){DWORD word=0;if(!Word(address,word))return false;value=word;return true;},
                         [](uintptr_t address,float& value){return Read(address,&value,4);});
-            resources.Observe(frame,Sample,Header,Write);
+            // Battle stats: a few direct reads of the match root and fighter actors, no allocation.
+            auto statSample=[root](const PaletteData::ResourceFrame& stat,const PaletteData::StatCondition& condition)->std::optional<double> {
+                return PaletteData::ReadBattleStat(root,stat.slot,condition,
+                    [](uintptr_t address,uint32_t& out){DWORD value=0;if(!Word(address,value))return false;out=value;return true;},
+                    [](uintptr_t address,float& out){return Read(address,&out,4);});
+            };
+            resources.Observe(frame,Sample,statSample,Header,Write);
         }
     } catch(...) {SuspendAll();}
 }

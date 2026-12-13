@@ -24,6 +24,10 @@ try {
         & (Join-Path $testOutput 'PaletteDocumentTests.exe')
         if($LASTEXITCODE -ne 0) { throw 'Palette format tests failed.' }
     } finally { Pop-Location }
+    & $msbuild 'tests/BattleStatTests.vcxproj' /p:Configuration=Release /p:Platform=Win32 "/p:OutDir=$testOutput" "/p:IntDir=$repoRoot/build/battle-stat-test-obj/" /m /v:minimal
+    if($LASTEXITCODE -ne 0) { throw 'Battle stat test build failed.' }
+    & (Join-Path $testOutput 'BattleStatTests.exe')
+    if($LASTEXITCODE -ne 0) { throw 'Battle stat tests failed.' }
     & $msbuild 'tests/NativeRuleRuntimeTests.vcxproj' /p:Configuration=Release /p:Platform=Win32 "/p:OutDir=$testOutput" "/p:IntDir=$repoRoot/build/native-rule-test-obj/" /m /v:minimal
     if($LASTEXITCODE -ne 0) { throw 'Native rule runtime test build failed.' }
     & (Join-Path $testOutput 'NativeRuleRuntimeTests.exe')
@@ -40,6 +44,10 @@ try {
     if($LASTEXITCODE -ne 0) { throw 'Move context service test build failed.' }
     & (Join-Path $testOutput 'MoveContextServiceTests.exe')
     if($LASTEXITCODE -ne 0) { throw 'Move context service tests failed.' }
+    & $msbuild 'tests/LocalTextureFilesTests.vcxproj' /p:Configuration=Release /p:Platform=Win32 "/p:OutDir=$testOutput" "/p:IntDir=$repoRoot/build/local-texture-test-obj/" /m /v:minimal
+    if($LASTEXITCODE -ne 0) { throw 'Local texture test build failed.' }
+    & (Join-Path $testOutput 'LocalTextureFilesTests.exe') (Join-Path $repoRoot 'build/local-texture-test-data')
+    if($LASTEXITCODE -ne 0) { throw 'Local texture tests failed.' }
     if($Package) {
         if($Version -notmatch '^\d+\.\d+\.\d+(-[A-Za-z0-9.-]+)?$'){throw 'Invalid package version.'}
         $stage=Join-Path $repoRoot "dist/PaletteEditor-$version"

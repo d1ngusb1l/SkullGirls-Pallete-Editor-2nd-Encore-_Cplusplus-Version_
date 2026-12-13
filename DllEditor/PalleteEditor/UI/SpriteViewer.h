@@ -52,11 +52,26 @@ inline int simulatedHypeLevel=-1;
 inline std::string simulatedMoveId;
 inline std::map<std::string,int> simulatedResources; // resource ID -> simulated value; never read live
 inline std::map<int,int> uploadedRedirects;
-inline std::map<int,int> SimulatedRedirects() {
-    std::map<int,int> result;
-    for(const auto& rule:simulatedRules)if(rule.enabled && rule.shadeMask==255 && (!rule.moveId.empty()?rule.moveId==simulatedMoveId:!rule.resourceId.empty()?(simulatedResources.count(rule.resourceId) && simulatedResources.at(rule.resourceId)==rule.resourceValue):rule.hypeLevel>=0?rule.hypeLevel==simulatedHypeLevel:simulatedActive.count(rule.id)>0))result.insert(rule.links.begin(),rule.links.end());
+inline bool SimulatedRuleActive(const PaletteData::Transformation& rule) {
+    return rule.enabled && rule.shadeMask==255 && (!rule.moveId.empty()?rule.moveId==simulatedMoveId:!rule.resourceId.empty()?(simulatedResources.count(rule.resourceId) && simulatedResources.at(rule.resourceId)==rule.resourceValue):rule.hypeLevel>=0?rule.hypeLevel==simulatedHypeLevel:simulatedActive.count(rule.id)>0);
+}
+// Colors, layout and redirects to draw with. Active rules' set colors become extra bands after
+// the real ones, which their groups redirect to, as the DLL's spare palette rows do in game.
+struct Simulation {std::vector<ImU32> colors;std::vector<int> layout;std::map<int,int> redirects;};
+inline Simulation Simulate(const std::vector<ImU32>& colors,bool apply) {
+    Simulation result{colors,sizes,{}};
+    if(!apply)return result;
+    for(const auto& rule:simulatedRules)if(SimulatedRuleActive(rule)) {
+        result.redirects.insert(rule.links.begin(),rule.links.end());
+        for(const auto& [band,fill]:rule.fills) {
+            if(result.redirects.count(band))continue;
+            result.redirects[band]=(int)result.layout.size();result.layout.push_back((int)fill.size());
+            result.colors.insert(result.colors.end(),fill.begin(),fill.end());
+        }
+    }
     return result;
 }
+inline std::map<int,int> SimulatedRedirects() {return Simulate({},true).redirects;}
 inline unsigned width=0,height=0,layers=0;
 inline unsigned canvasLeft=0,canvasTop=0,canvasWidth=0,canvasHeight=0;
 inline int slot=-1,palette=-1;
@@ -423,7 +438,8 @@ inline AnimationExport CaptureAnimationExport(bool gif,unsigned plays,int first=
     if(first<1 || last<first || last>count)throw std::runtime_error("Choose a valid inclusive frame range.");
     capture.animation.frames=decltype(capture.animation.frames)(capture.animation.frames.begin()+first-1,capture.animation.frames.begin()+last);
     if(capture.animation.frames.empty() || capture.animation.frames.size()>2000)throw std::runtime_error("Animation export supports 1 to 2000 timeline frames.");
-    capture.colors=showOriginal?original:edited;capture.lineColor=PreviewLineColor();capture.layout=sizes;capture.redirects=showOriginal?std::map<int,int>{}:SimulatedRedirects();size_t bytes=0;
+    {auto simulation=Simulate(showOriginal?original:edited,!showOriginal);capture.colors=std::move(simulation.colors);capture.layout=std::move(simulation.layout);capture.redirects=std::move(simulation.redirects);}
+    capture.lineColor=PreviewLineColor();size_t bytes=0;
     for(const auto& entry:capture.animation.frames) {
         if(capture.sprites.count(entry.sprite))continue;
         auto found=std::find_if(frames.begin(),frames.end(),[&](const auto& f){return f.id==entry.sprite;});
@@ -496,7 +512,8 @@ inline void CapturePngExport() {
     if(selectedAnimation>=0 && selectedAnimation<int(animations.size()))name+="-move-"+std::to_string(animations[selectedAnimation].id)+"-frame-"+std::to_string(frameIndex+1);
     else name+="-sprite-"+std::to_string(frame->id);
     name+=showOriginal?"-original.png":"-edited.png";
-    pendingPngExport=PngExport{frame->width,frame->height,RenderFrame(*frame,colors,{},false,true,sizes,showOriginal?std::map<int,int>{}:SimulatedRedirects(),PreviewLineColor()),name};
+    const auto simulation=Simulate(colors,!showOriginal);
+    pendingPngExport=PngExport{frame->width,frame->height,RenderFrame(*frame,simulation.colors,{},false,true,simulation.layout,simulation.redirects,PreviewLineColor()),name};
 }
 inline void SavePngExport(const std::filesystem::path& path) {
     try {
@@ -509,11 +526,11 @@ inline void SavePngExport(const std::filesystem::path& path) {
 inline void Upload(const std::set<int>& selected) {
     if(!device || original.empty())return;
     auto frame=ActiveFrame();if(!frame)return;
-    const auto& colors=showOriginal?original:edited;
-    const auto redirects=showOriginal?std::map<int,int>{}:SimulatedRedirects();
+    const auto simulation=Simulate(showOriginal?original:edited,!showOriginal);
+    const auto& colors=simulation.colors;const auto& redirects=simulation.redirects;
     if(texture && uploadedRedirects==redirects && uploaded==colors && uploadedBands==selected && uploadedLineColor==PreviewLineColor() && uploadedHighlight==highlight && uploadedSprite==frame->id)return;
     // Finish CPU work before locking the device texture, so errors never leave it locked.
-    const auto image=RenderFrame(*frame,colors,selected,highlight,false,sizes,redirects,PreviewLineColor());
+    const auto image=RenderFrame(*frame,colors,selected,highlight,false,simulation.layout,redirects,PreviewLineColor());
     if(texture && (width!=frame->width || height!=frame->height)){texture->Release();texture=nullptr;}
     if(!texture && FAILED(device->CreateTexture(frame->width,frame->height,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,D3DPOOL_DEFAULT,&texture,nullptr)))throw std::runtime_error("Could not create preview texture.");
     D3DLOCKED_RECT lock{};if(FAILED(texture->LockRect(0,&lock,nullptr,D3DLOCK_DISCARD)))throw std::runtime_error("Could not upload preview texture.");
@@ -631,7 +648,7 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
     ImGui::SameLine();ImGui::Checkbox("Original / Edited",&showOriginal);
     ImGui::TextDisabled(showOriginal?"Original snapshot":"Local swatches with current match line color");
     if(ImGui::CollapsingHeader("Simulate transformation rules locally")) {
-        ImGui::TextWrapped("Manual full-band color borrowing only. Pose selection does not activate tags or moves. Native conditions, shade masks, static/native redirects and shader effects are not emulated.");
+        ImGui::TextWrapped("Manual full-band color borrowing and set colors only. Pose selection does not activate tags or moves. Native conditions, shade masks, static/native redirects and shader effects are not emulated.");
         if(ImGui::Button("Refresh rule snapshot")){simulatedRules=rules;simulatedActive.clear();simulatedHypeLevel=-1;simulatedMoveId.clear();simulatedResources.clear();}
         ImGui::BeginDisabled(showOriginal);
         const bool hasHype=std::any_of(simulatedRules.begin(),simulatedRules.end(),[](const auto& rule){return rule.hypeLevel>=0;});
@@ -674,7 +691,7 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
             if(!rule.moveId.empty())ImGui::Text("%s (mapped move)",rule.name.c_str());
             else if(rule.hypeLevel>=0)ImGui::Text("%s (Hype %d)",rule.name.c_str(),rule.hypeLevel);
             else if(!rule.resourceId.empty())ImGui::Text("%s (%s)",rule.name.c_str(),PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue).c_str());
-            else if(ImGui::Checkbox((rule.name+"##simulate-"+rule.id).c_str(),&active)){if(active)simulatedActive.insert(rule.id);else simulatedActive.erase(rule.id);}
+            else if(ImGui::Checkbox(((rule.stat?rule.name+" ("+PaletteData::StatConditionLabel(*rule.stat)+")":rule.name)+"##simulate-"+rule.id).c_str(),&active)){if(active)simulatedActive.insert(rule.id);else simulatedActive.erase(rule.id);}
             ImGui::EndDisabled();
             if(!supported)ImGui::TextDisabled(rule.enabled?"Unsupported: partial shader shade mask":"Disabled rule");
         }

@@ -13,6 +13,8 @@ struct TransformSettings {
     std::string moveId;
     std::string resourceId; // allowlisted character resource (schema 8)
     int resourceValue=-1;
+    std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
+    PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
     bool operator==(const TransformSettings&) const = default;
 };
 struct ColorAssignment {
@@ -42,9 +44,12 @@ inline MoveContextHooks moveContextHooks;
 inline std::string moveContextFault;
 inline std::map<DWORD,ColorAssignment> colorAssignments;
 inline unsigned long long ruleGeneration=0;
+// Bumped whenever any color assignment may have changed; the DLL rebuilds its color-fill rows
+// only when this moves, so palettes without fills cost nothing per frame.
+inline unsigned long long colorAssignmentRevision=0;
 inline void ClearColorAssignments() {
     try{if(moveContextHooks.reset)moveContextHooks.reset();}catch(...){moveContextFault="Move context reset failed.";}
-    colorAssignments.clear();++ruleGeneration;
+    colorAssignments.clear();++ruleGeneration;++colorAssignmentRevision;
     try{if(moveContextHooks.installed && moveContextHooks.installed() && moveContextHooks.remove)moveContextHooks.remove();}catch(...){moveContextFault="Move context observer cleanup failed.";}
 }
 inline bool ContextSupported(){return moveContextHooks.supported && moveContextHooks.supported();}
@@ -158,6 +163,27 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
         return {HypeAvailability::Available,value,std::string("Available: ")+resource->label+" is "+text+"."};
     } catch(...) {return {};}
 }
+// Capability check for a battle-stat condition: build, located stat, active match, actor
+// ownership and an in-domain sample, then an ownership recheck. Reads only.
+inline ResourceSnapshot ReadStatProvider(const Character& c,const AppearanceContext& data,const PaletteData::StatCondition& condition) {
+    try{PaletteData::ValidateStatCondition(condition);}catch(const std::exception& e){return {HypeAvailability::Unsupported,-1,std::string("Unsupported: ")+e.what()};}
+    if(!PaletteData::BattleStatLocated(condition))
+        return {HypeAvailability::Unsupported,-1,"Unsupported: this stat's memory location is not verified for this game build yet."};
+    try {
+        const DWORD pe=Word(base+0x3c);
+        if(pe>0x10000 || Word(base+pe+8)!=0x6af3723f || Word(base+pe+24+56)!=0x8bd000)return {HypeAvailability::Unsupported,-1,"Unsupported: battle stats require game build 26588330."};
+        const DWORD root=Word(base+0x85ea4c);
+        if(!root || Word(root+0x168)!=4 || c.ID<0 || c.ID>=6 || Word(root+0x5e8+4*c.ID)!=data.actor)return {};
+        auto word=[](uintptr_t address,uint32_t& out){try{out=Word((DWORD)address);return true;}catch(...){return false;}};
+        auto real=[](uintptr_t address,float& out){try{auto bytes=Read((DWORD)address,4);memcpy(&out,bytes.data(),4);return true;}catch(...){return false;}};
+        const auto value=PaletteData::ReadBattleStat(root,c.ID,condition,word,real);
+        if(!value)return {HypeAvailability::Unavailable,-1,"Unavailable: stat sample unreadable or outside the expected range."};
+        if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(data.actor+0x328)!=data.palette)return {};
+        const auto stat=PaletteData::FindBattleStat(condition.stat);
+        char text[64];snprintf(text,sizeof(text),"%.1f %s",*value/stat->scale,stat->unit);
+        return {HypeAvailability::Available,(int)std::lround(*value),std::string("Available: ")+(condition.subject=="self"?stat->selfLabel:stat->opponentLabel)+" is "+text+"."};
+    } catch(...) {return {};}
+}
 inline void ValidateCharacterMoveSupport(const Character& c,const AppearanceContext& data,const std::string& id) {
     const auto move=PaletteData::FindCharacterMove(id);
     if(!move || move->character!=c.Char_Name)throw std::runtime_error("Unsupported: no mapped move for this character.");
@@ -173,10 +199,33 @@ inline void ValidateCharacterMoveSupport(const Character& c,const AppearanceCont
     if(move->animationCount<1 || !std::isfinite(animation) || animation<0 || animation>=move->animationCount || std::floor(animation)!=animation)throw std::runtime_error("Unavailable: current animation is outside the mapped table.");
     if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(entity+0x330)!=data.actor || Word(data.actor+0x328)!=data.palette)throw std::runtime_error("Unavailable: move actor changed.");
 }
+// The standalone editor saves and previews fills but leaves them out of the native table: only the
+// DLL paints the spare palette rows that fills redirect to.
+#ifdef SGPE_DLL_HOST
+constexpr bool kPaintsColorFills=true;
+#else
+constexpr bool kPaintsColorFills=false;
+#endif
+inline void ValidateFills(const AppearanceContext& data,const TransformSettings& settings) {
+    for(const auto& [band,colors]:settings.fills) {
+        CheckAppearanceBand(data,band);
+        if(settings.links.count(band)) throw std::runtime_error("A group cannot both copy and set colors in one rule.");
+        if(colors.size()!=(size_t)data.groups[band].count) throw std::runtime_error("Set colors needs one color for each color in the group.");
+    }
+}
 inline void ValidateTransformation(const Character& c,const AppearanceContext& data,const TransformSettings& settings) {
-    if(settings.links.empty()) throw std::runtime_error("Add at least one transformed color link.");
+    if(settings.links.empty() && settings.fills.empty()) throw std::runtime_error("Add at least one color link or set color.");
     ValidateLinks(data,settings.links,settings.shadeMask);
+    ValidateFills(data,settings);
     if((int)settings.mode<0 || (int)settings.mode>2) throw std::runtime_error("Invalid transformation preview mode.");
+    if(settings.stat) {
+        if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty() || !settings.resourceId.empty() || settings.resourceValue!=-1)
+            throw std::runtime_error("Battle stat conditions cannot combine with other triggers or live overrides.");
+        if(!ContextSupported())throw std::runtime_error("Unsupported: battle stat conditions require the synchronized DLL host.");
+        const auto sample=ReadStatProvider(c,data,*settings.stat);
+        if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
+        return;
+    }
     if(!settings.resourceId.empty() || settings.resourceValue!=-1) {
         if(settings.mode!=TransformMode::Automatic || settings.hypeLevel!=-1 || !settings.activationTag.empty() || !settings.moveId.empty())throw std::runtime_error("Character resources cannot combine with other triggers or live overrides.");
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
@@ -200,6 +249,10 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
         throw std::runtime_error("Automatic activation is validated for Annie and Filia Color 30 only. Use a manual preview here.");
 }
 inline DWORD TransformCondition(const Character& c,const TransformSettings& settings,int rangeIndex=0,DWORD contextGate=0) {
+    if(settings.stat) {
+        if(!contextGate)throw std::runtime_error("Missing battle stat gate.");
+        return contextGate;
+    }
     if(!settings.resourceId.empty()) {
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
         if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
@@ -291,7 +344,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     for(const auto& settings:assignment.transformations) {
         ValidateTransformation(c,data,settings);
         rules.push_back({settings.links,settings.shadeMask,(int)settings.mode,settings.activationTag,"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
-        rules.back().resourceId=settings.resourceId;rules.back().resourceValue=settings.resourceValue;
+        rules.back().resourceId=settings.resourceId;rules.back().resourceValue=settings.resourceValue;rules.back().stat=settings.stat;rules.back().fills=settings.fills;
     }
     PaletteData::ValidateRuleConflicts(rules);
     ValidateLinks(data,assignment.staticLinks,assignment.staticMask);
@@ -302,7 +355,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     DWORD begin=0,end=0;
     memcpy(&begin,assignment.original.header.data(),4); memcpy(&end,assignment.original.header.data()+4,4);
     if(end<begin || (end-begin)%44 || end-begin>44*1024) throw std::runtime_error("Unsupported native color-link vector.");
-    const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules);
+    const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules,(int)data.groups.size(),kPaintsColorFills);
     auto installing=assignment;installing.contextGates.clear();installing.resourceGates.clear();installing.contextTable=nullptr;installing.contextCharacter=c.Char_Name;installing.paletteIndex=c.Current_Pallete_Num;
     Bytes records;
     for(auto entry:plan) {
@@ -312,7 +365,13 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
             const auto& settings=assignment.transformations.at(entry.conditionRule);const auto move=PaletteData::FindCharacterMove(settings.moveId);
             DWORD gate=0;
             const auto resource=PaletteData::FindCharacterResource(settings.resourceId);
-            if(resource && PaletteData::ComputedResource(*resource)) {
+            if(settings.stat) {
+                // DLL-owned gate, as for computed resources: literal operand compared >= 1.0, starts closed.
+                Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;node[32]=0x13;
+                gate=Allocate(node.size());Write(gate,node);
+                PaletteData::ResourceGate statGate;statGate.address=gate+4;statGate.stat=settings.stat;
+                installing.resourceGates.push_back(statGate);
+            } else if(resource && PaletteData::ComputedResource(*resource)) {
                 // DLL-owned gate: literal operand at +4, compared >= 1.0. Starts closed.
                 Bytes node(48);float one=1;memcpy(node.data()+20,&one,4);node[24]=1;node[32]=0x13;
                 gate=Allocate(node.size());Write(gate,node);
@@ -351,9 +410,10 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
                 installing.installedHeader=header;colorAssignments[address]=installing;
             }
         });
-        ReconcileContextHost();Refresh();
+        ++colorAssignmentRevision;ReconcileContextHost();Refresh();
     } catch(const std::exception& error) {
         auto message=std::string(error.what());
+        ++colorAssignmentRevision;
         try {
             AppearanceTransaction(assignment.original,[&]() { Write(address,previousHeader); if(Read(address,12)!=previousHeader)throw std::runtime_error("Restore verification failed."); });
             originals=previousOriginals; colorAssignments=previousAssignments;ReconcileContextHost();Refresh();

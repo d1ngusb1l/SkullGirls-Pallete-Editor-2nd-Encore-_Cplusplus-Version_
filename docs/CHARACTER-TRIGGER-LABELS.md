@@ -39,6 +39,17 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Squigly: Kick (Whip) charge | Stored |
 | Black Dahlia: Rounds left | Empty, 1–6 rounds |
 | Black Dahlia: Next round in chamber | Regular, Buckshot, Laser, Fire, Ice, Electric |
+| Annie: Star Power | Active |
+| Painwheel: Hatred Install | Active |
+| Robo-Fortune: Det Mode (Lvl 3) | Active |
+| Ms. Fortune: Head | Attached, Off (headless) |
+| Beowulf: Chair | Held, Away (chairless) |
+| Robo-Fortune: Heads available | No heads, 1–4 heads |
+| Black Dahlia: Empowered | Empowered |
+
+Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
+follows flag 29. See
+"Install supers" in the investigation.
 
 The **Misc** trigger type groups conditions that are not meters or plain move picks.
 See the Parasoul section of the resource investigation.
