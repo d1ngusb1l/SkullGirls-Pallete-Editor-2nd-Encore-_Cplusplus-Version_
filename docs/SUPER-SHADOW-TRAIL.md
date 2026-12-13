@@ -179,3 +179,19 @@ gSuperOutline.z. Observed endpoints include #FF6F7A to #FFBC6F,
 VPAtlasBlock. The draw offset and full cycle still need measurement.
 Treat this as a separate effect from the hue-spread preset. The samples
 establish correlation with flag 25, not that writing it is safe or necessary.
+
+### Star Power outline rule (schema 14)
+
+A rule can check **Show Star Power outline while active (DLL)**. The rule's predicate is read
+like a trail rule (zero-shade record, cache byte by var 0x19). For each active fighter,
+`DirectXWrapper/StarOutline.inl` draws the fighter's own geometry with the game's SuperOutline
+shader before its normal draw, offset 4 world units in eight directions, and restores the
+pixel shader, its six constants and gModelToWorld. The shader object is captured when the game
+creates it, so nothing is loaded from disk. Colours cycle through seven stops at about 1.44
+stops per second; five match the captures above, yellow and blue are estimates.
+
+Unverified: whether the game creates SuperOutline at startup (if it is created lazily, the
+outline appears only after some fighter has used it), the gModelToWorld upload layout (the code
+detects column or row translation and skips otherwise), the native outline width (the native
+pass's vertex constants were not captured), and identical-palette mirrors (a palette texture
+that matches several fighters is outlined only when all of them are active).

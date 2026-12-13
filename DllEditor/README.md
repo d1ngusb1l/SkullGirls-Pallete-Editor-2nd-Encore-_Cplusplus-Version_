@@ -50,6 +50,8 @@ For a conditional trail, leave **Display super shadow** off. In **Transformation
 
 For Annie, choose **Resources** and **Star Power** to show a trail while Star Power is active. For a rainbow trail, open **Super shadow trail**, click **Rainbow trail preset**, then **Apply trail effect**. Choose saturated shadow colors. The preset rotates the hue at 120 degrees per second and spreads it across the fading afterimages. This is a trail effect, not Annie's own Star Power look: the game draws Star Power as a color-cycling outline around her (see docs/SUPER-SHADOW-TRAIL.md). Styling applies to every trail on this palette, including natural supers. You can use the same styling with another fighter's triggers.
 
+For Annie's actual Star Power look on any fighter, check **Show Star Power outline while active (DLL)** on a rule instead. While the rule holds, the DLL draws the game's own color-cycling Star Power outline around that fighter. The rule needs no color links.
+
 Conditional and rainbow trails use schema 13. The original effect is saved in the `.pal` (schema 6) and restored by Load and Auto-load. Each trail is matched to its fighter by that fighter's two shadow colors, so give the two players different shadow colors if they use different trail effects; when two fighters share both colors and want different effects, neither trail is changed. The effect is drawn by the editor DLL. The standalone editor keeps it through Load and Save but cannot show it.
 
 ### Line effects
