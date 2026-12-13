@@ -96,6 +96,62 @@ hypotheses suggested by operand patterns only.
 
 The other 14 identities are written to `build/resource-inventory/summary.json`.
 
+## Air dash remaining
+
+The roster scan with `scripts/investigate-foit-resources.py` against the
+ReplayLab runner archives found root kind-1 variable `0x7D` (fighter + `0x1F4`)
+written by both `AirDash_ForReal` and `AirBackdash_ForReal` for Filia,
+Peacock, Ms. Fortune, Valentine, Eliza, Robo-Fortune and Annie. Valentine
+also spends it in `AirDash_FromGroundBackDash`. Jump starts refresh the
+counter. Several other fighters initialize the slot to one without those
+dash writes, so the initial value alone cannot establish support.
+
+Robo-Fortune requires Det Mode (flag 29) for either state. Outside
+Det Mode her ordinary double jump does not qualify as an air dash.
+
+Resources → Air dash remaining reads zero as Spent and one as Unspent.
+The rule follows the counter through animation changes and any special
+move resets. It ignores the air jump counter (`0x7C`) and dash lockout
+(`0x80`). See the Training observations below.
+
+## Double jump remaining
+
+Resources → Double jump remaining reads the fighter's kind-1 slot
+`0x7C` (+`0x1F0`). Zero means Spent and one means Unspent. This tracks
+the resource through animation changes. A move that consumes or restores
+the resource can also change the condition.
+
+The ReplayLab runner archive scan found `DoubleJump_ForReal` writes and
+an initial count of one for Cerebella, Peacock, Ms. Fortune, Valentine,
+Double, Squigly, Big Band, Fukua, Robo-Fortune and Marie. Some other
+fighters retain the script with a zero initial count. Umbrella and
+Black Dahlia have a nonzero initial count but lack that spend path.
+Robo-Fortune requires Det Mode flag 29 clear for both states.
+
+### Training observations, 2026-12-13
+
+In the isolated runner, palettes 1 and 2 used alternate groups for jump
+(green unspent, magenta spent) and dash (cyan unspent, red spent).
+Peacock had 84 redirects per palette. The read-only trace saw all four
+counter pairs. Animations 108 and 113 spent dash alone, 68 spent jump
+alone, and fresh jump starts restored both. The tester confirmed the
+colors followed the air actions.
+
+The first Robo-Fortune run showed the correct counters but zero redirects.
+Checking the current mode as a prerequisite for loading prevented the
+two resources from coexisting. The corrected provider validates the
+sample even when inactive and leaves the mode check to the condition.
+Both palettes then had 108 redirects each, 27 per predicate. Reading the
+installed nodes confirmed flag 29 equal to zero before both jump bounds
+and unequal to zero before both dash bounds.
+
+On the same installed table, animation 71 spent jump, 195 set flag 29,
+63 refreshed both counters, 101 and 99 spent dash on separate jumps,
+199 cleared flag 29, and 71 and 72 spent jump again. The mirror stayed
+outside Det Mode. The tester confirmed the corrected Robo-Fortune
+colors through the mode changes. Other fighters retain archive and
+automated test coverage only.
+
 ## Valentine: loaded vial
 
 **Archive.** All on her root table, with flags resolving on `e` itself (no context bits):

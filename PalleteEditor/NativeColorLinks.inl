@@ -16,13 +16,14 @@ struct TransformSettings {
     std::vector<PaletteData::Condition> conditions; // also required at the same time (schema 9)
     std::optional<PaletteData::Toggle> toggle;      // latched start/stop, evaluated by the DLL (schema 9)
     std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
+    std::map<int,int> fillShaders;
     PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
@@ -142,6 +143,9 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
         for(int slot=0;slot<6;++slot){const DWORD entity=Word(root+0x1d4+4*slot);if(entity && Word(entity+0x330)==data.actor)entities.insert(entity);}
         if(entities.size()!=1)return {};
         const DWORD entity=*entities.begin();int value=-1;std::string text;
+        const int required=resource->requiredFlag;
+        // Both resources must install together. The native condition checks the mode each frame.
+        const bool inactive=required>=0 && bool(Word(entity+0x2c4+4*(required/32))&(1u<<(required%32)))!=resource->requiredFlagSet;
         if(resource->encoding==PaletteData::ResourceEncoding::Flag) {
             int set=0;
             for(const auto& entry:resource->values) {
@@ -169,6 +173,7 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
             text=entry?entry->label:"none (empty)";
         }
         if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(entity+0x330)!=data.actor || Word(data.actor+0x328)!=data.palette)return {};
+        if(inactive)return {HypeAvailability::Available,-1,resource->requiredFlagSet?"Inactive outside Det Mode.":"Inactive during Det Mode."};
         return {HypeAvailability::Available,value,std::string("Available: ")+resource->label+" is "+text+"."};
     } catch(...) {return {};}
 }
@@ -284,6 +289,11 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
     if(settings.mode==TransformMode::Automatic && settings.activationTag.empty() && TransformTrigger(c)=="preview-only")
         throw std::runtime_error("Automatic activation is validated for Annie and Filia Color 30 only. Use a manual preview here.");
 }
+inline DWORD FlagConditionNode(int bit,DWORD next,bool set=true) {
+    Bytes node(48);node[0]=0x20;float flag=(float)bit;memcpy(node.data()+4,&flag,4);
+    node[24]=1;Put(node,28,next);node[32]=set?0x15:0x12;
+    const DWORD memory=Allocate(node.size());Write(memory,node);return memory;
+}
 inline DWORD TransformCondition(const Character& c,const TransformSettings& settings,int rangeIndex=0,DWORD contextGate=0) {
     if(settings.stat) {
         if(!contextGate)throw std::runtime_error("Missing battle stat gate.");
@@ -293,8 +303,7 @@ inline DWORD TransformCondition(const Character& c,const TransformSettings& sett
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
         if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
             // Flag bit != 0: the live-validated Filia Color 30 shape (kind 0x20, opcode 0x15).
-            Bytes node(48);node[0]=0x20;float flag=(float)(resource.variable+settings.resourceValue-1);memcpy(node.data()+4,&flag,4);
-            node[24]=1;node[32]=0x15;const DWORD memory=Allocate(node.size());Write(memory,node);return memory;
+            return FlagConditionNode(resource.variable+settings.resourceValue-1,0);
         }
         if(resource.encoding==PaletteData::ResourceEncoding::Count) {
             // Lower bound, then exclusive upper bound, as Beowulf Hype. NaN fails both.
@@ -304,7 +313,7 @@ inline DWORD TransformCondition(const Character& c,const TransformSettings& sett
                 node[24]=1;Put(node,28,next);node[32]=static_cast<unsigned char>(it->opcode);
                 const DWORD memory=Allocate(node.size());Write(memory,node);next=memory;
             }
-            return next;
+            return resource.requiredFlag>=0?FlagConditionNode(resource.requiredFlag,next,resource.requiredFlagSet):next;
         }
         if(!contextGate)throw std::runtime_error("Missing computed resource gate.");
         return contextGate;
@@ -397,12 +406,12 @@ inline DWORD CombinedCondition(const Character& c,const TransformSettings& setti
         } else {
             const auto& resource=PaletteData::RequireCharacterResource(condition.resourceId,condition.resourceValue,c.Char_Name);
             if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
-                Bytes node(48);node[0]=0x20;float flag=(float)(resource.variable+condition.resourceValue-1);memcpy(node.data()+4,&flag,4);
-                node[24]=1;Put(node,28,next);node[32]=0x15;next=ConditionNode(node);
+                next=FlagConditionNode(resource.variable+condition.resourceValue-1,next);
             } else if(resource.encoding==PaletteData::ResourceEncoding::Count) {
                 std::vector<std::pair<int,float>> comparisons;
                 for(const auto& comparison:PaletteData::ResourceComparisons(resource,condition.resourceValue))comparisons.push_back({comparison.opcode,comparison.rhs});
                 next=ComparisonChain(resource.variable,comparisons,next);
+                if(resource.requiredFlag>=0)next=FlagConditionNode(resource.requiredFlag,next,resource.requiredFlagSet);
             } else {
                 next=GateNode(next);installing.resourceGates.push_back({next+4,condition.resourceId,condition.resourceValue});
             }

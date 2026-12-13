@@ -28,6 +28,16 @@ inline void VisitFillRows(const Rules& rules,int bandCount,Visitor visit) {
     }
 }
 
+// Expand only the render-time records. Saved overlay assignments use real bands.
+inline Overlay RenderOverlay(const Document& document,int slot) {
+    auto result=(slot==1?document.overlay:document.secondOverlay).value();
+    VisitFillRows(document.transformations,(int)document.groupSizes.size(),[&](FillRow row) {
+        const auto& shaders=document.transformations[row.rule].fillShaders;
+        auto it=shaders.find(row.band);
+        if(it!=shaders.end() && it->second==slot)result.bands.insert(row.row);
+    });
+    return result;
+}
 inline std::vector<FillRow> AssignFillRows(const std::vector<Transformation>& rules,int bandCount) {
     std::vector<FillRow> result;
     VisitFillRows(rules,bandCount,[&](FillRow row){result.push_back(row);});

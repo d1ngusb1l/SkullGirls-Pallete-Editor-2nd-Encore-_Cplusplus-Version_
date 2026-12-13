@@ -5,6 +5,17 @@
 #include "Data/GroupJSONFiles.h"
 #endif
 #include <array>
+#ifndef SGPE_DLL_HOST
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#endif
+#include "../DllEditor/PalleteEditor/UI/PaletteRamp.h"
+#ifndef SGPE_DLL_HOST
+#pragma pop_macro("max")
+#pragma pop_macro("min")
+#endif
 #include <map>
 #include <set>
 #include <vector>
@@ -228,10 +239,13 @@ inline Bytes OverlayHeader(const PaletteData::Overlay& primary,const PaletteData
     Bytes header(12); Put(header,0,memory); Put(header,4,end); Put(header,8,end);
     return header;
 }
-inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullptr) {
+inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullptr,const PaletteData::Document* document=nullptr) {
     Catalog();
 #ifdef SGPE_DLL_HOST
-    const auto header=OverlayHeader({texture,selected,lighting,tint},secondary);
+    auto primary=document?PaletteData::RenderOverlay(*document,1):PaletteData::Overlay{texture,selected,lighting,tint};
+    std::optional<PaletteData::Overlay> second;
+    if(document && secondary)second=PaletteData::RenderOverlay(*document,2);
+    const auto header=OverlayHeader(primary,second?&*second:secondary);
 #else
     // The standalone editor retains the second assignment in the .pal metadata.
     const auto header=OverlayHeader({texture,selected,lighting,tint});
@@ -253,6 +267,24 @@ inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullp
 #include "AppearanceControls.inl"
 #include "TransformationControls.inl"
 #include "PalettePersistence.inl"
+#ifdef SGPE_DLL_HOST
+void ApplyShaderRules(Character c,PaletteData::Document document);
+#endif
+inline void CommitRuleDraft(const Character& c,const AppearanceContext& data,const ColorAssignment& assignment) {
+    auto usesShaders=[](const auto& rules){
+        return std::any_of(rules.begin(),rules.end(),[](const auto& rule){return !rule.fillShaders.empty();});
+    };
+    if(usesShaders(ruleDraft) || usesShaders(ruleObserved)) {
+        auto document=CapturePalette(c,&assignment);
+#ifdef SGPE_DLL_HOST
+        ApplyShaderRules(c,std::move(document));
+        return;
+#endif
+    }
+    CommitColorAssignment(c,data,assignment);
+    ruleObserved=ruleDraft;
+    transformStatus="Rules applied; static links preserved.";
+}
 inline void Draw(HANDLE h,DWORD b,Character& c) {
     try {
         Bind(h,b); Tick();

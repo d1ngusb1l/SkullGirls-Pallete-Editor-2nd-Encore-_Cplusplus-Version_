@@ -82,15 +82,19 @@ void DrawGroup(const ColorGroup& group) {
             OverlayEditor::DrawTransformationEditor(c,bands);
             ImGui::EndDisabled();
             if(ImGui::Button("Remove shader assignments from this group")) {
+                // Deleting even an unshaded fill can renumber other rules' spare rows.
+                const bool rebuild=std::any_of(d.transformations.begin(),d.transformations.end(),
+                    [](const auto& rule){return !rule.fillShaders.empty();});
                 for(int b:bands) {
                     if(d.rainbow)d.rainbow->bands.erase(b);
                     if(d.colorLinks)d.colorLinks->links.erase(b);
-                    for(auto& rule:d.transformations){rule.links.erase(b);rule.fills.erase(b);}
+                    for(auto& rule:d.transformations){rule.links.erase(b);rule.fills.erase(b);rule.fillShaders.erase(b);}
                 }
                 if(d.rainbow && d.rainbow->bands.empty())d.rainbow.reset();
                 if(d.colorLinks && d.colorLinks->links.empty())d.colorLinks.reset();
                 d.transformations.erase(std::remove_if(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.links.empty() && rule.fills.empty();}),d.transformations.end());
-                apply();
+                if(rebuild)OverlayEditor::ApplyShaderRules(c,d);
+                else apply();
                 for(int b:bands)AssignDraftBand(Draft(c),b,0);
                 if(HasPending())Status="Other assignments removed. Overlay removal Pending; use Apply overlays.";
             }
