@@ -253,7 +253,7 @@ int main(){try {
         auto evaluate=[&](DWORD node,DWORD fighter) {
             bool active=true;int nodes=0;
             while(node){
-                Check(++nodes<=2,"Unbounded resource predicate");
+                Check(++nodes<=3,"Unbounded resource predicate");
                 const auto kind=Read(node,1)[0],opcode=Read(node+32,1)[0];float left=0;
                 Check(Read(node+24,1)[0]==1 && Read(node+16,1)[0]==0,"Resource comparison flag or right operand changed");
                 if(kind==0x20){const int bit=(int)floatAt(node+4);left=(Word(fighter+0x2c4+4*(bit/32))>>(bit%32))&1?1.f:0.f;}
@@ -261,12 +261,24 @@ int main(){try {
                 else if(kind==0)left=floatAt(node+4);
                 else Check(false,"Unexpected resource operand kind");
                 const float rhs=floatAt(node+20);
-                if(opcode==0x15)active=active && left!=rhs;else if(opcode==0x13)active=active && left>=rhs;else if(opcode==0x10)active=active && left<rhs;else Check(false,"Unverified resource opcode");
+                if(opcode==0x12)active=active && left==rhs;else if(opcode==0x15)active=active && left!=rhs;else if(opcode==0x13)active=active && left>=rhs;else if(opcode==0x10)active=active && left<rhs;else Check(false,"Unverified resource opcode");
                 node=Word(node+28);
             }
             return active;
         };
         auto rule=[&](const char* id,const char* resource,int value,std::map<int,int> links){auto r=chair;r.id=id;r.name=id;r.moveId.clear();r.enabled=true;r.resourceId=resource;r.resourceValue=value;r.links=links;return r;};
+        // Both predicates must install before either Det Mode transition.
+        c.Char_Name="RoboFortune";
+        writeFloat(entity+4*0x7C,1);writeFloat(entity+4*0x7D,1);
+        for(bool installedInDet:{false,true}) {
+            writeFlags(entity,{});if(installedInDet)writeFlags(entity,{29});
+            ApplyTransformation(c,rule("jump","robo-fortune/double-jump",1,{{1,2}}));
+            ApplyTransformation(c,rule("dash","robo-fortune/air-dash",1,{{3,4}}));
+            const DWORD jump=Word(Word(address)+12),dash=Word(Word(address)+44+12);
+            writeFlags(entity,{});Check(evaluate(jump,entity) && !evaluate(dash,entity),"Normal Robo air options failed");
+            writeFlags(entity,{29});Check(!evaluate(jump,entity) && evaluate(dash,entity),"Det Mode air options failed");
+            ResetTransformation(c,"jump");ResetTransformation(c,"dash");
+        }
         // Valentine: loaded vial flags 23-25 and vial count 0x63, both on her own entity.
         c.Char_Name="Valentine";auto mirrorValentine=mirror;mirrorValentine.Char_Name="Valentine";writeFlags(entity,{});writeFloat(entity+4*0x63,2);
         Check(ReadResourceProvider(c,context,"valentine/loaded-vial").value==0 && ReadResourceProvider(c,context,"valentine/vial-count").value==2,"Resource provider misread an available sample");

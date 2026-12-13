@@ -111,9 +111,7 @@ Det Mode her ordinary double jump does not qualify as an air dash.
 Resources → Air dash remaining reads zero as Spent and one as Unspent.
 The rule follows the counter through animation changes and any special
 move resets. It ignores the air jump counter (`0x7C`) and dash lockout
-(`0x80`). Archive evidence only. In Training, check both dash directions,
-cancel into an aerial normal, then land and jump again. Check a double
-jump alone on Peacock and compare the separate AIRDASH tag.
+(`0x80`). See the Training observations below.
 
 ## Double jump remaining
 
@@ -129,11 +127,29 @@ fighters retain the script with a zero initial count. Umbrella and
 Black Dahlia have a nonzero initial count but lack that spend path.
 Robo-Fortune requires Det Mode flag 29 clear for both states.
 
-Training verification pending. On Peacock, spend each option separately
-and check the other counter. Follow a double jump with an aerial normal,
-then land and jump again to check the refresh. On Robo-Fortune, check
-that activating Det Mode disables both double-jump states and enables
-the air-dash conditions, then check the reverse on expiration.
+### Training observations, 2026-12-13
+
+In the isolated runner, palettes 1 and 2 used alternate groups for jump
+(green unspent, magenta spent) and dash (cyan unspent, red spent).
+Peacock had 84 redirects per palette. The read-only trace saw all four
+counter pairs. Animations 108 and 113 spent dash alone, 68 spent jump
+alone, and fresh jump starts restored both. The tester confirmed the
+colors followed the air actions.
+
+The first Robo-Fortune run showed the correct counters but zero redirects.
+Checking the current mode as a prerequisite for loading prevented the
+two resources from coexisting. The corrected provider validates the
+sample even when inactive and leaves the mode check to the condition.
+Both palettes then had 108 redirects each, 27 per predicate. Reading the
+installed nodes confirmed flag 29 equal to zero before both jump bounds
+and unequal to zero before both dash bounds.
+
+On the same installed table, animation 71 spent jump, 195 set flag 29,
+63 refreshed both counters, 101 and 99 spent dash on separate jumps,
+199 cleared flag 29, and 71 and 72 spent jump again. The mirror stayed
+outside Det Mode. The tester confirmed the corrected Robo-Fortune
+colors through the mode changes. Other fighters retain archive and
+automated test coverage only.
 
 ## Valentine: loaded vial
 

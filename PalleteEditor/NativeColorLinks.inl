@@ -144,8 +144,8 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
         if(entities.size()!=1)return {};
         const DWORD entity=*entities.begin();int value=-1;std::string text;
         const int required=resource->requiredFlag;
-        if(required>=0 && bool(Word(entity+0x2c4+4*(required/32))&(1u<<(required%32)))!=resource->requiredFlagSet)
-            return {HypeAvailability::Unavailable,-1,resource->requiredFlagSet?"Unavailable outside Det Mode.":"Unavailable during Det Mode."};
+        // Both resources must install together. The native condition checks the mode each frame.
+        const bool inactive=required>=0 && bool(Word(entity+0x2c4+4*(required/32))&(1u<<(required%32)))!=resource->requiredFlagSet;
         if(resource->encoding==PaletteData::ResourceEncoding::Flag) {
             int set=0;
             for(const auto& entry:resource->values) {
@@ -173,6 +173,7 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
             text=entry?entry->label:"none (empty)";
         }
         if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(entity+0x330)!=data.actor || Word(data.actor+0x328)!=data.palette)return {};
+        if(inactive)return {HypeAvailability::Available,-1,resource->requiredFlagSet?"Inactive outside Det Mode.":"Inactive during Det Mode."};
         return {HypeAvailability::Available,value,std::string("Available: ")+resource->label+" is "+text+"."};
     } catch(...) {return {};}
 }
