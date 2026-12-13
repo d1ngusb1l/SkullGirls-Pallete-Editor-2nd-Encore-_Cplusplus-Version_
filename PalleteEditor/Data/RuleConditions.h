@@ -68,8 +68,6 @@ inline void ValidateCondition(const Condition& c,const std::string& character={}
     if(!c.resourceId.empty() || c.resourceValue!=-1) {
         const auto resource=FindCharacterResource(c.resourceId);
         if(!resource || !FindResourceValue(*resource,c.resourceValue))throw std::runtime_error("Unknown character resource or value.");
-        // Helper counts are computed by the host per frame, not readable from the entity.
-        if(resource->encoding==ResourceEncoding::ComputedHelperCount)throw std::runtime_error("This resource can only be a rule's main trigger.");
     }
     const auto owner=ConditionCharacter(c);
     if(!character.empty() && !owner.empty() && owner!=character)throw std::runtime_error("Rule condition is unsupported for this character.");
@@ -89,7 +87,7 @@ inline bool DllEvaluable(const Condition& c) {
 }
 inline bool NeedsDllHost(const Condition& c) {
     const auto resource=FindCharacterResource(c.resourceId);
-    if(resource && resource->encoding==ResourceEncoding::ComputedDigit)return true;
+    if(resource && ComputedResource(*resource))return true;
     const auto move=FindCharacterMove(c.moveId);
     return move && move->contextual;
 }
@@ -169,8 +167,9 @@ inline std::string ConditionLabel(const Condition& c) {
 // variable(id): float at entity+4*id. flag(bit): bit of the entity flag words at +0x2C4.
 // Each returns nullopt when unreadable. The results match the native encodings: the
 // same >=/< bounds (NaN matches nothing), the same flag bit and the same move ranges.
-template<class Variable,class Flag>
-std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag flag) {
+// helper(kind): the host's ComputedHelperCount value for HelperKinds()[kind], or nullopt.
+template<class Variable,class Flag,class Helper>
+std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag flag,Helper helper) {
     if(c.hypeLevel>=0) {
         const auto amount=variable(0x64);if(!amount)return std::nullopt;
         const auto bounds=HypeComparisons(c.hypeLevel);
@@ -178,7 +177,16 @@ std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag 
     }
     if(!c.resourceId.empty()) {
         const auto resource=FindCharacterResource(c.resourceId);if(!resource)return std::nullopt;
+        if(resource->requiredFlag>=0) {
+            const auto enabled=flag(resource->requiredFlag);
+            if(!enabled)return std::nullopt;
+            if(*enabled!=resource->requiredFlagSet)return false;
+        }
         if(resource->encoding==ResourceEncoding::Flag)return flag(resource->variable+c.resourceValue-1);
+        if(resource->encoding==ResourceEncoding::ComputedHelperCount) {
+            const std::optional<float> count=helper(resource->variable);if(!count)return std::nullopt;
+            return ComputedResourceActive(*resource,c.resourceValue,*count);
+        }
         const auto sample=variable(resource->variable);if(!sample)return std::nullopt;
         if(resource->encoding==ResourceEncoding::ComputedDigit)return ComputedResourceActive(*resource,c.resourceValue,*sample);
         // The bounds ResourceComparisons emits natively, without allocating on the evaluator path.
@@ -193,12 +201,20 @@ std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag 
     }
     return std::nullopt;
 }
+template<class Variable,class Flag>
+std::optional<bool> EvaluateCondition(const Condition& c,Variable variable,Flag flag) {
+    return EvaluateCondition(c,variable,flag,[](int)->std::optional<float>{return std::nullopt;});
+}
 // All hold: true; any false: false; otherwise unreadable.
+template<class Variable,class Flag,class Helper>
+std::optional<bool> EvaluateAll(const std::vector<Condition>& list,Variable variable,Flag flag,Helper helper) {
+    bool all=true;
+    for(const auto& c:list){const auto value=EvaluateCondition(c,variable,flag,helper);if(!value)return std::nullopt;all=all && *value;}
+    return all;
+}
 template<class Variable,class Flag>
 std::optional<bool> EvaluateAll(const std::vector<Condition>& list,Variable variable,Flag flag) {
-    bool all=true;
-    for(const auto& c:list){const auto value=EvaluateCondition(c,variable,flag);if(!value)return std::nullopt;all=all && *value;}
-    return all;
+    return EvaluateAll(list,variable,flag,[](int)->std::optional<float>{return std::nullopt;});
 }
 // Stop wins. Unreadable samples leave the latch unchanged and the caller closes its gate.
 inline bool NextLatch(bool latched,bool start,bool stop){return !stop && (latched || start);}

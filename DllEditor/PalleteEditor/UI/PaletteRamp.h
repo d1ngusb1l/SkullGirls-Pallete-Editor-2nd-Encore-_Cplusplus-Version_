@@ -35,6 +35,14 @@ inline uint32_t Adjust(uint32_t color,float hue,float saturation,float brightnes
     auto c=Decode(color);c.h=Wrap(c.h+hue);c.s=Shift(c.s,saturation);c.v=Shift(c.v,brightness);
     return Encode(c,color);
 }
+inline uint32_t Effect(uint32_t color,int effect) {
+    switch(effect) {
+    case 1:return Adjust(color,0,-1,0);
+    case 2:return color^0x00ffffffu;
+    case 3:return Adjust(color,.5f,0,0);
+    default:return color;
+    }
+}
 inline float HueDelta(float from,float to) { float d=to-from;return d-std::floor(d+0.5f); }
 inline float ShiftTo(float from,float to) {
     if(to>=from)return from<1?(to-from)/(1-from):0;

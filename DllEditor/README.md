@@ -46,7 +46,11 @@ The detached sprite preview follows the selected target/group across editor tabs
 
 **Advanced → Super shadow trail** puts an effect on the super-shadow afterimages only; the fighter itself keeps its normal look. Choose a trail texture (or none for a hue-only effect), whether the texture keeps its own colors or is multiplied with the Shadow 1/Shadow 2 shading, optionally recolor the texture through a shadow-color row, and set a hue shift and cycle speed. **Apply trail effect** applies it to the selected character's current palette; **Remove trail effect** clears it. To preview outside a super, enable **Display super shadow**.
 
-The effect is saved in the `.pal` (schema 6) and restored by Load and Auto-load. Each trail is matched to its fighter by that fighter's two shadow colors, so give the two players different shadow colors if they use different trail effects; when two fighters share both colors and want different effects, neither trail is changed. The effect is drawn by the editor DLL. The standalone editor keeps it through Load and Save but cannot show it.
+For a conditional trail, leave **Display super shadow** off. In **Transformation rules**, add a rule, choose a trigger, check **Show super shadow trail while active (DLL)**, and click **Apply rules**. You can leave the color links empty. Native super trails still appear. The preview checkbox overrides all rules for both players.
+
+For Annie, choose **Resources** and **Star Power**. For the rainbow look, open **Super shadow trail**, click **Star Power-style preset**, then **Apply trail effect**. Choose saturated shadow colors. The preset rotates the hue at 120 degrees per second and spreads it across the fading afterimages. This is an approximation. Styling applies to every trail on this palette, including natural supers. You can use the same styling with another fighter's triggers.
+
+Conditional and rainbow trails use schema 13. The original effect is saved in the `.pal` (schema 6) and restored by Load and Auto-load. Each trail is matched to its fighter by that fighter's two shadow colors, so give the two players different shadow colors if they use different trail effects; when two fighters share both colors and want different effects, neither trail is changed. The effect is drawn by the editor DLL. The standalone editor keeps it through Load and Save but cannot show it.
 
 ### Line effects
 

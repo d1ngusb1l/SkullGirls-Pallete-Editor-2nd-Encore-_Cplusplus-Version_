@@ -47,10 +47,14 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
 | Peacock: Item Drop charge | Not holding, Level 1–3 (DLL host only) |
-| Peacock: Taunt buff (Tenrai Ha) (candidate) | Not ready, Ready |
 | Peacock: Taunt buff (Tenrai Ha) | Not ready, Ready |
 | Big Band: Taunt buff (Lvl 1 Blockbusters) | Ready |
 | Robo-Fortune: Taunt buff (Headrone Salvo) | Ready |
+| Squigly: Taunt buff (Shun Goku Satsu) (candidate) | Ready |
+| Cerebella: Taunt buff (cat chance) (candidate) | Ready |
+| Parasoul: Taunt buff (Egret line) (candidate) | Ready |
+| Eliza: Taunt buff (Lady of Slaughter) (candidate) | Ready |
+| Marie: Taunt buff (Dust Bunny) (candidate) | Ready |
 
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See

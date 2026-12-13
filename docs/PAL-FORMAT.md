@@ -245,7 +245,6 @@ rejected. Legacy transformation presets cannot carry the predicate.
 | `squigly/punch-charge` | Squigly | 1 stored | entity flag 15 ≠ 0 |
 | `squigly/kick-charge` | Squigly | 1 stored | entity flag 16 ≠ 0 |
 | `black-dahlia/rounds` | BlackDahlia | 0–6 | variable 0x63 ≥ v·10⁶ and < (v+1)·10⁶ |
-| `umbrella/hunger` | Umbrella | 1–4 (1 emptiest, 4 fullest) | variable 0x68 ≥ v and < v+1 |
 | `black-dahlia/next-round` | BlackDahlia | 1 regular, 2 buckshot, 3 laser, 4 fire, 5 ice, 6 electric | DLL-computed gate ≥ 1 |
 
 Different values of the same resource are mutually exclusive, so their rules may
@@ -391,3 +390,12 @@ install them, since it cannot paint the spare rows. See
 Custom choices are saved separately in optional `.pal.textures.json` companions (see CUSTOM-TEXTURES.md). A palette that shows a custom
 image on its author's PC saves its built-in `texture` name unchanged, which is what every other
 reader draws. No schema version, field or envelope changes.
+
+## V13 conditional and rainbow trails
+
+A transformation can carry `"trail": true` alongside links or fills, or alone with
+`"links": []`. The existing predicate, preview and enabled fields still apply.
+The optional `effects.superShadow.rainbowTrail` boolean spreads hue by afterimage
+opacity and can be the only styling effect. Both fields default to false.
+Saving omits false fields and uses the lowest applicable previous schema when
+neither feature is enabled. The legacy color prefix is unchanged.

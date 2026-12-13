@@ -2,10 +2,10 @@
 #include "Data/AtomicFile.h"
 #include "Data/NativeRedirectPlan.h"
 #include "Data/BeowulfHype.h"
-#include "Data/MiscConditions.h"
-#include "Data/HelperCount.h"
-#include "Data/ResourceGateService.h"
 #include <unordered_map>
+#include "Data/ResourceGateService.h"
+#include "Data/HelperCount.h"
+#include "Data/MiscConditions.h"
 #include <limits>
 #include <iostream>
 #include <functional>
@@ -225,28 +225,6 @@ int main() {
         auto squigly=multiple;squigly.character="Squigly";squigly.transformations={resourceRule("punch","squigly/punch-charge",1,{{1,2}}),resourceRule("kick","squigly/kick-charge",1,{{1,2}})};
         Reject([&]{Encode(squigly);},"Independent Squigly charges overlapped on one band.");
         squigly.transformations[1].links={{2,1}};Require(Encode(DecodePal(EncodePal(squigly)))==Encode(squigly),"Squigly charges did not round-trip.");
-        // Install supers: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
-            const auto install=FindCharacterResource(id);
-            Require(install && install->encoding==ResourceEncoding::Flag && install->values.size()==1 && install->values[0].value==1,"Install super is not a single flag value.");
-            auto active=multiple;active.character=character;active.transformations={resourceRule("install",id.c_str(),1,{{1,2}})};
-            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Install super did not round-trip.");
-            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
-            Reject([&]{Decode(wrongCharacter);},"Install super applied to another fighter.");
-            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
-            Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
-        }
-        // Candidate flag states: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"}}) {
-            const auto state=FindCharacterResource(id);
-            Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
-            auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
-            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
-            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
-            Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
-            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
-            Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
-        }
         // Misc section: Parasoul tear detonation is a move-backed entry (no misc resource yet).
         Require(HasMiscConditions("Parasoul") && !HasMiscConditions("Marie"),"Misc availability is wrong.");
         for(const auto& resource:CharacterResources())Require(!resource.misc || HasMiscConditions(resource.character),"Misc resource not listed.");
@@ -390,6 +368,52 @@ int main() {
             Require(gates[0x5000]==0 && gates[0x5004]==1,"Two tears did not move the gate.");
             frame.helperCounts[0]=9;service.Observe(frame,sample,live,write);
             Require(gates[0x5000]==0 && gates[0x5004]==0,"Out-of-domain count left a gate open.");
+            // A toggle on a helper count reads the same host value, never entity variable 0.
+            ResourceGateService toggles;std::map<uintptr_t,float> latch;
+            ResourceBinding toggleBinding=binding;ResourceGate toggleGate;toggleGate.address=0x6000;
+            toggleGate.toggle=Toggle{{ResourceCondition("parasoul/tears-on-screen",3)},{ResourceCondition("parasoul/tears-on-screen",0)}};
+            toggleBinding.gates={toggleGate};toggles.Replace({toggleBinding});
+            auto writeLatch=[&](uintptr_t address,float value){latch[address]=value;return true;};
+            auto flagBit=[](uintptr_t,int)->std::optional<bool>{return false;};
+            auto observe=[&](std::optional<int> count){frame.helperCounts[0]=count;toggles.Observe(frame,sample,flagBit,live,writeLatch);};
+            observe(1);Require(latch[0x6000]==0,"Helper toggle opened before its start count.");
+            observe(3);Require(latch[0x6000]==1,"Helper toggle did not start at three tears.");
+            observe(1);Require(latch[0x6000]==1,"Helper toggle dropped its latch before the stop count.");
+            observe(std::nullopt);Require(latch[0x6000]==0,"Unreadable helper count left the toggle gate open.");
+            observe(0);Require(latch[0x6000]==0,"Helper toggle did not stop at zero tears.");
+        }
+        // Install supers: single-value flags owned by their own fighter.
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
+            const auto install=FindCharacterResource(id);
+            Require(install && install->encoding==ResourceEncoding::Flag && install->values.size()==1 && install->values[0].value==1,"Install super is not a single flag value.");
+            auto active=multiple;active.character=character;active.transformations={resourceRule("install",id.c_str(),1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Install super did not round-trip.");
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            Reject([&]{Decode(wrongCharacter);},"Install super applied to another fighter.");
+            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
+            Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
+        }
+        // Candidate flag states: single-value flags owned by their own fighter.
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"},{"Squigly","squigly/taunt-raging-dragon"},{"Cerebella","cerebella/taunt-cat"},{"Parasoul","parasoul/taunt-egret"},{"Eliza","eliza/taunt-buff"},{"Marie","marie/taunt-bunny"}}) {
+            const auto state=FindCharacterResource(id);
+            Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
+            auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]=character=="Squigly"?"Valentine":"Squigly";
+            Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
+            auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
+            Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
+        }
+        // Lingering taunt buff: a 0/1 count on Peacock's own entity.
+        {
+            const auto buff=FindCharacterResource("peacock/taunt-tenrai-ha");
+            Require(buff && buff->encoding==ResourceEncoding::Count && buff->variable==0x63 && ResourceCountValue(*buff,1)==1 && ResourceCountValue(*buff,0)==0 && !ResourceCountValue(*buff,2) && !ResourceCountValue(*buff,0.5f),"Peacock taunt buff domain failed.");
+            const auto comparisons=ResourceComparisons(*buff,1);
+            Require(comparisons.size()==2 && comparisons[0].opcode==0x13 && comparisons[0].rhs==1 && comparisons[1].opcode==0x10 && comparisons[1].rhs==2,"Peacock taunt buff comparisons failed.");
+            auto ready=multiple;ready.character="Peacock";ready.transformations={resourceRule("taunt","peacock/taunt-tenrai-ha",1,{{1,2}})};
+            Require(Encode(DecodePal(EncodePal(ready)))==Encode(ready),"Peacock taunt buff did not round-trip.");
+            auto wrongCharacter=Encode(ready);wrongCharacter["character"]="Valentine";
+            Reject([&]{Decode(wrongCharacter);},"Peacock taunt buff applied to another fighter.");
         }
         // Schema 9: combined (AND) conditions and toggle rules.
         {
@@ -442,6 +466,54 @@ int main() {
             std::map<int,float> vars;std::set<int> flags;
             auto variable=[&](int id)->std::optional<float>{auto found=vars.find(id);if(found==vars.end())return std::nullopt;return found->second;};
             auto flag=[&](int bit)->std::optional<bool>{return flags.count(bit)>0;};
+            std::set<std::string> dashRoster;
+            std::set<std::string> jumpRoster;
+            for(const auto& r:CharacterResources())if(std::string(r.id).ends_with("/double-jump")) {
+                jumpRoster.insert(r.character);
+                auto doc=multiple;doc.character=r.character;
+                doc.transformations={resourceRule("jump",r.id,0,{{1,2}})};
+                Require(Encode(DecodePal(EncodePal(doc)))==Encode(doc),"Double jump lost on reload.");
+                doc.character="Filia";Reject([&]{Encode(doc);},"Double jump accepted for Filia.");
+                const auto spent=ResourceCondition(r.id,0),fresh=ResourceCondition(r.id,1);
+                vars.clear();flags.clear();
+                Require(!EvaluateCondition(spent,variable,flag).has_value(),"Missing jump count matched.");
+                for(int remaining:{1,0,0,1}) {
+                    vars[0x7C]=float(remaining);vars[0x7D]=float(1-remaining);
+                    Require(EvaluateCondition(spent,variable,flag)==(remaining==0) &&
+                            EvaluateCondition(fresh,variable,flag)==(remaining==1),"Double jump spend or refresh failed.");
+                    if(std::string(r.character)=="RoboFortune") {
+                        flags.insert(29);
+                        Require(EvaluateCondition(spent,variable,flag)==false && EvaluateCondition(fresh,variable,flag)==false,"Jump during Det Mode.");
+                        flags.clear();
+                    }
+                }
+            }
+            Require(jumpRoster==std::set<std::string>{"Cerebella","Peacock","MsFortune","Valentine","Double","Squigly","BigBand","Fukua","RoboFortune","Marie"},"Double jump roster changed.");
+            for(const auto& r:CharacterResources())if(std::string(r.id).find("/air-dash")!=std::string::npos) {
+                dashRoster.insert(r.character);
+                auto doc=multiple;doc.character=r.character;
+                doc.transformations={resourceRule("dash",r.id,0,{{1,2}})};
+                const auto saved=Decode(Encode(doc));
+                Require(saved.transformations.at(0).resourceId==r.id && saved.transformations.at(0).resourceValue==0,"Spent dash lost on reload.");
+                doc.character="Parasoul";Reject([&]{Encode(doc);},"Dash accepted for Parasoul.");
+                const auto spent=ResourceCondition(r.id,0),fresh=ResourceCondition(r.id,1);
+                flags.clear();vars.clear();
+                if(doc.transformations.front().resourceId=="robo-fortune/air-dash") {
+                    for(int count:{0,1}) {
+                        vars[0x7D]=float(count);
+                        Require(EvaluateCondition(spent,variable,flag)==false && EvaluateCondition(fresh,variable,flag)==false,"Dash outside Det Mode.");
+                    }
+                    vars.clear();flags.insert(29);
+                }
+                Require(!EvaluateCondition(spent,variable,flag).has_value(),"Missing dash data treated as spent.");
+                for(int remaining:{1,0,0,1}) {
+                    vars[0x7D]=float(remaining);
+                    Require(EvaluateCondition(spent,variable,flag)==(remaining==0) &&
+                            EvaluateCondition(fresh,variable,flag)==(remaining==1),"Dash spend or refresh failed.");
+                }
+            }
+            Require(dashRoster==std::set<std::string>{"Filia","Peacock","MsFortune","Valentine","Eliza","RoboFortune","Annie"},"Air dash roster changed.");
+            vars.clear();
             vars[0x63]=3;Require(*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag),"Count condition missed its value.");
             vars[0x63]=2.5f;Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag) && *EvaluateCondition(ResourceCondition("valentine/vial-count",2),variable,flag),"Count condition bounds differ from native.");
             vars[0x63]=std::numeric_limits<float>::quiet_NaN();Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"NaN matched a count.");
@@ -453,17 +525,6 @@ int main() {
             vars.erase(0x63);Require(!EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"Unreadable sample reported a value.");
             Require(!EvaluateCondition(TagCondition("ATTACK"),variable,flag),"DLL claimed to evaluate a tag.");
             Require(NextLatch(false,true,false) && NextLatch(true,false,false) && !NextLatch(true,false,true) && !NextLatch(false,true,true) && !NextLatch(false,false,false),"Latch transitions changed.");
-        }
-        // Lingering taunt buff: a 0/1 count on Peacock's own entity.
-        {
-            const auto buff=FindCharacterResource("peacock/taunt-tenrai-ha");
-            Require(buff && buff->encoding==ResourceEncoding::Count && buff->variable==0x63 && ResourceCountValue(*buff,1)==1 && ResourceCountValue(*buff,0)==0 && !ResourceCountValue(*buff,2) && !ResourceCountValue(*buff,0.5f),"Peacock taunt buff domain failed.");
-            const auto comparisons=ResourceComparisons(*buff,1);
-            Require(comparisons.size()==2 && comparisons[0].opcode==0x13 && comparisons[0].rhs==1 && comparisons[1].opcode==0x10 && comparisons[1].rhs==2,"Peacock taunt buff comparisons failed.");
-            auto ready=multiple;ready.character="Peacock";ready.transformations={resourceRule("taunt","peacock/taunt-tenrai-ha",1,{{1,2}})};
-            Require(Encode(DecodePal(EncodePal(ready)))==Encode(ready),"Peacock taunt buff did not round-trip.");
-            auto wrongCharacter=Encode(ready);wrongCharacter["character"]="Valentine";
-            Reject([&]{Decode(wrongCharacter);},"Peacock taunt buff applied to another fighter.");
         }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
@@ -504,13 +565,6 @@ int main() {
         Require(heads.encoding==ResourceEncoding::Count && ResourceCountValue(heads,4)==4 && ResourceCountValue(heads,0)==0,"Head-drone count domain failed.");
         for(float invalid:{5.f,1.5f,-1.f})Require(!ResourceCountValue(heads,invalid),"Invalid head-drone count reported a value.");
         Require(ResourceComparisons(heads,2).size()==2 && ResourceComparisons(heads,2)[0].rhs==2 && ResourceComparisons(heads,2)[1].rhs==3,"Head-drone comparison bounds failed.");
-        const auto& hunger=*FindCharacterResource("umbrella/hunger");
-        Require(ResourceCountValue(hunger,1)==1 && ResourceCountValue(hunger,4)==4,"Hunger levels failed.");
-        for(float invalid:{0.f,5.f,2.5f,-1.f,std::numeric_limits<float>::quiet_NaN()})Require(!ResourceCountValue(hunger,invalid),"Invalid Hunger sample reported a value.");
-        Require(ResourceComparisons(hunger,3)[0].rhs==3 && ResourceComparisons(hunger,3)[1].rhs==4,"Hunger comparisons failed.");
-        auto umbrella=multiple;umbrella.character="Umbrella";umbrella.transformations={resourceRule("low","umbrella/hunger",1,{{1,2}}),resourceRule("high","umbrella/hunger",4,{{1,2}})};
-        Require(Encode(DecodePal(EncodePal(umbrella)))==Encode(umbrella),"Umbrella Hunger rules did not round-trip.");
-        umbrella.transformations[1].resourceValue=5;Reject([&]{Encode(umbrella);},"Out-of-range Hunger level accepted.");
         auto moves=hype;moves.transformations.clear();
         for(const auto& entry:CharacterMoves())if(entry.id=="beowulf/chair-toss" || entry.id=="beowulf/organic-arm") {
             Transformation rule{{{1,2}},255,0,"","","move-"+std::to_string(moves.transformations.size()),entry.label,true,-1,entry.id};
@@ -608,10 +662,44 @@ int main() {
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0]["lineEffects"]["rainbow"]=0; badRule["effects"]["transformations"][0]["lineEffects"]["pulse"]=0;
         Reject([&]{Decode(badRule);},"Rule line effect that changes nothing accepted.");
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0].erase("lineEffects"); Reject([&]{Decode(badRule);},"V7 without any line effects accepted.");
+        {
+            auto trails=d;
+            auto& rule=trails.transformations[0];
+            rule.links.clear();rule.trail=true;rule.previewMode=0;
+            const auto saved=Encode(trails);
+            Require(saved["version"]==13 && DecodePal(EncodePal(trails)).transformations[0].trail,"Trail-only round trip failed.");
+            auto bad=saved;bad["version"]=11;
+            Reject([&]{Decode(bad);},"Old schema accepted a trail.");
+            bad=saved;bad["effects"]["transformations"][0]["trail"]=1;
+            Reject([&]{Decode(bad);},"Numeric trail accepted.");
+            auto plan=BuildRedirectPlan({}, {},255,trails.transformations);
+            Require(plan.size()==1 && plan[0].trail && !plan[0].bytes[8] && plan[0].conditionRule==0,"Expected a predicate without color writes.");
+            rule.enabled=false;
+            Require(BuildRedirectPlan({}, {},255,trails.transformations).empty(),"Disabled trail emitted.");
+            rule.enabled=true;rule.previewMode=1;
+            Require(BuildRedirectPlan({}, {},255,trails.transformations).empty(),"Normal preview emitted a trail.");
+            rule.previewMode=2;
+            Require(BuildRedirectPlan({}, {},255,trails.transformations).at(0).conditionRule==-1,"Forced trail still conditional.");
+            auto rainbow=d;rainbow.superShadow=SuperShadow{};rainbow.superShadow->rainbowTrail=true;
+            Require(DecodePal(EncodePal(rainbow)).superShadow->rainbowTrail,"Rainbow trail round trip failed.");
+        }
         // V11 color fills: a rule sets a group's own colors instead of borrowing another group.
         {
             auto fills=d; fills.transformations[0].fills={{1,{0xff112233,0xff445566}}};
             const auto fillsJson=Encode(fills);
+            auto shaded=fills;
+            shaded.secondOverlay=dual.secondOverlay;
+            shaded.transformations[0].fillShaders[1]=2;
+            Require(Encode(shaded)["version"]==12,"Fill shaders need V12.");
+            auto decoded=DecodePal(EncodePal(shaded));
+            Require(RenderOverlay(decoded,2).bands==std::set<int>{2,255} && RenderOverlay(decoded,1).bands==std::set<int>{1},"Secondary fill shader lost.");
+            Require(decoded.secondOverlay->bands==std::set<int>{2},"Synthetic rows leaked into base assignments.");
+            shaded.secondOverlay.reset();
+            Reject([&]{Encode(shaded);},"Missing secondary accepted.");
+            shaded.transformations[0].fillShaders[1]=1;
+            Require(RenderOverlay(DecodePal(EncodePal(shaded)),1).bands==std::set<int>{1,255},"Primary fill shader lost.");
+            shaded.transformations[0].fillShaders[1]=3;
+            Reject([&]{Encode(shaded);},"Third shader slot accepted.");
             Require(fillsJson["version"]==11 && fillsJson["effects"]["transformations"][0]["fills"][0]["band"]==1,"Color fills did not select V11.");
             Require(DecodePal(EncodePal(fills)).transformations[0].fills==fills.transformations[0].fills,"Color fills did not round-trip.");
             Require(DecodeLegacyPrefix(EncodePal(fills)).colors==d.colors,"Color fills changed the legacy prefix.");

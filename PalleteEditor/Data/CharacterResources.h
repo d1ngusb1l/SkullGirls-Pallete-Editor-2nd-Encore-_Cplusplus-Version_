@@ -36,9 +36,41 @@ struct CharacterResource {
     // Misc: shown under the "Misc" trigger type instead of "Resources". Display grouping
     // only; it compiles and saves exactly like any other character resource.
     bool misc=false;
+    int requiredFlag=-1;
+    bool requiredFlagSet=true;
 };
 inline const std::vector<CharacterResource>& CharacterResources() {
+    // Only fighters whose root dash scripts spend kind-1 slot 0x7D.
+    // Initial values alone also match fighters without an air dash.
+    static const auto airDash=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Air dash remaining",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},
+            "Tracks the stored dash until it refreshes, even after the dash animation ends. Ignores temporary lockouts."};
+    };
+    static const auto doubleJump=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Double jump remaining",ResourceEncoding::Count,0x7C,1,
+            {{0,"Spent"},{1,"Unspent"}},"Tracks the stored double jump until it refreshes, independently of air dash."};
+    };
     static const std::vector<CharacterResource> resources={
+        airDash("filia/air-dash","Filia"),
+        airDash("peacock/air-dash","Peacock"),
+        airDash("ms-fortune/air-dash","MsFortune"),
+        airDash("valentine/air-dash","Valentine"),
+        airDash("eliza/air-dash","Eliza"),
+        {"robo-fortune/air-dash","RoboFortune","Air dash remaining (Det Mode)",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode. Tracks the stored dash after the animation ends.",false,29},
+        airDash("annie/air-dash","Annie"),
+        doubleJump("cerebella/double-jump","Cerebella"),
+        doubleJump("peacock/double-jump","Peacock"),
+        doubleJump("ms-fortune/double-jump","MsFortune"),
+        doubleJump("valentine/double-jump","Valentine"),
+        doubleJump("double/double-jump","Double"),
+        doubleJump("squigly/double-jump","Squigly"),
+        doubleJump("big-band/double-jump","BigBand"),
+        doubleJump("fukua/double-jump","Fukua"),
+        {"robo-fortune/double-jump","RoboFortune","Double jump remaining (outside Det Mode)",ResourceEncoding::Count,0x7C,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode to be off.",false,29,false},
+        doubleJump("marie/double-jump","Marie"),
         {"valentine/loaded-vial","Valentine","Loaded vial",ResourceEncoding::Flag,23,0,
             {{1,"Vial A (purple)"},{2,"Vial B (green)"},{3,"Vial C (orange)"}},
             "Most recently loaded vial type. Cleared when the syringe is thrown and by the poison counter super."},
@@ -86,11 +118,6 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
             {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
             "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
-        // Live Training traces (2026-12-12): integer 1-4 on her own entity, raised by feeding
-        // moves and drained one step at a time. HUD names per level are not matched yet.
-        {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
-            {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
-            "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
         {"peacock/item-drop-level","Peacock","Item Drop charge",ResourceEncoding::ComputedHelperCount,1,0,
             {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
             "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
@@ -101,15 +128,38 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             {{0,"Not ready"},{1,"Ready"}},
             "After a completed taunt, until the next fully charged Shadow of Impending Doom drops a Tenrai Ha."},
         // Big Band: flag 25 (Training scan 2026-12-12; flag 68 from the archive never set). Set when
-        // the completed taunt returns to stand, cleared when Horncrush_TubaTubaTuba (anim 207) starts.
+        // the completed taunt returns to stand, cleared when Horncrush_TubaTubaTuba (anim 207) starts. Rule checked in Training 2026-12-13.
         {"bigband/taunt-blockbuster","BigBand","Taunt buff (Lvl 1 Blockbusters)",ResourceEncoding::Flag,25,0,
             {{1,"Ready"}},
             "After a completed taunt, until the next Level 1 Blockbuster uses the extra hits."},
         // Robo-Fortune: flag 20 (Training scan 2026-12-12). Stays 0 when the taunt is hit out,
-        // set after a completed taunt, cleared when Headrone Salvo (anim 175) starts.
+        // set after a completed taunt, cleared when Headrone Salvo (anim 175) starts. Rule checked in Training 2026-12-13.
         {"robofortune/taunt-salvo","RoboFortune","Taunt buff (Headrone Salvo)",ResourceEncoding::Flag,20,0,
             {{1,"Ready"}},
             "After a completed taunt, until the next Headrone Salvo fires the doubled missiles."},
+        // Found from game data without a capture (2026-12-13, behavior catalog of the move
+        // scripts: the taunt sets the flag and the buffed move tests and clears it; the same
+        // method finds Big Band's flag 25 on Horncrush_EndBranch). Awaiting in-game checks.
+        // Squigly: neutral states may enter s.RagingDragon only while flag 30 is set; it clears it.
+        {"squigly/taunt-raging-dragon","Squigly","Taunt buff (Shun Goku Satsu)",ResourceEncoding::Flag,30,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until Shun Goku Satsu (Raging Dragon) is used."},
+        // Cerebella: flag 25, tested and cleared by RushPunch_Loop.
+        {"cerebella/taunt-cat","Cerebella","Taunt buff (cat chance)",ResourceEncoding::Flag,25,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next rush punch uses the raised cat chance."},
+        // Parasoul: flag 30, read and cleared through the owner by a soldier helper state.
+        {"parasoul/taunt-egret","Parasoul","Taunt buff (Egret line)",ResourceEncoding::Flag,30,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next Egret soldier uses the alternate line."},
+        // Eliza: flag 23 gates s.SekhVampireSuper_From_Eliza, which clears it.
+        {"eliza/taunt-buff","Eliza","Taunt buff (Lady of Slaughter)",ResourceEncoding::Flag,23,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until Lady of Slaughter uses the boosted version."},
+        // Marie: Taunt_End sets flag 16; DustBunnyToss_ForReal passes it to the bunny and clears it.
+        {"marie/taunt-bunny","Marie","Taunt buff (Dust Bunny)",ResourceEncoding::Flag,16,0,
+            {{1,"Ready"}},
+            "After a completed taunt, until the next Dust Bunny Toss carries the buff."},
     };
     return resources;
 }
@@ -143,7 +193,7 @@ inline std::string ResourceRuleLabel(const std::string& id,int value) {
 inline std::optional<int> ResourceCountValue(const CharacterResource& resource,float sample) {
     if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || std::floor(sample)!=sample)return std::nullopt;
     if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
-        if(sample>64)return std::nullopt;
+        if(sample<0 || sample>64)return std::nullopt;
         const int count=static_cast<int>(sample);
         return FindResourceValue(resource,count)?std::optional<int>(count):std::nullopt;
     }

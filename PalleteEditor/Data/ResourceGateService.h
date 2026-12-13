@@ -1,8 +1,8 @@
 #pragma once
 #include "CharacterResources.h"
 #include "RuleConditions.h"
-#include "BattleStats.h"
 #include "HelperCount.h"
+#include "BattleStats.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -106,7 +106,10 @@ public:
                 if(valid && gate.toggle) {
                     auto variable=[&](int id){return sample(frame.entity,id);};
                     auto bit=[&](int id){return flag(frame.entity,id);};
-                    const auto start=EvaluateAll(gate.toggle->start,variable,bit),stop=EvaluateAll(gate.toggle->stop,variable,bit);
+                    auto helper=[&](int kind)->std::optional<float>{
+                        if(kind<0 || kind>=(int)frame.helperCounts.size() || !frame.helperCounts[kind])return std::nullopt;
+                        return static_cast<float>(*frame.helperCounts[kind]);};
+                    const auto start=EvaluateAll(gate.toggle->start,variable,bit,helper),stop=EvaluateAll(gate.toggle->stop,variable,bit,helper);
                     // Unreadable: close the gate this evaluation but keep the latch.
                     if(start && stop){gate.latched=NextLatch(gate.latched,*start,*stop);active=gate.latched;}
                 } else if(valid && gate.stat) {

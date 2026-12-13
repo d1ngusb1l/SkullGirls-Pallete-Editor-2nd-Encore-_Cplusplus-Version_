@@ -16,13 +16,15 @@ struct TransformSettings {
     std::vector<PaletteData::Condition> conditions; // also required at the same time (schema 9)
     std::optional<PaletteData::Toggle> toggle;      // latched start/stop, evaluated by the DLL (schema 9)
     std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
+    std::map<int,int> fillShaders;
     PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
+    bool trail=false;
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;rule.trail=s.trail;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
@@ -31,6 +33,7 @@ struct ColorAssignment {
     std::map<int,int> staticLinks;
     int staticMask=255;
     std::vector<TransformSettings> transformations;
+    std::vector<size_t> trailOffsets;
     Bytes installedHeader;
     const PaletteData::MoveRouteTable* contextTable=nullptr;
     std::vector<PaletteData::MoveContextGate> contextGates;
@@ -142,6 +145,9 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
         for(int slot=0;slot<6;++slot){const DWORD entity=Word(root+0x1d4+4*slot);if(entity && Word(entity+0x330)==data.actor)entities.insert(entity);}
         if(entities.size()!=1)return {};
         const DWORD entity=*entities.begin();int value=-1;std::string text;
+        const int required=resource->requiredFlag;
+        // Both resources must install together. The native condition checks the mode each frame.
+        const bool inactive=required>=0 && bool(Word(entity+0x2c4+4*(required/32))&(1u<<(required%32)))!=resource->requiredFlagSet;
         if(resource->encoding==PaletteData::ResourceEncoding::Flag) {
             int set=0;
             for(const auto& entry:resource->values) {
@@ -169,6 +175,7 @@ inline ResourceSnapshot ReadResourceProvider(const Character& c,const Appearance
             text=entry?entry->label:"none (empty)";
         }
         if(Word(base+0x85ea4c)!=root || Word(root+0x168)!=4 || Word(root+0x5e8+4*c.ID)!=data.actor || Word(entity+0x330)!=data.actor || Word(data.actor+0x328)!=data.palette)return {};
+        if(inactive)return {HypeAvailability::Available,-1,resource->requiredFlagSet?"Inactive outside Det Mode.":"Inactive during Det Mode."};
         return {HypeAvailability::Available,value,std::string("Available: ")+resource->label+" is "+text+"."};
     } catch(...) {return {};}
 }
@@ -219,7 +226,7 @@ inline void ValidateRuntimeCondition(const Character& c,const AppearanceContext&
         return;
     }
     const auto& resource=PaletteData::RequireCharacterResource(condition.resourceId,condition.resourceValue,c.Char_Name);
-    if(resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported())throw std::runtime_error("Unsupported: this resource requires the synchronized DLL host.");
+    if(PaletteData::ComputedResource(resource) && !ContextSupported())throw std::runtime_error("Unsupported: this resource requires the synchronized DLL host.");
     const auto sample=ReadResourceProvider(c,data,condition.resourceId);
     if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
 }
@@ -238,7 +245,7 @@ inline void ValidateFills(const AppearanceContext& data,const TransformSettings&
     }
 }
 inline void ValidateTransformation(const Character& c,const AppearanceContext& data,const TransformSettings& settings) {
-    if(settings.links.empty() && settings.fills.empty()) throw std::runtime_error("Add at least one color link or set color.");
+    if(settings.links.empty() && settings.fills.empty() && !settings.trail) throw std::runtime_error("Add at least one color link, set color or enable a trail.");
     ValidateLinks(data,settings.links,settings.shadeMask);
     ValidateFills(data,settings);
     if((int)settings.mode<0 || (int)settings.mode>2) throw std::runtime_error("Invalid transformation preview mode.");
@@ -284,6 +291,11 @@ inline void ValidateTransformation(const Character& c,const AppearanceContext& d
     if(settings.mode==TransformMode::Automatic && settings.activationTag.empty() && TransformTrigger(c)=="preview-only")
         throw std::runtime_error("Automatic activation is validated for Annie and Filia Color 30 only. Use a manual preview here.");
 }
+inline DWORD FlagConditionNode(int bit,DWORD next,bool set=true) {
+    Bytes node(48);node[0]=0x20;float flag=(float)bit;memcpy(node.data()+4,&flag,4);
+    node[24]=1;Put(node,28,next);node[32]=set?0x15:0x12;
+    const DWORD memory=Allocate(node.size());Write(memory,node);return memory;
+}
 inline DWORD TransformCondition(const Character& c,const TransformSettings& settings,int rangeIndex=0,DWORD contextGate=0) {
     if(settings.stat) {
         if(!contextGate)throw std::runtime_error("Missing battle stat gate.");
@@ -293,8 +305,7 @@ inline DWORD TransformCondition(const Character& c,const TransformSettings& sett
         const auto& resource=PaletteData::RequireCharacterResource(settings.resourceId,settings.resourceValue,c.Char_Name);
         if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
             // Flag bit != 0: the live-validated Filia Color 30 shape (kind 0x20, opcode 0x15).
-            Bytes node(48);node[0]=0x20;float flag=(float)(resource.variable+settings.resourceValue-1);memcpy(node.data()+4,&flag,4);
-            node[24]=1;node[32]=0x15;const DWORD memory=Allocate(node.size());Write(memory,node);return memory;
+            return FlagConditionNode(resource.variable+settings.resourceValue-1,0);
         }
         if(resource.encoding==PaletteData::ResourceEncoding::Count) {
             // Lower bound, then exclusive upper bound, as Beowulf Hype. NaN fails both.
@@ -304,7 +315,7 @@ inline DWORD TransformCondition(const Character& c,const TransformSettings& sett
                 node[24]=1;Put(node,28,next);node[32]=static_cast<unsigned char>(it->opcode);
                 const DWORD memory=Allocate(node.size());Write(memory,node);next=memory;
             }
-            return next;
+            return resource.requiredFlag>=0?FlagConditionNode(resource.requiredFlag,next,resource.requiredFlagSet):next;
         }
         if(!contextGate)throw std::runtime_error("Missing computed resource gate.");
         return contextGate;
@@ -397,12 +408,12 @@ inline DWORD CombinedCondition(const Character& c,const TransformSettings& setti
         } else {
             const auto& resource=PaletteData::RequireCharacterResource(condition.resourceId,condition.resourceValue,c.Char_Name);
             if(resource.encoding==PaletteData::ResourceEncoding::Flag) {
-                Bytes node(48);node[0]=0x20;float flag=(float)(resource.variable+condition.resourceValue-1);memcpy(node.data()+4,&flag,4);
-                node[24]=1;Put(node,28,next);node[32]=0x15;next=ConditionNode(node);
+                next=FlagConditionNode(resource.variable+condition.resourceValue-1,next);
             } else if(resource.encoding==PaletteData::ResourceEncoding::Count) {
                 std::vector<std::pair<int,float>> comparisons;
                 for(const auto& comparison:PaletteData::ResourceComparisons(resource,condition.resourceValue))comparisons.push_back({comparison.opcode,comparison.rhs});
                 next=ComparisonChain(resource.variable,comparisons,next);
+                if(resource.requiredFlag>=0)next=FlagConditionNode(resource.requiredFlag,next,resource.requiredFlagSet);
             } else {
                 next=GateNode(next);installing.resourceGates.push_back({next+4,condition.resourceId,condition.resourceValue});
             }
@@ -455,7 +466,9 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules,(int)data.groups.size(),kPaintsColorFills);
     auto installing=assignment;installing.contextGates.clear();installing.resourceGates.clear();installing.contextTable=nullptr;installing.contextCharacter=c.Char_Name;installing.paletteIndex=c.Current_Pallete_Num;
     Bytes records;
+    installing.trailOffsets.clear();
     for(auto entry:plan) {
+        if(entry.trail)installing.trailOffsets.push_back(records.size()+9);
         if(entry.conditionRule>=0) {
             // The reproduced cleanup crash freed a gate referenced by two
             // records. Each record must own its complete independent graph.

@@ -7,6 +7,7 @@ struct RedirectRecord {
     std::array<unsigned char,44> bytes{};
     int conditionRule=-1;
     int conditionRange=0;
+    bool trail=false;
 };
 inline uint32_t RedirectWord(const unsigned char* bytes) {
     return uint32_t(bytes[0]) | uint32_t(bytes[1])<<8 | uint32_t(bytes[2])<<16 | uint32_t(bytes[3])<<24;
@@ -28,6 +29,16 @@ inline void VisitFillRows(const Rules& rules,int bandCount,Visitor visit) {
     }
 }
 
+// Expand only the render-time records. Saved overlay assignments use real bands.
+inline Overlay RenderOverlay(const Document& document,int slot) {
+    auto result=(slot==1?document.overlay:document.secondOverlay).value();
+    VisitFillRows(document.transformations,(int)document.groupSizes.size(),[&](FillRow row) {
+        const auto& shaders=document.transformations[row.rule].fillShaders;
+        auto it=shaders.find(row.band);
+        if(it!=shaders.end() && it->second==slot)result.bands.insert(row.row);
+    });
+    return result;
+}
 inline std::vector<FillRow> AssignFillRows(const std::vector<Transformation>& rules,int bandCount) {
     std::vector<FillRow> result;
     VisitFillRows(rules,bandCount,[&](FillRow row){result.push_back(row);});
@@ -59,6 +70,12 @@ inline std::vector<RedirectRecord> BuildRedirectPlan(const std::vector<unsigned 
         const auto move=FindCharacterMove(RuleMoveId(rule));
         const int rangeCount=move?(int)move->ranges.size():1;
         for(int range=0;range<rangeCount;++range) {
+            // A zero shade mask evaluates the predicate without redirecting any color.
+            // Keep a separate graph per range, as native teardown owns each record.
+            if(rule.trail && includeFills) {
+                append(0,0,0,rule.previewMode==0?i:-1,range);
+                result.back().trail=true;
+            }
             for(const auto& link:rule.links)append(link.first,link.second,rule.shadeMask,rule.previewMode==0?i:-1,range);
             for(const auto& fill:fillRows)if(fill.rule==i)append(fill.band,fill.row,rule.shadeMask,rule.previewMode==0?i:-1,range);
         }

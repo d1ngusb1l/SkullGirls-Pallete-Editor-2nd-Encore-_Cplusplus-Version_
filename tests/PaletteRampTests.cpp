@@ -7,6 +7,10 @@ int main(){
  // Sample the RGB cube, including black, whites, neutrals and arbitrary alpha.
  for(int r=0;r<=255;r+=17)for(int g=0;g<=255;g+=17)for(int b=0;b<=255;b+=17){
    uint32_t c=0x7d000000u|(r<<16)|(g<<8)|b;
+   Check(Effect(c,0)==c);
+   Check(Effect(c,1)==Adjust(c,0,-1,0));
+   Check(Effect(c,2)==(c^0xffffffu));
+   Check(Effect(c,3)==Adjust(c,.5f,0,0));
    Check(Encode(Decode(c),c)==c);
    Check(Adjust(c,0,0,0)==c);
    auto shifted=Adjust(c,.37f,0,0);
