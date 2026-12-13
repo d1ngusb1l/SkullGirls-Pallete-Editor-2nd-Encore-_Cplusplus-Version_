@@ -17,8 +17,16 @@ Start from a common event or a character state. Search for conditions, combine t
 - In the DLL, replace overlay, line and trail textures with local PNG or DXT5 DDS images. Keep the .pal.textures.json companion beside the .pal to retain your choices. The .pal alone uses built-in textures. (#30)
 - Trigger a super shadow trail or a native Star Power outline without changing any colors. The **Rainbow trail preset** colors afterimages. The outline cycles around the fighter, with **No offset** available. On Annie it follows Star Power and flickers near the end. (#35, #38)
 
+## Smoother in-game editing
+
+- The Advanced tab groups its controls by task. Loading and saving presets in the DLL no longer pauses the game while files are read or written. (#39)
+- The DLL does less work each frame when no effect is active and reuses buffers instead of allocating them. Line shaders and built-in textures load in the background, so the first use of an effect can show the native look for a moment. (#41)
+- **Legacy only** (Options > Palette mode, off by default, needs a restart) keeps color editing, line and shadow colors, Color Studio and Autoload and turns off every advanced effect. Advanced settings stay saved in your files. (#41)
+
 ## Compatibility and known limitations
 
+- Open December 2025 colors-only .pal files, including ones saved without line or shadow colors and ones written in text mode. (#42)
+- Palettes made when a character had a different number of colors (for example, 225-color Annie files from before she had 239) are skipped by Autoload and manual loads. Recolor them in the current editor.
 - Keep a backup before editing older palettes. Use the current editor for palettes with new rule actions. Colors-only saves omit advanced effects.
 - Umbrella’s veins and cracks can bleed onto overlay bands in Hunger states 1 and 2.
 - If two fighters share both shadow colors but use different trail effects, neither trail gets styled. Change one shadow color on one fighter to distinguish them.
