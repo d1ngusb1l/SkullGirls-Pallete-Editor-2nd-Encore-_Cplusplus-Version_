@@ -506,6 +506,28 @@ inline std::vector<unsigned char> EncodePal(const Document& d,bool colorsOnly=fa
     }
     return bytes;
 }
+// Checks a document's colors against the live group sizes (color 0 included).
+// Files saved before a game update gave a character more colors hold fewer.
+// The game appended the new colors after the existing groups (Annie went from
+// 225 to 239 when "star" and "star vfx4" were added), so such a file is
+// accepted when it ends on a group boundary. Returns true for an older count.
+inline bool CheckColorLayout(const Document& d,const std::vector<int>& live) {
+    size_t total=0; for(int size:live) total+=size;
+    const size_t count=d.colors.size();
+    if(count==total) {
+        if(!d.legacy && d.groupSizes!=live) throw std::runtime_error("Palette file group layout does not match this game build.");
+        return false;
+    }
+    if(count>total || count<2) throw std::runtime_error("Palette file color count does not match this character.");
+    if(!d.legacy) {
+        if(d.groupSizes.size()>=live.size() || !std::equal(d.groupSizes.begin(),d.groupSizes.end(),live.begin()))
+            throw std::runtime_error("Palette file group layout does not match this game build.");
+        return true;
+    }
+    size_t end=0;
+    for(int size:live) { end+=size; if(end==count) return true; if(end>count) break; }
+    throw std::runtime_error("Palette file color count does not match this character.");
+}
 inline Document DecodePalExact(const std::vector<unsigned char>& bytes);
 // Editor builds from early December 2025 wrote colors-only .pal files in text mode, so on
 // Windows every 0x0A byte gained a 0x0D in front. Undo that only when the result is an

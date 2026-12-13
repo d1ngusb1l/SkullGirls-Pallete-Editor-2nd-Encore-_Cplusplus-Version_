@@ -26,7 +26,7 @@ Start from a common event or a character state. Search for conditions, combine t
 ## Compatibility and known limitations
 
 - Open December 2025 colors-only .pal files, including ones saved without line or shadow colors and ones written in text mode. (#42)
-- Palettes made when a character had a different number of colors (for example, 225-color Annie files from before she had 239) are skipped by Autoload and manual loads. Recolor them in the current editor.
+- Load palettes saved before a character gained colors, such as 225-color Annie files from before she had 239. The file's colors fill the matching groups and the newer groups keep their current colors.
 - Keep a backup before editing older palettes. Use the current editor for palettes with new rule actions. Colors-only saves omit advanced effects.
 - Umbrella’s veins and cracks can bleed onto overlay bands in Hunger states 1 and 2.
 - If two fighters share both shadow colors but use different trail effects, neither trail gets styled. Change one shadow color on one fighter to distinguish them.

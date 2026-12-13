@@ -106,12 +106,9 @@ inline void ValidatePalette(const Character& c,const PaletteData::Document& docu
     }
     auto data=AppearanceData(c);
     if(document.character!=c.Char_Name) throw std::runtime_error("Palette file belongs to a different character.");
-    if(document.colors.size()!=(size_t)data.colorCount) throw std::runtime_error("Palette file color count does not match this character.");
-    if(!document.legacy) {
-        PaletteData::Encode(document);
-        std::vector<int> sizes; for(auto& group:data.groups) sizes.push_back(group.count);
-        if(document.groupSizes!=sizes) throw std::runtime_error("Palette file group layout does not match this game build.");
-    }
+    std::vector<int> sizes; for(auto& group:data.groups) sizes.push_back(group.count);
+    if(!document.legacy) PaletteData::Encode(document);
+    PaletteData::CheckColorLayout(document,sizes);
     for(const auto* effect:{&document.overlay,&document.secondOverlay}) {
         if(!*effect)continue;
         const auto& overlay=**effect;
@@ -149,7 +146,8 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
     auto restoreDrafts=[&]() { selected=draftBands; rainbowBands=draftRainbowBands; texture=draftTexture; lighting=draftLighting; tint=draftTint; rainbowSpeed=draftSpeed; rainbowInterval=draftInterval; };
     Original owner{data.actor,data.palette,0,c.ID,{}};
     try {
-        Bytes colors(4*data.colorCount); memcpy(colors.data(),document.colors.data(),colors.size());
+        // A file from before the character gained colors fills only the start; newer colors keep their live values.
+        Bytes colors=rollback.at(data.colors); memcpy(colors.data(),document.colors.data(),4*document.colors.size());
         Bytes lineBytes(4),shadowBytes(8); Put(lineBytes,0,document.lineColor); Put(shadowBytes,0,document.shadow1); Put(shadowBytes,4,document.shadow2);
         if(document.legacyKeepsLineAndShadows) { lineBytes=rollback.at(line); shadowBytes=rollback.at(shadow); }
         AppearanceTransaction(owner,[&]() {
