@@ -135,6 +135,9 @@ int main(int argc,char** argv) {try {
         Check(!plain.overlay && !plain.secondOverlay && !plain.lineEffects && !plain.superShadow &&
             !plain.rainbow && !plain.colorLinks && plain.transformations.empty() && !plain.legacyHueSpeed &&
             !plain.legacyHueInterval,"Colors-only mode retained effects");
+        Check(!plain.legacyKeepsLineAndShadows,"Colors-only mode dropped a file's line and shadow colors");
+        auto trailerless=source;trailerless.legacyKeepsLineAndShadows=true;
+        Check(PaletteMode::ColorsOnly(trailerless).legacyKeepsLineAndShadows,"Colors-only mode replaced live line and shadow colors");
         Check(C::ReadBytes(path)==bytes && C::Load(path,true).choices==choices,"Pair round trip");
         Check(C::Load(path,false).choices.empty(),"Disabled load");
         auto original=C::ReadText(side);

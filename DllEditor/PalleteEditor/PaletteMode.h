@@ -12,6 +12,8 @@ inline PaletteData::Document ColorsOnly(PaletteData::Document source) {
     colors.shadow1=source.shadow1;
     colors.shadow2=source.shadow2;
     colors.legacy=true;
+    // A colors-only file without the line and shadow trailer keeps the live values.
+    colors.legacyKeepsLineAndShadows=source.legacyKeepsLineAndShadows;
     return colors;
 }
 }
