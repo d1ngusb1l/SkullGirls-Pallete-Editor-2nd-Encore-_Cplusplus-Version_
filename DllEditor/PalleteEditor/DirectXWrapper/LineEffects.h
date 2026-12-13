@@ -23,6 +23,8 @@ struct SlotInput {
     std::shared_ptr<const ColorSet> colors;   // replaced only when the slot's palette colors change
     std::optional<PaletteData::LineEffects> effect;   // base effect
     std::vector<RuleInput> rules;                     // first active rule wins over the base
+    std::string primary,secondary;
+    std::string localTexture;                         // custom texture drawn instead of any built-in line texture (this PC only)
 };
 // Render thread: every slot's palette colors and applied line effect.
 void Update(const std::array<SlotInput,6>& input);

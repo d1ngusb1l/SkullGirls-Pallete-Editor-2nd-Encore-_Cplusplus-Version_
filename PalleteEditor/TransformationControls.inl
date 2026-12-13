@@ -14,6 +14,7 @@ inline void SelectTransformationPalette(const Character& c) {
 inline nlohmann::json TransformationPreset(const Character& c,const TransformSettings& settings) {
     ValidateTransformation(c,AppearanceData(c),settings);
     if(settings.hypeLevel>=0 || !settings.moveId.empty() || !settings.resourceId.empty() || Combined(settings) || settings.stat)throw std::runtime_error("Typed predicates require a .pal save; legacy presets cannot represent them.");
+    if(!settings.fills.empty())throw std::runtime_error("Set colors require a .pal save; legacy presets cannot represent them.");
     return {{"version",2},{"character",c.Char_Name},{"trigger",settings.activationTag.empty()?TransformTrigger(c):"tag:"+settings.activationTag},{"activationTag",settings.activationTag},
             {"previewMode",(int)settings.mode},{"links",settings.links},{"shadeMask",settings.shadeMask}};
 }
@@ -86,6 +87,50 @@ inline void DrawRuleConditions(const Character& c,TransformSettings& rule) {
     ImGui::TreePop();
 }
 inline PaletteData::StatCondition ruleStatDraft{"hp","self","<=",30};
+inline float ruleFillTint[3]{1.0f,0.3f,0.3f};
+// Palette colors are 0xAARRGGBB; fills keep each color's alpha.
+inline void ColorToFloats(uint32_t value,float out[3]){out[0]=((value>>16)&255)/255.0f;out[1]=((value>>8)&255)/255.0f;out[2]=(value&255)/255.0f;}
+inline uint32_t FloatsToColor(const float rgb[3],uint32_t alphaFrom) {
+    auto channel=[](float v){return (uint32_t)std::lround(std::clamp(v,0.0f,1.0f)*255.0f);};
+    return (alphaFrom&0xff000000u)|(channel(rgb[0])<<16)|(channel(rgb[1])<<8)|channel(rgb[2]);
+}
+inline std::vector<uint32_t> GroupColors(const AppearanceContext& data,int band) {
+    CheckAppearanceBand(data,band);const auto& group=data.groups[band];
+    const auto bytes=Read(data.colors+4*group.start,4*group.count);std::vector<uint32_t> colors(group.count);
+    memcpy(colors.data(),bytes.data(),bytes.size());return colors;
+}
+// Hue and saturation from one color; each original color keeps its brightness, so shading survives.
+inline std::vector<uint32_t> RecolorFromOne(const std::vector<uint32_t>& colors,const float rgb[3]) {
+    float h=0,s=0,v=0;ImGui::ColorConvertRGBtoHSV(rgb[0],rgb[1],rgb[2],h,s,v);
+    std::vector<uint32_t> result;
+    for(auto color:colors) {
+        float c[3];ColorToFloats(color,c);float oh=0,os=0,ov=0;ImGui::ColorConvertRGBtoHSV(c[0],c[1],c[2],oh,os,ov);
+        float out[3];ImGui::ColorConvertHSVtoRGB(h,s,ov,out[0],out[1],out[2]);result.push_back(FloatsToColor(out,color));
+    }
+    return result;
+}
+// The rule's "Set colors" groups: each shows its own colors while the rule is active.
+inline void DrawRuleFills(TransformSettings& rule,const AppearanceContext& data) {
+    if(!kPaintsColorFills)ImGui::TextDisabled("Set colors are saved with the palette. They show in game with the DLL editor only.");
+    int erase=-1;
+    for(auto& [band,colors]:rule.fills) {
+        ImGui::PushID(band+1000);
+        const std::string label=band<(int)data.groups.size()?data.groups[band].label:"Band "+std::to_string(band);
+        ImGui::Text("%s: set colors",label.c_str());ImGui::SameLine();
+        if(ImGui::SmallButton("Remove set colors"))erase=band;
+        for(size_t i=0;i<colors.size();++i) {
+            if(i%8)ImGui::SameLine();
+            float rgb[3];ColorToFloats(colors[i],rgb);
+            if(ImGui::ColorEdit3(("##fill"+std::to_string(i)).c_str(),rgb,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel))colors[i]=FloatsToColor(rgb,colors[i]);
+        }
+        ImGui::ColorEdit3("##tint",ruleFillTint,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel);ImGui::SameLine();
+        if(ImGui::Button("Recolor from this color"))colors=RecolorFromOne(colors,ruleFillTint);
+        if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted("Uses this color's hue and saturation and keeps each color's brightness.");ImGui::EndTooltip();}
+        ImGui::SameLine();if(ImGui::Button("Reset to current colors"))colors=GroupColors(data,band);
+        ImGui::PopID();
+    }
+    if(erase!=-1)rule.fills.erase(erase);
+}
 // Numeric battle-stat condition: stat, whose, comparison and number. Returns true when edited.
 inline bool DrawStatConditionEditor(PaletteData::StatCondition& draft) {
     bool changed=false;
@@ -223,20 +268,29 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                 CheckAppearanceBand(data,transformSource);CheckAppearanceBand(data,transformDestination);
                 if(!sourceBands.empty() && !sourceBands.count(transformSource))throw std::runtime_error("Select a native band in this group.");
                 if(transformSource==transformDestination)throw std::runtime_error("Choose different source and destination bands.");
-                rule.links[transformSource]=transformDestination;
+                rule.links[transformSource]=transformDestination;rule.fills.erase(transformSource);
             }
+            ImGui::SameLine();
+            if(ImGui::Button("Set colors instead")) {
+                CheckAppearanceBand(data,transformSource);
+                if(!sourceBands.empty() && !sourceBands.count(transformSource))throw std::runtime_error("Select a native band in this group.");
+                rule.links.erase(transformSource);
+                if(!rule.fills.count(transformSource))rule.fills[transformSource]=GroupColors(data,transformSource);
+            }
+            if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted("Give the group its own colors while this rule is active, without borrowing another group.");ImGui::EndTooltip();}
             int erase=-1;
             for(const auto& link:rule.links) {
                 ImGui::PushID(link.first);ImGui::Text("Band %d <- band %d",link.first,link.second);ImGui::SameLine();
                 if(ImGui::SmallButton("Remove link"))erase=link.first;ImGui::PopID();
             }
             if(erase!=-1)rule.links.erase(erase);
-            ImGui::TextUnformatted("Native shader shades (shared by this rule's links):");
+            DrawRuleFills(rule,data);
+            ImGui::TextUnformatted("Native shader shades (shared by this rule's links and set colors):");
             for(int shade=0;shade<8;++shade) {
                 if(shade)ImGui::SameLine();bool on=(rule.shadeMask&(1<<shade))!=0;
                 if(ImGui::Checkbox((std::to_string(shade+1)+"##ruleShade").c_str(),&on)){if(on)rule.shadeMask|=1<<shade;else rule.shadeMask&=~(1<<shade);}
             }
-            if(!sourceBands.empty() && std::any_of(rule.links.begin(),rule.links.end(),[&](const auto& link){return !sourceBands.count(link.first);}))ImGui::TextWrapped("This rule also affects other groups. Its trigger, enabled state and shades are shared across all its links.");
+            if(!sourceBands.empty() && (std::any_of(rule.links.begin(),rule.links.end(),[&](const auto& link){return !sourceBands.count(link.first);}) || std::any_of(rule.fills.begin(),rule.fills.end(),[&](const auto& fill){return !sourceBands.count(fill.first);})))ImGui::TextWrapped("This rule also affects other groups. Its trigger, enabled state and shades are shared across all its links.");
             if(remove){ruleDraft.erase(ruleDraft.begin()+ruleIndex);ruleIndex=0;}
         }
         if(ImGui::Button("Apply rules")) {
