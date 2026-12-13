@@ -24,5 +24,5 @@ namespace AdvancedPalette {
     void ForgetMatch();
     void ResetAutoLoad();
     bool Load(const std::string& path);
-    bool Save(const std::string& path,bool legacy=false);
+    bool Save(const std::string& path,bool legacy=false,bool assign=false);
 }

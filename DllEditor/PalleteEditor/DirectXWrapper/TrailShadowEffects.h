@@ -11,6 +11,7 @@ struct SlotInput {
     bool present=false;
     uint32_t shadow1=0,shadow2=0;
     std::optional<PaletteData::SuperShadow> effect;
+    std::string localTexture;   // custom texture drawn instead of the effect's built-in texture (this PC only)
 };
 // Render thread: every slot's live shadow colors and applied trail effect.
 void Update(const std::array<SlotInput,6>& input);

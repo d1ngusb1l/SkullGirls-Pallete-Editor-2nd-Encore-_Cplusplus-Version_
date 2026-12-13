@@ -38,12 +38,14 @@ $candidates=@{
     Painwheel   =@{self=@();context=@{}}                                        # Hatred Install: flag 25 (flag 24 never set), 0x8F = 64
     RoboFortune =@{self=@();context=@{}}                                        # Lvl 3 Det Mode: flag 29 (flag 30 = detonation tick)
     MsFortune   =@{self=@();context=@{}}                                        # headless: no lead, use -Scan
+    # Tears: own 0x63 = running toss counter, 0x64 = slot ring 0-6 (live capture); 0x8E pulse; tear helpers
+    # reached through context pointers flip 0xFD/0xFE 0->1->0 when Napalm Pillar detonates them.
+    Parasoul    =@{self=@(0x63,0x64,0x8E);context=@{'0x2D4'=@(0xFD,0xFE);'0x2D8'=@(0xFD,0xFE);'0x2DC'=@(0xFD,0xFE);'0x2E0'=@(0xFD,0xFE);'0x2E4'=@(0xFD,0xFE)}}
     # Lingering taunt effects: flag words are always recorded; add -Scan for variables.
     # Leads per character come from scripts/find-taunt-leads.py.
     BigBand     =@{self=@();context=@{}}                                        # Lvl 1 Blockbuster extra hits; Taunt_End sets flags 25/68
     Cerebella   =@{self=@();context=@{}}                                        # next Lock n' Load cat chance
     Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
-    Parasoul    =@{self=@();context=@{}}                                        # next Egret Call quote
     Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
     Marie       =@{self=@();context=@{}}                                        # bunny buff; Taunt_End sets flag 16, s.Taunt writes 0x9A-0x9D
 }
