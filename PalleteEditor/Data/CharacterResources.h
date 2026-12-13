@@ -19,9 +19,9 @@ namespace PaletteData {
 // ComputedDigit: kind-1 float holds C*1000000 + six chamber digits. "Next round" is the
 //   last digit, which native comparisons cannot isolate; the DLL computes it at the
 //   appearance evaluator entry and writes a 1/0 gate into a node it owns.
-// ComputedHelperCount: live helpers of one kind owned by the fighter, counted by the DLL
+// ComputedHelperCount: a value read from helpers the fighter owns, computed by the DLL
 //   (HelperCount.h; `variable` indexes HelperKinds()) and written into a gate like
-//   ComputedDigit. Values are exact counts.
+//   ComputedDigit. Values are exact: a live helper count, or a held charge level.
 enum class ResourceEncoding { Flag, Count, ComputedDigit, ComputedHelperCount };
 struct ResourceValue { int value; const char* label; };
 struct CharacterResource {
@@ -86,6 +86,9 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
             {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
             "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
+        {"peacock/item-drop-level","Peacock","Item Drop charge",ResourceEncoding::ComputedHelperCount,1,0,
+            {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
+            "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
         // Lingering taunt effects (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Lingering taunt
         // effects"). s.Taunt writes 1/0 to her own 0x63 and s.ItemDrop_ForReal (the dropped
         // item) reads it. Checked in Training on 2026-12-12.

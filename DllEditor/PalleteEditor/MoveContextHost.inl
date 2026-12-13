@@ -75,12 +75,12 @@ inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
         if(computed) {
             PaletteData::ResourceFrame frame;
             frame.actor=actor;frame.palette=palette;frame.entity=entity;frame.slot=slot;frame.character=name;frame.paletteIndex=index;
-            // Helper counts: a bounded walk of the shared entity pool, only for this fighter's kinds.
+            // Helper counts and held charges: a bounded walk of the shared entity pool, only for this fighter's kinds.
             std::array<uintptr_t,6> fighters{};bool tableRead=true;
             for(int n=0;n<6 && tableRead;++n){DWORD value=0;tableRead=Word(root+0x1d4+4*n,value);fighters[n]=value;}
             for(size_t kind=0;tableRead && kind<PaletteData::HelperKinds.size() && kind<frame.helperCounts.size();++kind)
                 if(!strcmp(name,PaletteData::HelperKinds[kind].character))
-                    frame.helperCounts[kind]=PaletteData::CountOwnedHelpers(fighters,entity,PaletteData::HelperKinds[kind].kind,
+                    frame.helperCounts[kind]=PaletteData::ReadHelperValue(fighters,entity,PaletteData::HelperKinds[kind],
                         [](uintptr_t address,uint32_t& value){DWORD word=0;if(!Word(address,word))return false;value=word;return true;},
                         [](uintptr_t address,float& value){return Read(address,&value,4);});
             // Battle stats: a few direct reads of the match root and fighter actors, no allocation.

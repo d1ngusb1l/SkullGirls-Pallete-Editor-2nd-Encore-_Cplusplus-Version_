@@ -46,6 +46,7 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Beowulf: Chair | Held, Away (chairless) |
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
+| Peacock: Item Drop charge | Not holding, Level 1–3 (DLL host only) |
 | Peacock: Taunt buff (Tenrai Ha) | Not ready, Ready |
 | Big Band: Taunt buff (Lvl 1 Blockbusters) | Ready |
 | Robo-Fortune: Taunt buff (Headrone Salvo) | Ready |
