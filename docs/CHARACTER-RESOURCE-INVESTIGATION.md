@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine; Beowulf as control). Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune, Parasoul; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -94,6 +94,62 @@ hypotheses suggested by operand patterns only.
 | Beowulf (control) | `5302729ad0f055f1c89008c189f69ce2ce167f508ba77e619a889bbe59540411` | 2,457,242 | 688 | 34 | 72,713 |
 
 The other 14 identities are written to `build/resource-inventory/summary.json`.
+
+## Air dash remaining
+
+The roster scan with `scripts/investigate-foit-resources.py` against the
+ReplayLab runner archives found root kind-1 variable `0x7D` (fighter + `0x1F4`)
+written by both `AirDash_ForReal` and `AirBackdash_ForReal` for Filia,
+Peacock, Ms. Fortune, Valentine, Eliza, Robo-Fortune and Annie. Valentine
+also spends it in `AirDash_FromGroundBackDash`. Jump starts refresh the
+counter. Several other fighters initialize the slot to one without those
+dash writes, so the initial value alone cannot establish support.
+
+Robo-Fortune requires Det Mode (flag 29) for either state. Outside
+Det Mode her ordinary double jump does not qualify as an air dash.
+
+Resources → Air dash remaining reads zero as Spent and one as Unspent.
+The rule follows the counter through animation changes and any special
+move resets. It ignores the air jump counter (`0x7C`) and dash lockout
+(`0x80`). See the Training observations below.
+
+## Double jump remaining
+
+Resources → Double jump remaining reads the fighter's kind-1 slot
+`0x7C` (+`0x1F0`). Zero means Spent and one means Unspent. This tracks
+the resource through animation changes. A move that consumes or restores
+the resource can also change the condition.
+
+The ReplayLab runner archive scan found `DoubleJump_ForReal` writes and
+an initial count of one for Cerebella, Peacock, Ms. Fortune, Valentine,
+Double, Squigly, Big Band, Fukua, Robo-Fortune and Marie. Some other
+fighters retain the script with a zero initial count. Umbrella and
+Black Dahlia have a nonzero initial count but lack that spend path.
+Robo-Fortune requires Det Mode flag 29 clear for both states.
+
+### Training observations, 2026-12-13
+
+In the isolated runner, palettes 1 and 2 used alternate groups for jump
+(green unspent, magenta spent) and dash (cyan unspent, red spent).
+Peacock had 84 redirects per palette. The read-only trace saw all four
+counter pairs. Animations 108 and 113 spent dash alone, 68 spent jump
+alone, and fresh jump starts restored both. The tester confirmed the
+colors followed the air actions.
+
+The first Robo-Fortune run showed the correct counters but zero redirects.
+Checking the current mode as a prerequisite for loading prevented the
+two resources from coexisting. The corrected provider validates the
+sample even when inactive and leaves the mode check to the condition.
+Both palettes then had 108 redirects each, 27 per predicate. Reading the
+installed nodes confirmed flag 29 equal to zero before both jump bounds
+and unequal to zero before both dash bounds.
+
+On the same installed table, animation 71 spent jump, 195 set flag 29,
+63 refreshed both counters, 101 and 99 spent dash on separate jumps,
+199 cleared flag 29, and 71 and 72 spent jump again. The mirror stayed
+outside Det Mode. The tester confirmed the corrected Robo-Fortune
+colors through the mode changes. Other fighters retain archive and
+automated test coverage only.
 
 ## Valentine: loaded vial
 
@@ -350,7 +406,7 @@ palettes save and reload (see the color-zero note in PAL-FORMAT). Catalog: `Pall
 | `valentine/vial-count` | `0x63` integer 0-3, both mirrors | ≥ v, < v+1 |
 | `squigly/punch-charge`, `squigly/kick-charge` | flags 15/16, both mirrors | flag ≠ 0 |
 | `black-dahlia/rounds` | `0x63` millions digit, both mirrors | ≥ v·10⁶, < (v+1)·10⁶ |
-| `umbrella/hunger` | `0x68` integer 1-4, live Training traces (needs in-game rule check and HUD names) | ≥ v, < v+1 |
+| `umbrella/hunger` | `0x68` integer 1-4, live Training traces; rule, save, reload and Auto-load checked in game (state names pending) | ≥ v, < v+1 |
 | `black-dahlia/next-round` | `0x63 mod 10`, labels from the maintainer's load order | DLL-computed gate |
 
 `black-dahlia/next-round` meets the packed-field stop condition for a native
@@ -366,6 +422,311 @@ reset; Black Dahlia's reload behaviour after mixed loads; and the remaining in-g
 checks (visible rule and rule-linked line effect per resource, mirrors,
 tag and assist, fresh round and match, save/load/Auto-load, palette switch, device
 reset, legacy files).
+
+## Install supers
+
+Requested: a rule that is active while a character's install super lasts. Installs
+outlive their activation move, so whole-move triggers cannot express them; they need a
+persistent state, like the resources above.
+
+| Character | Install | Archive lead | Catalog entry |
+| --- | --- | --- | --- |
+| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 25 ≠ 0 (runtime, below) |
+| Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 25 ≠ 0 (runtime, below) |
+| Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | `robofortune/det-mode`, flag 29 ≠ 0 (runtime, below) |
+
+**Hypothesis.** The activation move sets the flag on the fighter's own entity and it
+stays set until the install ends (timer, deactivate move, or being hit out of it). Flags
+0, 5, 12 and 13 are generic for most characters, so a candidate must be shown
+not to toggle during ordinary moves. The entries ship
+in a draft change so that the in-game readout (Transformation rules shows
+"Star Power: Available: … is Active/none") can be used as a second check.
+
+### Annie runtime evidence (test-pass recorder, 2026-12-10)
+
+Steps A2/A3, Annie's own entity, per-tick deltas at about 30 Hz.
+
+| Observation | Flag 14 | Flag 25 | `0x63` |
+| --- | --- | --- | --- |
+| Baseline | 0 | 0 | 0 |
+| `s.StarPower` (animation 237) starts | 1, clears about 2.5 s later | 0 | 0 |
+| About 1.4 s after activation | | 1 (one tick after `0x63`) | 100 |
+| During the install | 0 | 1 | counts down about 2.86/s (about 35 s) |
+| `s.StarPowerDeactivate` (animation 238) | | 0 on the same tick `0x63` reaches 0 | 0 |
+| Player-2 Annie (slot 3), idle | unchanged | unchanged | unchanged |
+| Step A4: player-2 Annie activates, timer runs out | on 20.4–22.8 s | on 21.9–57.9 s (about 36 s) | 100 at 21.9 s, 0 at 57.9 s |
+| Step A4: player-1 Annie, idle after an earlier install | **stuck on** for the whole step | 0 | 0 |
+
+Flag 14 starts with the activation move and can stay set after the install ends, so it
+is not usable; the install is flag 25, with `0x63` as its timer, in both mirror directions.
+Bit 26 of the same word toggles every frame and is unrelated. Also held through the
+install: `0x8F` = 64, `0x9A`/`0x9B`/`0x9C` = 253/143/61 (likely a tint colour), `0xAC` = 1.
+Not yet captured: tag out during the install.
+
+### Painwheel runtime evidence (test-pass recorder step A5)
+
+Player-1 Painwheel, two installs, each starting with animation 231.
+
+- Flag 24 (the archive lead) was never set.
+- Flag 25 was on 13.3–27.1 s and 34.6–51.3 s, one span per install. During the second
+  install the maintainer tagged out and back in; flag 25 held until the install ended.
+- Own `0x8F` goes 0 → 64 at activation and back to 0 at each end, exactly as for Annie
+  in step A4. Flag 25 with `0x8F` = 64 looks like a shared "install active" marker.
+- `0x4C` is nonzero only during installs but not constant; `0x63` is unrelated here.
+  Flag 78 was on 25.9–27.1 s, just before the first end (likely the end animation).
+- Step A6 (player-2 Painwheel only, slot 4) matches: flag 25 on 8.2–21.9 s and 27.2–39.9 s,
+  animation 231 at each start, `0x8F` 0 → 64 → 0; player 1's Painwheel unchanged.
+
+### Robo-Fortune runtime evidence (test-pass recorder, end of A6 and A7)
+
+Player-1 Robo-Fortune (slot 2).
+
+- Det Mode starts during animation 195: flag 29 sets, own `0x8F` 0 → 64, `0x4C` 0 → 2,
+  `0x4B` 0 → 2.02.
+- It stays on through the start of A7 (flag 29, `0x8F` = 64, `0x6A` = 4). Flag 30 sets at
+  1.7 s; at 1.8 s flags 29 and 30 clear together and `0x8F` returns to 0. Animations
+  199 → 200 → 201 (1.8–3.8 s) are the explosion.
+- After it: `0x3B` 0 → 2 → 3, `0x3E` 1 → 2, `0xB0` 15225 → 360 → 0, `0x6A` 3 → 2.
+- Player-2 Robo-Fortune (slot 5) unchanged.
+
+Det Mode is flag 29 for its whole duration; flag 30 is a one-tick detonation marker, and
+flag 25 is not involved. `0x8F` = 64 is common to all three installs. Not captured: Det
+Mode ending without a detonation, a tag out during it, and the player-2 direction.
+
+### In-game validation (2026-12-12)
+
+Training, build 26588330, DLL built from a branch containing these entries. Each rule
+recolored for the whole install: Star Power until its timer ran out, Hatred Install for its
+full duration, and Det Mode until it ended without a detonation.
+
+**Sampler runs** (`read-character-resources.ps1` now accepts `Annie`, `Painwheel` and
+`RoboFortune`; flag words cover bits 0–127):
+
+1. Idle baseline, then normals and specials without the install: candidate bit stays 0.
+2. Activate the install: the bit goes to 1 when the install starts.
+3. Keep acting (normals, specials, getting hit, blocking) during the install: bit stays 1.
+4. End it each available way (timer runs out; Annie's deactivate; KO; tag out if allowed):
+   the bit returns to 0 at the end and not earlier.
+5. Mirror match, player 2 activates alone: only that fighter's bit changes.
+
+Keep an entry only while runs 1–5 match; otherwise correct the
+bit in `PalleteEditor/Data/CharacterResources.h` from the trace.
+## Requested states without archive leads (awaiting captures)
+
+Requested: rules for Ms. Fortune headless, Beowulf without his chair, Robo-Fortune's head
+drone count and Black Dahlia's empower. The move catalog only shows move-scoped names
+(`s.HK_Headless`, `c.HK_NoChair`/`s.Pick_Up_Chair`/`s.Chair_Recall`, `c.HK_Until3Heads`,
+`s.Empower`/`Empower_Success`/`s.HP_Empowered`); the persistent state behind each is not
+decoded from the archive. Headless and chairless now have candidate entries from replay
+correlation (below); empower and head drones have none.
+
+| Request | Leads | Ownership risk |
+| --- | --- | --- |
+| Ms. Fortune headless | `s.HK_Headless`, `c.HP_Headless_Assist`; the survey found no persistent variable | The head is a helper; the fighter may still keep a flag |
+| Beowulf chairless | `c.HK_NoChair*`, `j.HP_NoChair*`, `s.ChairToss_*`, `s.Chair_Recall*`, `s.Pick_Up_Chair*` | The chair is a child entity with its own variables (its `0x64` is not Hype) |
+| Robo-Fortune head drones | `c.HK_Until3Heads*`; child `Head_*` | Heads are helpers; the cap of 3 suggests a counter on the fighter |
+| Black Dahlia empower | `s.Empower`, `Empower_Success`, `s.HP/c.HP_Empowered`, `s.ThrowEmpowered` | Choosing the empowered variant suggests a fighter flag or variable |
+
+**Sampler runs** (`read-character-resources.ps1 -Scan`, flag words bits 0–127 and own
+variables `0x34`–`0xB0`), each 20–40 seconds in Training, mirror match:
+
+1. Ms. Fortune: idle, lose the head (`s.HK_Headless` throw), act headless, pick it back up;
+   then player 2 alone.
+2. Beowulf: idle with chair, throw the chair, act chairless, pick it up; throw again, recall;
+   then player 2 alone.
+3. Robo-Fortune: idle, place heads one at a time up to 3, let them detonate or expire;
+   then player 2 alone.
+4. Black Dahlia: idle, empower, use an empowered move, empower again and wait; then player 2.
+
+**Replayed-round leads** (combined test pass, replay log correlation, Dec 2026). These are
+correlations, not controlled captures:
+
+| Request | Lead | Alignment | Catalog |
+| --- | --- | --- | --- |
+| Ms. Fortune headless | flag 20 sets and `0x8B` goes 0 → 1 at the head spike (anim 167) | 100% at the spike; pick-up/recall never occurred in the logs | `ms-fortune/headless`, flag 20 ≠ 0 (candidate) |
+| Beowulf chairless | flag 21 sets at each toss (191–198), clears at recall | 78%; `0x8B` toggles -1/0 around pick-ups (56%) | `beowulf/chairless`, flag 21 ≠ 0 (candidate) |
+| Black Dahlia empower | during 205–208: `0x6F` 0 → 1 → 2 → 0, `0x72` → 3, flag 21 on about 1.3 s | See live traces below | see below |
+| Robo-Fortune heads | none | | see live traces below |
+
+`0x47`/`0x48` pulse during every super for every character and `0x86` latches after the
+first super: these are generic, not resources. The scan captures above must still show
+flag 20 and flag 21 clearing at the pick-up/recall and staying put through hits, tags and
+assists before the candidates are promoted.
+
+**Live Training traces** (combined test DLL, Dec 12 2026):
+
+| Request | Finding | Catalog |
+| --- | --- | --- |
+| Robo-Fortune heads | `0x6A` = heads available: starts at 4, -1 per Launch Headrone (anim 125), refills over time; 20 of 24 changes at launches. Flag 23 pulses per launch; flag 32 holds about 10 s after launches | `robo-fortune/heads`, Count `0x6A` 0–4 (candidate) |
+| Ms. Fortune headless | flag 20 sets at head-off (anim 467) and clears on tag-in (anim 466); toggles briefly during anims 160/163/164. `0x8B` is a 0.6 s pulse | kept as candidate; may mean "head away" rather than headless |
+| Beowulf chairless | flag 21 sets about 2.5 s after a toss and clears on anim 197 (recall); `0x8B` also flips around unrelated anims | kept as candidate |
+| Black Dahlia empower | flag 21 sets at Empower (anim 207) and stays to the end of the trace; `0x6F`/`0x72` are move scratch | `black-dahlia/empowered`, flag 21 ≠ 0 (candidate) |
+
+**In-game rule checks (Dec 12 2026):** `robo-fortune/heads` and `black-dahlia/empowered`
+pass. `ms-fortune/headless` on flag 20 **failed**: the flag is 0 only during the recall
+(anims 160–162) and at tag-in, and 1 with the head both off and on. A 10 ms trace of six
+throws shows `0x8B` = 1 from the throw (anim 164) to the reattach (anim 163) and 0 otherwise
+(`0x6C` -60/44 and `0xB0` 4/1 flip at the same points); the entry now reads `0x8B` as a
+0/1 count, awaiting a recheck. `beowulf/chairless` on flag 21 failed (turns on after the
+throw but does not follow the chair): it sets on a later move and clears at the next
+throw. The Beowulf trace (12 throws, two fighters) shows own `0x8B` = -1 from the throw
+frame until the catch (anim 185) or the end of a recall (anim 21 after 188), 0 otherwise.
+The entry now reads `0x8B` with scale -1 (value 1 = sample -1), awaiting a recheck. Ms.
+Fortune uses the same variable with the opposite sign, so it is likely a shared
+"item away" slot.
+
+**Recheck (Dec 12 2026): both pass.** Ms. Fortune `0x8B` = 1 at the throw (anims 164, 167,
+once 345) and 0 at the reattach, which is anim **161** every time (not 163). It holds through
+a tag out and back in, and once went to 1 at tag-in (anim 467) and stayed. Beowulf `0x8B` =
+-1 at the throw (anim 197) and 0 at the catch (185) or after a recall (188), on both slots.
+All four requested states are now validated in game.
+
+Still to observe: when Dahlia's flag 21 clears, whether Ms. Fortune's flag 20 clears on
+a head pick-up, and a 0-heads reading for Robo-Fortune.
+
+A candidate is a flag bit or integer variable that changes exactly at those moments and
+nowhere else. If a state lives only on a helper outside the six-slot table, the sampler
+cannot see it and the request stops at the ownership condition, as Umbrella's Hunger did.
+
+## Parasoul: tears (Misc section)
+
+**Replay-log leads** (combined test pass, `scripts/test-pass/analyze-replay-logs.py`;
+entity = `root+0x1D4+4*slot`, variable = float at `entity+4*id`): Tear Toss
+(animations 186-209) moved Parasoul's own kind-1 `0x63` and `0x64` 0 → 1; Napalm
+Pillar (Quake, 183-185) flipped `0xFD`/`0xFE` on tear helpers reached through the
+context pointers `+0x2D4…+0x2E4`. `0x47`/`0x48` and `0x86` are generic super markers.
+
+**Live Training capture** (one match, Parasoul in slot 1, 30+ tears tossed, some left to
+expire, the rest detonated with Napalm Pillar):
+
+- `0x63` rises by one per tear tossed and **never drops**, on expiry or detonation
+  (1 → 31 in 27 s, later 32 → 37). It is a running toss counter, not tears on screen.
+  Whether it resets per round is unknown.
+- `0x64` cycles 1 … 6 and wraps to 0 when `0x63` is a multiple of 7: a tear slot
+  index (ring of 7), not a count.
+- `0x8E` pulses (78, 48, 140, −25) around animations 132, 136 and 476; unrelated.
+- The helpers' `0xFD`/`0xFE` did not change through any context pointer in this match.
+
+**Conclusion.** No variable on Parasoul's entity holds the number of tears on screen,
+so no native predicate can express it.
+
+**Enabled (Misc trigger type):**
+
+| Condition | Basis | Encoding |
+| --- | --- | --- |
+| Tears on screen 0-5 (`parasoul/tears-on-screen`) | live tear count from the entity pool | DLL-computed gate (`ComputedHelperCount`) |
+| Tear detonation (Napalm Pillar) | `parasoul/quake` move | whole-move predicate |
+
+Tears set off another way (for example by a Tear Shot) are not covered.
+
+The "Misc" trigger type is a display group: misc resources (`misc=true` in
+`CharacterResources.h`) save as ordinary `character-resource` predicates and
+move-backed entries (`MiscConditions.h`) as `character-move` predicates, so files stay
+readable by 1.2.x.
+
+**Sampler:** `read-character-resources.ps1 -Character Parasoul` reads own `0x63`,
+`0x64`, `0x8E` and `0xFD`/`0xFE` through every context pointer.
+
+**Next for a tear count:** find where live tear helpers are listed (for example a
+per-owner helper list, or a global object list filtered by owner `+0x330` and the
+tear animation), then count them at the evaluator entry and write a gate.
+`scripts/find-owned-objects.ps1 -Character Parasoul -Seconds 60` is the first step: a
+read-only scan of committed memory for objects whose first dword points into the game
+image (a vtable) and whose `+0x330` holds Parasoul's actor, grouped by vtable, with
+each object's animation. A group whose count follows the tears on screen is the tear
+helper class.
+
+**Helper search results (unattended replays of rounds 0335, 0342 and 0220):**
+
+- The default scan (image vtable, `+0x330` = actor) found nothing for Parasoul.
+- The helpers reached through `entity+0x2E0` that flipped `0xFD`/`0xFE` sit at
+  multiples of `0x3EC` in one pool shared with Peacock's items. Their first dword is 0,
+  and their `+0x330` never holds any actor: it retargets every 1-3 s to shared pointers.
+  So `+0x330` is not an owner field on these helpers.
+- `-AnyHeader` scans of round 0220 (11 tosses, a Trigger, a Pillar) show 1-3 objects
+  with animation 1 or 2 near Parasoul's entity after her first toss. They stay to the
+  end of the round and do not drop when tears expire or detonate. Bursts of 9-25
+  animation-0 objects about every 11 s do not line up with her moves.
+
+No candidate tracks the tears on screen. The next step would be static: find the code
+that spawns and retires a Tear Toss helper and read where it records the owner or a
+live count.
+
+**FOIT tear tables** (`investigate-foit-resources.py parasoul`): #33 tossed tear,
+#34 settable tear (SpawnBranch, Air/GroundSet, PreIgnite, Ignite, Dissolve), #32 Tear
+Shot, #25 explode/expire, #66/#67 flames. #34's StartState writes through `[e+0x2D4]`
+(the owner's fighter entity): owner `0x63 += 1`, own `0x7C = owner 0x63 + 2`, owner
+`0x64 = (0x64 + 1) mod 7`, own `0x86` = that ring slot. Air/GroundSet compare the owner's
+`0x63` with their own `0x7C`: the oldest tear retires as newer ones are spawned. The game
+keeps no live count.
+
+**Live tears** (owner scan, replay of round 0220): tears live in the entity pool, a run of
+40 slots of `0x3EC` whose first six slots are the fighters. Each live tear has `+0x2D4`
+= Parasoul's entity, `0x7C` = her `0x63` + 2 at spawn and `0x86` = (that − 1) mod 7.
+At most three were live together, each for 2-4 s, and the count fell to 0 after her
+Trigger and Pillar. Retired tears leave the pool; identical frozen copies outside it
+(probably rollback snapshots) are never read.
+
+**Counting** (`PalleteEditor/Data/HelperCount.h`, `CountOwnedHelpers`): at the evaluator
+entry the DLL takes the lowest of the six fighter entities as the pool base, checks every
+fighter sits on the `0x3EC` stride inside 40 slots, and counts slots whose `+0x2D4` is
+the owner and whose `0x7C`/`0x86` agree with the owner's current `0x63` within the
+7-slot ring. Anything outside that layout reports unavailable and closes the gates. The
+walk is 40 slots of three reads, only for fighters with a tear-count rule.
+
+A tossed tear counts once it lands (table #34); tears in flight (#33) are not counted.
+
+**Dormant tears** (Training probe, 20 ms ticks): a tear that has gone off is not wiped.
+It stays in its slot about 20 s, owned and with `0x7C`/`0x86` intact, until the pool reuses
+the slot, so the first build kept counting it. At ignition `+0x9C` goes 6 → 8 (AirIgnite)
+and `+0x298` goes 1 → 0; 0.33 s later its per-frame counter (`+0x33C`) and position freeze.
+A second probe found another end: when Parasoul is hit, her tears vanish by going to
+animation 7 with `+0x298` still 1, then sit dormant until reused. A slot now counts
+only while `+0x298` is nonzero and the animation is in a whitelist of live states
+(2-6 and 9-12: set and pre-ignite on both paths; 5 is inferred), so an unseen end path
+drops the count early rather than leaving it stale. Training (Dec 12) passed tosses,
+expiry, ground tears, Trigger and Pillar; the hit case is in the next check.
+
+**In-game checks:** the Tears on screen readout and a rule per value while tossing 1, 2
+and 3 tears, letting them expire, Trigger, Pillar and Tear Shot; mirror Parasoul; tag;
+new round. Confirm the pool base and size hold in Training and online-style matches.
+
+## Peacock: Item Drop charge level
+
+Item Drop (Shadow of Impending Doom, 214P) puts a shadow on the ground; the item falls
+when the punch button is released. Mizuumi: the level rises while held (one "!" per level
+on the shadow), level 3 at most; a hit on Peacock removes the shadow without a drop.
+
+**What did not work.** 572 ReplayLab captures with Peacock hold 4,387 Item Drops, all
+L/M/H (170-172) → `_Normal` (173) → `_ForReal` (178); the `_FullCharge` animations
+(174-177) never run, since they belong to the two-punch custom assist that charges to
+level 3. A 10 ms Training capture of holds of about 0, 2 and 5 s found no level on
+Peacock's own entity or on helpers reached through her context pointers.
+
+**Pool probe** (Training, Dec 12 2026, 10 ms; holds: tap, ~2 s, ~5 s LP, ~5 s MP). About 9
+frames into each summon, three pool slots get `+0x2D4` = Peacock's entity:
+
+| Object | Behaviour |
+| --- | --- |
+| Marker | anim 0; own `0xB0` 0 → 1 after 10 frames |
+| Charge object | anim 1 with own `0x96` = 1 for the whole hold; on release anim 4, `0x96` → 0 |
+| Falling item | spawns on release; anims 10/11 (level 1), 19-21 (level 2), 46-49 (level 3) |
+
+Charge object, frames after the summon starts: own `0xAC` = stored level, 0 → 1 at about
+77 and 1 → 2 at about 181; a full charge releases itself at about 211. Own `0xB0` ramps
+0 → 1.004 over the hold; `0xAE` counts 10 → 0 after each level-up. Slots are never
+cleared: all three stay owned and unchanged until the pool reuses them, so only a slot
+still in anim 1 with `0x96` = 1 is the held item.
+
+**Enabled:** `peacock/item-drop-level` (Not holding, Level 1-3), `ComputedHelperCount`
+with a held-charge reader (`HelperCount.h`, `PeacockItemCharge`): the DLL walks the pool
+for Peacock's holding charge object and reports stored level + 1, or 0. Training check
+(Dec 12 2026, Peacock mirror, one color per value): tap, ~2 s and ~5 s holds stepped
+through the levels and returned to Not holding at the drop; a hit during a hold returned
+to Not holding; the dummy Peacock stayed independent. The two-punch assist is unchecked.
+
+**Tool:** `scripts/find-charge-fields.py MATCH CHARACTER` ranks level, timer and flag
+candidates in a `log-matches.ps1` match file.
 
 ## Umbrella: Hunger and the Hungern shaders (research in progress)
 

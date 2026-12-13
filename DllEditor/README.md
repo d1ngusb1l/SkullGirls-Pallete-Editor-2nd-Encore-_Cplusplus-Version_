@@ -77,13 +77,16 @@ After choosing a destination, export runs in the background with progress and Ca
 
 Transformation rules are independently named, enabled and triggered in Effects or
 Advanced. Stage links/shades and Apply rules; overlapping native source shades are
-rejected. Saves use palette schema V3 and import V1/V2. The isolated viewer can
+rejected. **Set colors instead** gives a rule's group its own colors (edit each color,
+recolor them from one color, or reset to the current colors) rather than borrowing
+another group; it is saved as V11 and painted by the DLL into an unused palette row.
+See [independent group colors](../docs/INDEPENDENT-GROUP-COLORS.md). Saves use palette schema V3 and import V1/V2. The isolated viewer can
 manually simulate enabled full-band rules without changing gameplay or saved files;
 partial masks and other shader effects remain unpreviewed. Beowulf completed Hype levels 0–3 have an allowlisted native provider for build
 26588330, based on controlled resource/mirror observations; V4 saves preserve these
 predicates. Valentine (loaded vial, vial count), Squigly (punch and kick charges) and Black
 Dahlia (rounds left, next round in chamber) have character-resource triggers under
 **Trigger type → Resources**; V8 saves preserve them. Black Dahlia's next round is
-computed by the DLL each time the game evaluates her palette. Native appearance validation status is recorded in the resource report. See
+computed by the DLL each time the game evaluates her palette. Annie (Star Power), Painwheel (Hatred Install) and Robo-Fortune (Lvl 3 Det Mode) have install-super triggers. Native appearance validation status is recorded in the resource report. See
 [rule validation](../docs/MULTIPLE-TRANSFORMATIONS.md) and
 [resource evidence](../docs/BEOWULF-RESOURCE-INVESTIGATION.md).

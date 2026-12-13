@@ -14,11 +14,15 @@ namespace PaletteData {
 //   selects bit variable+value-1. Compiles to "flag != 0" (0x15), the shape of the
 //   live-validated Filia Color 30 trigger.
 // Count: kind-1 float at entity+4*variable holds an integer; value v compiles to
-//   ">= v*scale AND < (v+1)*scale" (0x13 then 0x10, as Beowulf Hype).
+//   ">= v*scale AND < v*scale+|scale|" (0x13 then 0x10, as Beowulf Hype). A scale of -1
+//   reads a variable that counts down (Beowulf's chair: 0 held, -1 away) as value 0/1.
 // ComputedDigit: kind-1 float holds C*1000000 + six chamber digits. "Next round" is the
 //   last digit, which native comparisons cannot isolate; the DLL computes it at the
 //   appearance evaluator entry and writes a 1/0 gate into a node it owns.
-enum class ResourceEncoding { Flag, Count, ComputedDigit };
+// ComputedHelperCount: a value read from helpers the fighter owns, computed by the DLL
+//   (HelperCount.h; `variable` indexes HelperKinds()) and written into a gate like
+//   ComputedDigit. Values are exact: a live helper count, or a held charge level.
+enum class ResourceEncoding { Flag, Count, ComputedDigit, ComputedHelperCount };
 struct ResourceValue { int value; const char* label; };
 struct CharacterResource {
     const char* id;
@@ -26,12 +30,47 @@ struct CharacterResource {
     const char* label;
     ResourceEncoding encoding;
     int variable;     // flag base bit, or kind-1 variable ID
-    float scale;      // Count only
+    float scale;      // Count only; negative for a variable that counts down
     std::vector<ResourceValue> values;
     const char* note;
+    // Misc: shown under the "Misc" trigger type instead of "Resources". Display grouping
+    // only; it compiles and saves exactly like any other character resource.
+    bool misc=false;
+    int requiredFlag=-1;
+    bool requiredFlagSet=true;
 };
 inline const std::vector<CharacterResource>& CharacterResources() {
+    // Only fighters whose root dash scripts spend kind-1 slot 0x7D.
+    // Initial values alone also match fighters without an air dash.
+    static const auto airDash=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Air dash remaining",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},
+            "Tracks the stored dash until it refreshes, even after the dash animation ends. Ignores temporary lockouts."};
+    };
+    static const auto doubleJump=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Double jump remaining",ResourceEncoding::Count,0x7C,1,
+            {{0,"Spent"},{1,"Unspent"}},"Tracks the stored double jump until it refreshes, independently of air dash."};
+    };
     static const std::vector<CharacterResource> resources={
+        airDash("filia/air-dash","Filia"),
+        airDash("peacock/air-dash","Peacock"),
+        airDash("ms-fortune/air-dash","MsFortune"),
+        airDash("valentine/air-dash","Valentine"),
+        airDash("eliza/air-dash","Eliza"),
+        {"robo-fortune/air-dash","RoboFortune","Air dash remaining (Det Mode)",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode. Tracks the stored dash after the animation ends.",false,29},
+        airDash("annie/air-dash","Annie"),
+        doubleJump("cerebella/double-jump","Cerebella"),
+        doubleJump("peacock/double-jump","Peacock"),
+        doubleJump("ms-fortune/double-jump","MsFortune"),
+        doubleJump("valentine/double-jump","Valentine"),
+        doubleJump("double/double-jump","Double"),
+        doubleJump("squigly/double-jump","Squigly"),
+        doubleJump("big-band/double-jump","BigBand"),
+        doubleJump("fukua/double-jump","Fukua"),
+        {"robo-fortune/double-jump","RoboFortune","Double jump remaining (outside Det Mode)",ResourceEncoding::Count,0x7C,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode to be off.",false,29,false},
+        doubleJump("marie/double-jump","Marie"),
         {"valentine/loaded-vial","Valentine","Loaded vial",ResourceEncoding::Flag,23,0,
             {{1,"Vial A (purple)"},{2,"Vial B (green)"},{3,"Vial C (orange)"}},
             "Most recently loaded vial type. Cleared when the syringe is thrown and by the poison counter super."},
@@ -55,8 +94,44 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"umbrella/hunger","Umbrella","Hunger state",ResourceEncoding::Count,0x68,1,
             {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
             "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
+        // Install supers (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers").
+        // Annie: flag 25 is set for the whole install (flag 14 covers only the activation move).
+        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,25,0,
+            {{1,"Active"}},
+            "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
+        // Painwheel: the same flag 25 (flag 24 from the archive was never set in game).
+        {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,25,0,
+            {{1,"Active"}},
+            "While the Hatred Install is active, including through a tag out."},
+        // Robo-Fortune: Lvl 3 Det Mode is flag 29 (flag 30 marks the detonation for one tick).
+        {"robofortune/det-mode","RoboFortune","Det Mode (Lvl 3)",ResourceEncoding::Flag,29,0,
+            {{1,"Active"}},
+            "While Det Mode is active. Ends when she detonates."},
+        // Found by Training traces and checked in game (Dec 2026); see the investigation document.
+        {"ms-fortune/headless","MsFortune","Head",ResourceEncoding::Count,0x8B,1,
+            {{0,"Attached"},{1,"Off (headless)"}},
+            "While the head is off: from the head throw until it reattaches. Kept through tag out and in; a tag-in can also start headless."},
+        {"beowulf/chairless","Beowulf","Chair",ResourceEncoding::Count,0x8B,-1,
+            {{0,"Held"},{1,"Away (chairless)"}},
+            "While the chair is away: from the throw until the catch or the end of a recall."},
+        {"robo-fortune/heads","RoboFortune","Heads available",ResourceEncoding::Count,0x6A,1,
+            {{0,"No heads"},{1,"1 head"},{2,"2 heads"},{3,"3 heads"},{4,"4 heads"}},
+            "Head drones ready to launch (0-4). Drops by one per Launch Headrone and refills over time."},
+        {"black-dahlia/empowered","BlackDahlia","Empowered",ResourceEncoding::Flag,21,0,
+            {{1,"Empowered"}},
+            "Set by Empower."},
+        {"parasoul/tears-on-screen","Parasoul","Tears on screen",ResourceEncoding::ComputedHelperCount,0,0,
+            {{0,"No tears"},{1,"1 tear"},{2,"2 tears"},{3,"3 tears"},{4,"4 tears"},{5,"5 tears"}},
+            "Set tears Parasoul has on screen, counted by the DLL each time the game evaluates this palette. A tossed tear counts once it lands.",true},
+        {"peacock/item-drop-level","Peacock","Item Drop charge",ResourceEncoding::ComputedHelperCount,1,0,
+            {{0,"Not holding"},{1,"Level 1"},{2,"Level 2"},{3,"Level 3"}},
+            "Level of the Shadow of Impending Doom item while the punch button is held (level 2 at about 1.3 s, level 3 at about 3 s). Back to Not holding once the item drops. Read by the DLL each time the game evaluates this palette."},
     };
     return resources;
+}
+// Resources whose value the DLL computes and writes into a gate it owns.
+inline bool ComputedResource(const CharacterResource& resource) {
+    return resource.encoding==ResourceEncoding::ComputedDigit || resource.encoding==ResourceEncoding::ComputedHelperCount;
 }
 inline const CharacterResource* FindCharacterResource(const std::string& id) {
     for(const auto& resource:CharacterResources())if(id==resource.id)return &resource;
@@ -82,21 +157,28 @@ inline std::string ResourceRuleLabel(const std::string& id,int value) {
 // Validated reading of a sample. Nullopt means unavailable: non-finite, fractional,
 // negative or outside the researched domain. Never reported as "inactive".
 inline std::optional<int> ResourceCountValue(const CharacterResource& resource,float sample) {
-    if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || sample<0 || std::floor(sample)!=sample)return std::nullopt;
+    if(resource.encoding==ResourceEncoding::Flag || !std::isfinite(sample) || std::floor(sample)!=sample)return std::nullopt;
+    if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
+        if(sample<0 || sample>64)return std::nullopt;
+        const int count=static_cast<int>(sample);
+        return FindResourceValue(resource,count)?std::optional<int>(count):std::nullopt;
+    }
     if(resource.encoding==ResourceEncoding::ComputedDigit) {
+        if(sample<0)return std::nullopt;
         if(sample>=7000000)return std::nullopt;
         const long whole=static_cast<long>(sample);const int count=static_cast<int>(whole/1000000),digit=static_cast<int>(whole%10);
         if(!count)return 0;                       // empty: no next round
         return digit>=1 && digit<=6?std::optional<int>(digit):std::nullopt;
     }
-    const float level=sample/resource.scale;
-    if(std::floor(level)!=level && resource.scale==1)return std::nullopt;
+    const float level=sample/resource.scale+0.f;  // +0 turns -0 into 0
+    if(level<0 || (std::floor(level)!=level && std::fabs(resource.scale)==1))return std::nullopt;
     const int value=static_cast<int>(std::floor(level));
     return FindResourceValue(resource,value)?std::optional<int>(value):std::nullopt;
 }
-// Gate value for a computed resource: true only for a valid sample whose next round is `value`.
+// Gate value for a computed resource: true only for a valid sample whose value is `value`
+// (next round for ComputedDigit, live count for ComputedHelperCount).
 inline bool ComputedResourceActive(const CharacterResource& resource,int value,float sample) {
-    if(resource.encoding!=ResourceEncoding::ComputedDigit)return false;
+    if(!ComputedResource(resource))return false;
     const auto current=ResourceCountValue(resource,sample);
     return current && *current==value;
 }
@@ -104,6 +186,6 @@ struct ResourceComparison { int opcode; float rhs; };
 // Native comparisons for a Count resource value: lower bound then exclusive upper bound.
 inline std::vector<ResourceComparison> ResourceComparisons(const CharacterResource& resource,int value) {
     if(resource.encoding!=ResourceEncoding::Count || !FindResourceValue(resource,value))throw std::runtime_error("Unsupported resource comparison.");
-    return {{0x13,value*resource.scale},{0x10,(value+1)*resource.scale}};
+    return {{0x13,value*resource.scale},{0x10,value*resource.scale+std::fabs(resource.scale)}};
 }
 }

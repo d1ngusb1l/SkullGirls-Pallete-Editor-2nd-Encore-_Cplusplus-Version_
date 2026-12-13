@@ -16,7 +16,9 @@ using DWORD=uint32_t;
 using Bytes=std::vector<unsigned char>;
 struct Character {std::string Char_Name="Annie";int ID=0,Current_Pallete_Num=0;};
 struct Original {DWORD actor,palette,address;int slot;Bytes header;};
-struct AppearanceContext {DWORD actor=0x1000,palette=0x2000;};
+struct AppearanceGroup {int band,start,count;std::string label;};
+// Bands 0-8, two colors each, as CheckAppearanceBand below accepts.
+struct AppearanceContext {DWORD actor=0x1000,palette=0x2000;std::vector<AppearanceGroup> groups=[]{std::vector<AppearanceGroup> g;for(int b=0;b<9;++b)g.push_back({b,2*b,2,""});return g;}();};
 std::map<DWORD,unsigned char> memory;
 std::map<DWORD,Original> originals;
 std::map<int,int> colorLinks;
@@ -45,6 +47,21 @@ void CheckAppearanceBand(const AppearanceContext&,int band){if(band<1 || band>8)
 void Check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 void Reject(const std::function<void()>& action){bool rejected=false;try{action();}catch(...){rejected=true;}Check(rejected,"Expected failure");}
 int main(){try {
+    {
+        Character robo{"RoboFortune"};ColorAssignment owner;
+        TransformSettings dash;dash.resourceId="robo-fortune/air-dash";dash.resourceValue=0;
+        for(DWORD node:{TransformCondition(robo,dash),CombinedCondition(robo,dash,0,owner)}) {
+            Check(memory.at(node)==0x20 && Word(node+4)==0x41e80000 && memory.at(node+32)==0x15,"Missing Det Mode flag 29");
+            const DWORD lower=Word(node+28),upper=Word(lower+28);
+            Check(Word(lower+4)==0x7D && Word(upper+4)==0x7D && Word(lower+20)==0 && Word(upper+20)==0x3f800000,"Wrong spent dash bounds");
+        }
+        dash.resourceId="robo-fortune/double-jump";
+        for(DWORD node:{TransformCondition(robo,dash),CombinedCondition(robo,dash,0,owner)}) {
+            Check(memory.at(node)==0x20 && Word(node+4)==0x41e80000 && memory.at(node+32)==0x12,"Double jump must require Det Mode off");
+            const DWORD lower=Word(node+28),upper=Word(lower+28);
+            Check(Word(lower+4)==0x7C && Word(upper+4)==0x7C && Word(lower+20)==0 && Word(upper+20)==0x3f800000,"Wrong spent jump bounds");
+        }
+    }
     Character c;AppearanceContext context;Write(0x3000,Bytes(12));Bytes palette(4);Put(palette,0,context.palette);Write(context.actor+0x328,palette);Write(context.actor+0x330,{0});
     const auto original=Read(0x3000,12);
     TransformSettings a;a.id="a";a.name="Attack";a.links={{1,2}};a.activationTag="ATTACK";a.mode=TransformMode::Automatic;
@@ -65,7 +82,24 @@ int main(){try {
     const auto beforeReset=Read(address,12);failWrite=true;Reject([&]{ResetColorLinks(c);});Check(Read(address,12)==beforeReset && colorAssignments.count(address),"Reset rollback lost assignment");
     ResetColorLinks(c);Check(Read(address,12)==original && !colorAssignments.count(address) && !originals.count(address),"Reset did not restore original header");
     ApplyTransformation(c,b);auto stale=CurrentColorAssignment(c,context);valid=false;const auto staleAllocations=allocations;Reject([&]{CommitColorAssignment(c,context,stale);});Check(allocations==staleAllocations,"Stale actor allocated resources");valid=true;
-    ResetTransformation(c,"b");c.Char_Name="Beowulf";
+    ResetTransformation(c,"b");
+    {
+        // Color fills: validated and kept with the rule; the standalone build leaves them out of the
+        // native table (kPaintsColorFills), so a fill-only rule installs no record there.
+        auto fill=a;fill.id="fill";fill.name="Fill";fill.enabled=true;fill.links.clear();fill.fills={{5,{0xff102030,0xff405060}}};
+        auto wrongSize=fill;wrongSize.fills={{5,{1}}};Reject([&]{ApplyTransformation(c,wrongSize);});
+        auto absent=fill;absent.fills={{9,{1,2}}};Reject([&]{ApplyTransformation(c,absent);});
+        auto mixed=fill;mixed.links={{5,6}};Reject([&]{ApplyTransformation(c,mixed);});
+        auto empty=fill;empty.fills.clear();Reject([&]{ApplyTransformation(c,empty);});
+        const auto revision=colorAssignmentRevision;ApplyTransformation(c,fill);
+        Check(colorAssignmentRevision!=revision && colorAssignments.at(address).transformations.at(0)==fill,"Fill rule was not kept with its colors");
+        const DWORD records=Word(address+4)-Word(address);
+        Check(records==(kPaintsColorFills?44u:0u),"Fill redirect presence does not match the build");
+        if(kPaintsColorFills){auto entry=Read(Word(address),44);Check(PaletteData::RedirectWord(entry.data())==5 && PaletteData::RedirectWord(entry.data()+4)==255,"Fill did not redirect to the top spare row");}
+        auto overlapping=b;overlapping.links={{5,6}};Reject([&]{ApplyTransformation(c,overlapping);});
+        ResetTransformation(c,"fill");Check(Read(address,12)==original && !colorAssignments.count(address),"Removing the fill rule did not restore the header");
+    }
+    c.Char_Name="Beowulf";
     auto writeWord=[](DWORD address,DWORD value){Bytes bytes(4);Put(bytes,0,value);Write(address,bytes);};
     writeWord(base+0x3c,0x80);writeWord(base+0x80+8,0x6af3723f);writeWord(base+0x80+24+56,0x8bd000);
     const DWORD root=0x5000,entity=0x6000;writeWord(base+0x85ea4c,root);writeWord(root+0x168,4);
@@ -219,7 +253,7 @@ int main(){try {
         auto evaluate=[&](DWORD node,DWORD fighter) {
             bool active=true;int nodes=0;
             while(node){
-                Check(++nodes<=2,"Unbounded resource predicate");
+                Check(++nodes<=3,"Unbounded resource predicate");
                 const auto kind=Read(node,1)[0],opcode=Read(node+32,1)[0];float left=0;
                 Check(Read(node+24,1)[0]==1 && Read(node+16,1)[0]==0,"Resource comparison flag or right operand changed");
                 if(kind==0x20){const int bit=(int)floatAt(node+4);left=(Word(fighter+0x2c4+4*(bit/32))>>(bit%32))&1?1.f:0.f;}
@@ -227,12 +261,24 @@ int main(){try {
                 else if(kind==0)left=floatAt(node+4);
                 else Check(false,"Unexpected resource operand kind");
                 const float rhs=floatAt(node+20);
-                if(opcode==0x15)active=active && left!=rhs;else if(opcode==0x13)active=active && left>=rhs;else if(opcode==0x10)active=active && left<rhs;else Check(false,"Unverified resource opcode");
+                if(opcode==0x12)active=active && left==rhs;else if(opcode==0x15)active=active && left!=rhs;else if(opcode==0x13)active=active && left>=rhs;else if(opcode==0x10)active=active && left<rhs;else Check(false,"Unverified resource opcode");
                 node=Word(node+28);
             }
             return active;
         };
         auto rule=[&](const char* id,const char* resource,int value,std::map<int,int> links){auto r=chair;r.id=id;r.name=id;r.moveId.clear();r.enabled=true;r.resourceId=resource;r.resourceValue=value;r.links=links;return r;};
+        // Both predicates must install before either Det Mode transition.
+        c.Char_Name="RoboFortune";
+        writeFloat(entity+4*0x7C,1);writeFloat(entity+4*0x7D,1);
+        for(bool installedInDet:{false,true}) {
+            writeFlags(entity,{});if(installedInDet)writeFlags(entity,{29});
+            ApplyTransformation(c,rule("jump","robo-fortune/double-jump",1,{{1,2}}));
+            ApplyTransformation(c,rule("dash","robo-fortune/air-dash",1,{{3,4}}));
+            const DWORD jump=Word(Word(address)+12),dash=Word(Word(address)+44+12);
+            writeFlags(entity,{});Check(evaluate(jump,entity) && !evaluate(dash,entity),"Normal Robo air options failed");
+            writeFlags(entity,{29});Check(!evaluate(jump,entity) && evaluate(dash,entity),"Det Mode air options failed");
+            ResetTransformation(c,"jump");ResetTransformation(c,"dash");
+        }
         // Valentine: loaded vial flags 23-25 and vial count 0x63, both on her own entity.
         c.Char_Name="Valentine";auto mirrorValentine=mirror;mirrorValentine.Char_Name="Valentine";writeFlags(entity,{});writeFloat(entity+4*0x63,2);
         Check(ReadResourceProvider(c,context,"valentine/loaded-vial").value==0 && ReadResourceProvider(c,context,"valentine/vial-count").value==2,"Resource provider misread an available sample");
@@ -309,7 +355,79 @@ int main(){try {
         ResetTransformation(c,"regular");Check(observerInstalled,"Removing one computed rule removed the observer needed by another");
         ResetTransformation(c,"electric");ResetTransformation(c,"rounds");
         Check(!observerInstalled && Read(address,12)==original && resourceGates.Bindings().empty(),"Last computed removal kept the observer, bindings or header");
+        // Schema 9: an ATTACK + vial-count rule is one native AND chain; a toggle owns a DLL latch gate.
+        c.Char_Name="Valentine";writeFloat(entity+4*0x63,1);writeFlags(entity,{});
+        auto both=rule("both","valentine/vial-count",2,{{1,2}});both.resourceId.clear();both.resourceValue=-1;both.activationTag="ATTACK";
+        both.conditions={PaletteData::ResourceCondition("valentine/vial-count",2)};
+        ApplyTransformation(c,both);Check(!observerInstalled,"A native-only combined rule installed the evaluator observer");
+        const DWORD lower=Word(Word(address)+12),upper=Word(lower+28),tag=Word(upper+28);
+        Check(Read(lower,1)[0]==1 && Word(lower+4)==0x63 && Read(lower+32,1)[0]==0x13 && floatAt(lower+20)==2.f,"Combined chain lost its count lower bound");
+        Check(Word(upper+4)==0x63 && Read(upper+32,1)[0]==0x10 && floatAt(upper+20)==3.f,"Combined chain lost its count upper bound");
+        Check(tag && Read(tag+32,1)[0]==0x20 && Word(tag+20)==NativeTagHash("ATTACK") && !Word(tag+28),"Tag is not the last node of the combined chain");
+        const int stableCombined=allocations;ApplyTransformation(c,both);Check(allocations==stableCombined,"Repeated combined Apply allocated memory");
+        auto contradictory=both;contradictory.conditions.push_back(PaletteData::ResourceCondition("valentine/vial-count",3));Reject([&]{ApplyTransformation(c,contradictory);});
+        auto stance=rule("stance","valentine/vial-count",3,{{3,4}});stance.resourceId.clear();stance.resourceValue=-1;
+        stance.toggle=PaletteData::Toggle{{PaletteData::ResourceCondition("valentine/vial-count",3)},{PaletteData::ResourceCondition("valentine/vial-count",0)}};
+        auto tagToggle=stance;tagToggle.toggle->start={PaletteData::TagCondition("SUPER")};Reject([&]{ApplyTransformation(c,tagToggle);});
+        ApplyTransformation(c,stance);Check(observerInstalled,"Toggle did not install the evaluator observer");
+        const DWORD latchNode=Word(Word(address)+44+12);
+        Check(Read(latchNode,1)[0]==0 && Read(latchNode+32,1)[0]==0x13 && floatAt(latchNode+20)==1.f && !Word(latchNode+28) && floatAt(latchNode+4)==0.f,"Toggle gate is not a closed literal >= 1 node");
+        auto latchValue=[&]{for(const auto& g:colorAssignments.at(address).resourceGates)if(g.toggle)return floatAt((DWORD)g.address);Check(false,"Missing toggle gate");return -1.f;};
+        auto flagBit=[&](uintptr_t target,int bit)->std::optional<bool>{return ((Word((DWORD)target+0x2c4+4*(bit/32))>>(bit%32))&1)!=0;};
+        PaletteData::ResourceFrame val{context.actor,context.palette,entity,0,0,"Valentine"};
+        for(auto [count,expected]:std::vector<std::pair<float,float>>{{1,0},{3,1},{2,1},{1,1},{0,0},{2,0},{3,1}}) {
+            writeFloat(entity+4*0x63,count);resourceGates.Observe(val,sample,flagBit,live,writeGate);
+            Check(latchValue()==expected,"Toggle latch did not follow start/stop");
+        }
+        writeFloat(entity+4*0x63,std::numeric_limits<float>::quiet_NaN());resourceGates.Observe(val,sample,flagBit,live,writeGate);
+        Check(latchValue()==1,"NaN, which matches no native comparison, changed the latch");
+        auto unreadable=[](uintptr_t,int)->std::optional<float>{return std::nullopt;};resourceGates.Observe(val,unreadable,flagBit,live,writeGate);
+        Check(latchValue()==0,"Unreadable toggle sample left the gate open");
+        writeFloat(entity+4*0x63,2);resourceGates.Observe(val,sample,flagBit,live,writeGate);Check(latchValue()==1,"Unreadable sample cleared the latch");
+        resourceGates.Replace(ResourceBindings());resourceGates.Observe(val,sample,flagBit,live,writeGate);Check(latchValue()==1,"Unchanged toggle gate lost its latch on resync");
+        auto wrongFighter=val;wrongFighter.character="Squigly";resourceGates.Observe(wrongFighter,sample,flagBit,live,writeGate);Check(latchValue()==0,"Invalid identity left a toggle gate open");
+        ResetTransformation(c,"stance");Check(!observerInstalled,"Removing the toggle kept the observer");
+        ResetTransformation(c,"both");Check(Read(address,12)==original && resourceGates.Bindings().empty(),"Removing combined rules failed to restore the header");
         c.Char_Name="Filia";
+        // Battle stats (schema 10): DLL-computed gates, refused while the stat is unlocated.
+        auto stat=[&](const char* id,PaletteData::StatCondition condition,std::map<int,int> links){auto r=chair;r.id=id;r.name=id;r.moveId.clear();r.enabled=true;r.stat=condition;r.links=links;return r;};
+        auto low=stat("low",{"hp","self","<=",30},{{1,2}}),high=stat("high",{"hp","self",">",30},{{1,3}}),combo=stat("combo",{"combo","self",">=",10},{{5,6}});
+        auto& layout=PaletteData::BattleStatLayout();const auto shipped=layout;
+        // Shipped layout: health entity+0x100 over definition(+0x2E8)+0x100; hits received entity+0x36C; points root+0x19C.
+        writeWord(entity+0x2e8,context.actor);writeFloat(entity+0x100,200);writeFloat(context.actor+0x100,1000);
+        writeWord(root+0x19c,0);writeWord(root+0x19c+12,3);writeWord(otherEntity+0x36c,12);writeWord(entity+0x36c,0);
+        layout.entries[0].field.located=false;const auto unlocatedHeader=Read(address,12);
+        Check(ReadStatProvider(c,context,*low.stat).availability==HypeAvailability::Unsupported,"Unlocated stat reported available");
+        Reject([&]{ApplyTransformation(c,low);});Check(Read(address,12)==unlocatedHeader,"Unlocated stat mutated appearance");
+        layout=shipped;
+        Check(ReadStatProvider(c,context,*low.stat).value==20 && ReadStatProvider(c,context,*combo.stat).value==12,"Stat provider misread a located sample");
+        ApplyTransformation(c,low);ApplyTransformation(c,high);ApplyTransformation(c,combo);
+        Check(Word(address+4)-Word(address)==132,"Exclusive health ranges could not share a source");
+        Check(observerInstalled && colorAssignments.at(address).resourceGates.size()==3,"Stat rules did not install one gate per record");
+        for(DWORD record=Word(address);record<Word(address+4);record+=44) {
+            const DWORD node=Word(record+12);
+            Check(Read(node,1)[0]==0 && Read(node+32,1)[0]==0x13 && floatAt(node+20)==1.f && !Word(node+28) && floatAt(node+4)==0.f,"Stat gate is not a closed literal >= 1 node");
+        }
+        auto statGate=[&](const char* compare){for(const auto& g:colorAssignments.at(address).resourceGates)if(g.stat && g.stat->compare==compare)return floatAt((DWORD)g.address);Check(false,"Missing stat gate");return -1.f;};
+        auto noVariable=[](uintptr_t,int)->std::optional<float>{return std::nullopt;};
+        auto noFlag=[](uintptr_t,int)->std::optional<bool>{return std::nullopt;};
+        auto statSample=[&](const PaletteData::ResourceFrame& frame,const PaletteData::StatCondition& condition){
+            return PaletteData::ReadBattleStat(root,frame.slot,condition,[](uintptr_t a,uint32_t& o){try{o=Word((DWORD)a);return true;}catch(...){return false;}},
+                [&](uintptr_t a,float& o){try{o=floatAt((DWORD)a);return true;}catch(...){return false;}});
+        };
+        PaletteData::ResourceFrame filia{context.actor,context.palette,entity,0,0,"Filia"};
+        resourceGates.Observe(filia,noVariable,noFlag,statSample,live,writeGate);
+        Check(statGate("<=")==1 && statGate(">")==0 && statGate(">=")==1,"Stat gates disagree with 20 % health and a 12-hit combo");
+        writeFloat(entity+0x100,900);writeWord(otherEntity+0x36c,3);resourceGates.Observe(filia,noVariable,noFlag,statSample,live,writeGate);
+        Check(statGate("<=")==0 && statGate(">")==1 && statGate(">=")==0,"Stat gates did not follow the samples");
+        writeFloat(entity+0x100,std::numeric_limits<float>::quiet_NaN());resourceGates.Observe(filia,noVariable,noFlag,statSample,live,writeGate);
+        Check(statGate("<=")==0 && statGate(">")==0,"Invalid health left a stat gate open");writeFloat(entity+0x100,200);
+        auto overlap=combo;overlap.id="overlap";overlap.links={{1,4}};Reject([&]{ApplyTransformation(c,overlap);});
+        auto mixedStat=combo;mixedStat.id="mixed";mixedStat.activationTag="ATTACK";mixedStat.links={{7,8}};Reject([&]{ApplyTransformation(c,mixedStat);});
+        const int stableStat=allocations;ApplyTransformation(c,combo);Check(allocations==stableStat,"Repeated stat Apply allocated memory");
+        for(auto id:{"low","high","combo"})ResetTransformation(c,id);
+        Check(!observerInstalled && Read(address,12)==original && resourceGates.Bindings().empty(),"Last stat removal kept the observer, bindings or header");
+        layout=shipped;
     }
     // Reproduce the native teardown ownership requirement: two links and two
     // ranges require four fully independent graphs, including constant tails.
@@ -329,6 +447,6 @@ int main(){try {
     const auto generation=ruleGeneration;ClearColorAssignments();
     Check(ruleGeneration!=generation && colorAssignments.empty() && !observerInstalled,"Match cleanup retained rules/observer");
     Check(writes==writesBeforeCleanup,"Match cleanup wrote into already released condition memory");
-    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity and character resources.\n";
+    std::cout<<"Native rule runtime checks passed: independent updates, idempotency, conflicts, partial writes, refresh rollback, reset rollback, restoration, stale identity, character resources, battle stats, and combined and toggle conditions.\n";
     return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<"\n";return 1;}}

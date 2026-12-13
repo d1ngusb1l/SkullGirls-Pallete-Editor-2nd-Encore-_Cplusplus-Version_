@@ -6,6 +6,17 @@
 #endif
 #include <algorithm>
 #include <array>
+#ifndef SGPE_DLL_HOST
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#endif
+#include "../DllEditor/PalleteEditor/UI/PaletteRamp.h"
+#ifndef SGPE_DLL_HOST
+#pragma pop_macro("max")
+#pragma pop_macro("min")
+#endif
 #include <map>
 #include <set>
 #include <vector>
@@ -17,6 +28,7 @@
 #include "Data/BeowulfHype.h"
 #include "Data/MoveContextService.h"
 #include "Data/ResourceGateService.h"
+#include "Data/MiscConditions.h"
 
 // Phase 1 overlay prototype. Native layouts are guarded to the researched build.
 namespace OverlayEditor {
@@ -280,7 +292,7 @@ inline Bytes OverlayHeader(const PaletteData::Overlay& primary,const PaletteData
     Bytes header(12); Put(header,0,memory); Put(header,4,end); Put(header,8,end);
     return header;
 }
-inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullptr) {
+inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullptr,const PaletteData::Document* document=nullptr) {
     Catalog();
     DWORD root=Word(base+0x85ea4c), actor=Word(root+0x5e8+4*c.ID), pal=Word(actor+0x328);
     DWORD address=Word(pal+0x14)+12*c.Current_Pallete_Num;
@@ -290,7 +302,10 @@ inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullp
     // Two-texture overlays select textures in a substituted shader; native records stay out of them.
     const Bytes leading=secondary?Bytes{}:GameDrivenOverlayRecords(c.Char_Name,original.header,live);
 #ifdef SGPE_DLL_HOST
-    const auto header=OverlayHeader({texture,selected,lighting,tint},secondary,leading);
+    auto primary=document?PaletteData::RenderOverlay(*document,1):PaletteData::Overlay{texture,selected,lighting,tint};
+    std::optional<PaletteData::Overlay> second;
+    if(document && secondary)second=PaletteData::RenderOverlay(*document,2);
+    const auto header=OverlayHeader(primary,second?&*second:secondary,leading);
 #else
     // The standalone editor retains the second assignment in the .pal metadata.
     const auto header=OverlayHeader({texture,selected,lighting,tint},nullptr,leading);
@@ -308,6 +323,24 @@ inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullp
 #include "AppearanceControls.inl"
 #include "TransformationControls.inl"
 #include "PalettePersistence.inl"
+#ifdef SGPE_DLL_HOST
+void ApplyShaderRules(Character c,PaletteData::Document document);
+#endif
+inline void CommitRuleDraft(const Character& c,const AppearanceContext& data,const ColorAssignment& assignment) {
+    auto usesShaders=[](const auto& rules){
+        return std::any_of(rules.begin(),rules.end(),[](const auto& rule){return !rule.fillShaders.empty();});
+    };
+    if(usesShaders(ruleDraft) || usesShaders(ruleObserved)) {
+        auto document=CapturePalette(c,&assignment);
+#ifdef SGPE_DLL_HOST
+        ApplyShaderRules(c,std::move(document));
+        return;
+#endif
+    }
+    CommitColorAssignment(c,data,assignment);
+    ruleObserved=ruleDraft;
+    transformStatus="Rules applied; static links preserved.";
+}
 inline void Draw(HANDLE h,DWORD b,Character& c) {
     try {
         Bind(h,b); Tick();
