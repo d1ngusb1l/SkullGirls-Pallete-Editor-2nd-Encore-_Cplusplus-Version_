@@ -13,7 +13,7 @@ inline void SelectTransformationPalette(const Character& c) {
 inline nlohmann::json TransformationPreset(const Character& c,const TransformSettings& settings) {
     ValidateTransformation(c,AppearanceData(c),settings);
     if(settings.hypeLevel>=0 || !settings.moveId.empty() || !settings.resourceId.empty() || Combined(settings) || settings.stat)throw std::runtime_error("Typed predicates require a .pal save; legacy presets cannot represent them.");
-    if(settings.trail)throw std::runtime_error("Trail rules require a .pal save.");
+    if(settings.trail || settings.outline)throw std::runtime_error("Trail and outline rules require a .pal save.");
     if(!settings.fills.empty())throw std::runtime_error("Set colors require a .pal save; legacy presets cannot represent them.");
     return {{"version",2},{"character",c.Char_Name},{"trigger",settings.activationTag.empty()?TransformTrigger(c):"tag:"+settings.activationTag},{"activationTag",settings.activationTag},
             {"previewMode",(int)settings.mode},{"links",settings.links},{"shadeMask",settings.shadeMask}};
@@ -409,6 +409,8 @@ inline void DrawThen(const Character& c,const AppearanceContext& data,TransformS
     if(!kPaintsColorFills && !rule.fills.empty())ImGui::TextDisabled("Own colors are saved with the palette and show in game with the in-game editor.");
     ImGui::Checkbox("Super shadow trail while active (in-game)",&rule.trail);
     WrappedTooltip("Shows the super shadow trail while this rule is active. No color change is needed. Native super trails still appear when the rule ends.");
+    ImGui::Checkbox("Star Power outline while active (in-game)",&rule.outline);
+    WrappedTooltip("Draws Annie's Star Power outline around this fighter while the rule is active. No color change is needed.");
 }
 inline void DrawMoreOptions(const Character& c,const AppearanceContext& data,TransformSettings& rule) {
     if(!ImGui::TreeNode("More options"))return;
