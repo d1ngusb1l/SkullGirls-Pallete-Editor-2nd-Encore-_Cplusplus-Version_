@@ -56,7 +56,7 @@ inline std::vector<RedirectRecord> BuildRedirectPlan(const std::vector<unsigned 
     const auto fillRows=includeFills?AssignFillRows(rules,bandCount):std::vector<FillRow>{};
     for(int i=0;i<(int)rules.size();++i) {
         const auto& rule=rules[i];if(!rule.enabled || rule.previewMode==1)continue;
-        const auto move=FindCharacterMove(rule.moveId);
+        const auto move=FindCharacterMove(RuleMoveId(rule));
         const int rangeCount=move?(int)move->ranges.size():1;
         for(int range=0;range<rangeCount;++range) {
             for(const auto& link:rule.links)append(link.first,link.second,rule.shadeMask,rule.previewMode==0?i:-1,range);
