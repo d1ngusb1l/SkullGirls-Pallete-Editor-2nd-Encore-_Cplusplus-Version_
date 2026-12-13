@@ -2,8 +2,10 @@
 
 #include "RendererTrace.h"
 #include "OverlayDrawValidation.h"
+#include "../LocalTextures/LocalTextures.inl"
 #include "TrailShadowEffects.inl"
 #include "LineEffects.inl"
+#include "ColorFills.inl"
 #ifdef SGPE_DLL_VALIDATION
 #include "TrailBindingValidation.h"
 #include "LineEffectsValidation.h"
@@ -143,6 +145,8 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
     RendererTrace::OverlayDrawValidation::ReleaseDevice();
     TrailShadowEffects::ReleaseDevice();
     LineEffects::ReleaseDevice();
+    ColorFills::ReleaseDevice();
+    LocalTextures::ReleaseDevice();
 	if (callbacks[PRERESET])
 		((D3D9DevicePreResetFunc)callbacks[PRERESET])();
 
@@ -156,6 +160,7 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
 HRESULT IDirect3DDevice9Proxy::Present(CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion){
 
 	HRESULT res = (origIDirect3DDevice9->Present(pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion));
+	ColorFills::EndFrame();
 #ifdef SGPE_DLL_VALIDATION
 	RendererTrace::EndFrame(origIDirect3DDevice9);
 	try {RendererTrace::OverlayDrawValidation::Tick(origIDirect3DDevice9);} catch(...) {}
@@ -440,6 +445,7 @@ float   IDirect3DDevice9Proxy::GetNPatchMode(void)
 
 HRESULT IDirect3DDevice9Proxy::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT StartVertex,UINT PrimitiveCount)
 {
+	try {ColorFills::Prepare(origIDirect3DDevice9);} catch(...) {}
 	auto draw=[&]{return origIDirect3DDevice9->DrawPrimitive(PrimitiveType,StartVertex,PrimitiveCount);};
 	auto lines=[&]{return LineEffects::Run(origIDirect3DDevice9,draw);};
 #ifdef SGPE_DLL_VALIDATION

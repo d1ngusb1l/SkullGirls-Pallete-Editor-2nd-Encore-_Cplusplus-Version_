@@ -77,7 +77,10 @@ After choosing a destination, export runs in the background with progress and Ca
 
 Transformation rules are independently named, enabled and triggered in Effects or
 Advanced. Stage links/shades and Apply rules; overlapping native source shades are
-rejected. Saves use palette schema V3 and import V1/V2. The isolated viewer can
+rejected. **Set colors instead** gives a rule's group its own colors (edit each color,
+recolor them from one color, or reset to the current colors) rather than borrowing
+another group; it is saved as V11 and painted by the DLL into an unused palette row.
+See [independent group colors](../docs/INDEPENDENT-GROUP-COLORS.md). Saves use palette schema V3 and import V1/V2. The isolated viewer can
 manually simulate enabled full-band rules without changing gameplay or saved files;
 partial masks and other shader effects remain unpreviewed. Beowulf completed Hype levels 0–3 have an allowlisted native provider for build
 26588330, based on controlled resource/mirror observations; V4 saves preserve these

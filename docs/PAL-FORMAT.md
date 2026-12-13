@@ -1,4 +1,4 @@
-# Versioned `.pal` format (V1–V8)
+# Versioned `.pal` format (V1–V11)
 
 V1 retains the existing `.pal` extension and binary prefix. The new reader accepts plain legacy files and files with the optional V1 effect block. Existing readers can read the colors from an extended file, because the added block follows the fields they already read. Saving through an older editor strips the extra block and loses its advanced assignments.
 
@@ -262,3 +262,86 @@ sample closes every gate. It requires the synchronized DLL host.
 The provider is restricted to build 26588330 and checks actor ownership before Apply.
 Sampled values, gate addresses and local viewer simulation are never serialized.
 Evidence: CHARACTER-RESOURCE-INVESTIGATION.md.
+
+## V10 battle-stat conditions
+
+A document containing a battle-stat rule saves as schema **10**; documents without
+one keep their earlier versions, and a V10 document without one is rejected. (Schema 9
+is reserved for combined and toggle conditions, developed separately.) A rule carries:
+
+```json
+"predicate": {"provider": "battle-stat", "stat": "hp", "subject": "self", "compare": "<=", "value": 30}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `stat` | `hp`, `meter`, `undizzy` or `combo`. |
+| `subject` | `self` (this fighter; its team for `meter`) or `opponent` (the other team's point fighter; its team for `meter`). |
+| `compare` | `>=`, `<=`, `>`, `<`, `==` or `!=`. |
+| `value` | Whole number in the stat's unit, below. |
+
+| `stat` | Unit of `value` | Range | `self` / `opponent` |
+| --- | --- | --- | --- |
+| `hp` | percent of maximum health | 0–100 | own health / opposing point fighter's health |
+| `meter` | tenths of a bar (25 = 2.5 bars) | 0–50 | own team meter / opposing team meter |
+| `undizzy` | undizzy points | 0–999 | undizzy on own fighter / on opposing point fighter |
+| `combo` | hits | 0–999 | combo landed on opposing point / combo landed on own fighter |
+
+All five fields are required and no others are allowed. Unknown stats, subjects or
+comparisons, out-of-range or fractional values, comparisons that can never hold or
+always hold (`< 0`, `>= 0`, `hp > 100`, `meter <= 50`), V1–V9 files carrying the
+provider, and mixtures with `activationTag`, `legacyTrigger`, a non-automatic
+`previewMode`, Hype, a move or a character resource are rejected. Legacy
+transformation presets cannot carry the predicate.
+
+Two conditions on the same stat and subject that no value can satisfy together (for
+example `hp >= 50` and `hp < 50`) are mutually exclusive, so their rules may overlap on
+the same source and shades. Any other overlap is rejected, including disabled rules.
+
+At runtime the DLL reads the stat at the appearance evaluator entry and writes 1 or 0
+into a gate node it owns, as for Black Dahlia's next round; an unreadable or
+out-of-range sample closes the gate. It requires the synchronized DLL host and build
+26588330. A stat is offered for live rules only while its memory location is marked
+verified (`BattleStatLayout` in `Data/BattleStats.h`); otherwise Apply refuses it and
+files carrying it still load and save. Sampled values and gate addresses are never
+serialized. Evidence: BATTLE-STAT-INVESTIGATION.md.
+
+## V11 color fills ("Set colors")
+
+A document containing a rule with a color fill saves as schema **11**; documents
+without one keep their earlier versions, and a V11 document without one is rejected.
+A fill gives a group its own colors while the rule is active, instead of borrowing
+another group's colors through a link. A rule may have links, fills or both:
+
+```json
+"links": [],
+"fills": [{"band": 3, "colors": [4278194256, 4278198384]}]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `band` | Present, nontransparent native group (1–255). |
+| `colors` | One unsigned 32-bit color per palette entry of that group, in palette order and in the same format as `colors`. |
+
+`fills` is optional and only allowed in V11. With fills, `links` may be an empty
+array; a rule with neither is rejected. A group cannot both borrow and set colors in
+one rule, a group appears once per rule, and the color count must match the group's
+`groupSizes` entry. Fills reserve their group's shades exactly like links, so a fill
+and a link (or two fills) on the same group in different rules follow the same
+overlap rules as links. Legacy transformation presets cannot carry fills, and a
+colors-only export drops them with the rest of the effect block.
+
+At runtime each fill is a native redirect from its group to a spare row of the
+fighter's palette texture: rows from 255 downward, one per fill in rule order
+(disabled rules included, so enabling a rule never moves another fill), past the
+palette's band count. The DLL paints the fill's gradient into that row, keeping the
+group's own alpha and lighting flag. The rule's trigger and shades are evaluated by
+the game, as for links. The standalone EXE saves, loads and edits fills but does not
+install them, since it cannot paint the spare rows. See
+[INDEPENDENT-GROUP-COLORS.md](INDEPENDENT-GROUP-COLORS.md).
+
+## Local custom textures
+
+Custom choices are saved separately in optional `.pal.textures.json` companions (see CUSTOM-TEXTURES.md). A palette that shows a custom
+image on its author's PC saves its built-in `texture` name unchanged, which is what every other
+reader draws. No schema version, field or envelope changes.

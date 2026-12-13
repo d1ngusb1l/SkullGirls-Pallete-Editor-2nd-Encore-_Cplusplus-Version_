@@ -13,9 +13,14 @@
 # known actors and entities, with that context's candidate variables when allowlisted.
 # Helpers and projectiles outside the six-slot table are not enumerated: no list of
 # them is established. Raw output, including process pointers, belongs in ignored build/.
+#
+# -Scan reads every own variable 0x34-0xB0 (the block between the special-cased IDs
+# 0x2F-0x33 and the flag words at +0x2C4) instead of the candidate list. Use it when the
+# archive gives no lead; keep runs short, since frame timers make most samples change.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Parasoul')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','Parasoul')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
+    [switch]$Scan,
     [string]$OutputPath='',
     [string]$GamePath=''
 )
@@ -29,11 +34,16 @@ $candidates=@{
     Squigly     =@{self=@(0x63,0x64,0x65);context=@{}}                          # stance progress/cap; flags 15,16
     BlackDahlia =@{self=@(0x63,0x92,0x98,0xA8,0xB0,0x3F,0x9F);context=@{}}  # ammo word; gunshots write 0x63 mod 10 to 0x98/0xA8/0xB0
     Valentine   =@{self=@(0x63);context=@{'0x2E4'=@(0x63)}}                       # flags 23,24,25; [e+0x2E4]:0x63
+    Annie       =@{self=@(0x63);context=@{}}                                   # Star Power: flag 25 for the install, 0x63 timer (100 down to 0)
+    Painwheel   =@{self=@();context=@{}}                                        # Hatred Install: flag 25 (flag 24 never set), 0x8F = 64
+    RoboFortune =@{self=@();context=@{}}                                        # Lvl 3 Det Mode: flag 29 (flag 30 = detonation tick)
+    MsFortune   =@{self=@();context=@{}}                                        # headless: no lead, use -Scan
     # Tears: own 0x63 = running toss counter, 0x64 = slot ring 0-6 (live capture); 0x8E pulse; tear helpers
     # reached through context pointers flip 0xFD/0xFE 0->1->0 when Napalm Pillar detonates them.
     Parasoul    =@{self=@(0x63,0x64,0x8E);context=@{'0x2D4'=@(0xFD,0xFE);'0x2D8'=@(0xFD,0xFE);'0x2DC'=@(0xFD,0xFE);'0x2E0'=@(0xFD,0xFE);'0x2E4'=@(0xFD,0xFE)}}
 }
 $selected=$candidates[$Character]
+if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan
 $contextFields=@(0x2D4,0x2D8,0x2DC,0x2E0,0x2E4)
 
 if(!('CharacterResourceReader' -as [type])) {
@@ -64,6 +74,13 @@ function Hex([long]$Value){'{0:X8}' -f $Value}
 function Float-Value([float]$Value){if([float]::IsNaN($Value) -or [float]::IsInfinity($Value)){return "non-finite"};return $Value}
 function Read-Variables([long]$Entity,[int[]]$Ids) {
     $values=[ordered]@{}
+    if($Ids.Count -gt 8) {
+        # Scan: one read for the whole block keeps a sample to a few milliseconds.
+        $low=($Ids | Measure-Object -Minimum).Minimum;$high=($Ids | Measure-Object -Maximum).Maximum
+        $block=Try-Bytes ($Entity+4*$low) (4*($high-$low+1))
+        foreach($id in $Ids){$values[('0x{0:x2}' -f $id)]=$(if($block){Float-Value ([BitConverter]::ToSingle($block,4*($id-$low)))}else{'unreadable'})}
+        return $values
+    }
     foreach($id in $Ids) {
         $bytes=Try-Bytes ($Entity+4*$id) 4
         $values[('0x{0:x2}' -f $id)]=$(if($bytes){Float-Value ([BitConverter]::ToSingle($bytes,0))}else{'unreadable'})
@@ -140,6 +157,6 @@ try {
     [void][CharacterResourceReader]::CloseHandle($processHandle)
     $directory=Split-Path -Parent $OutputPath;if($directory){New-Item -ItemType Directory -Force $directory | Out-Null}
     $report=[ordered]@{gameBuild=26588330;pid=$game.Id;root=(Hex $initialRoot);character=$Character;readOnly=$true
-        candidates=$selected;runtimeTriggerSupport='Not queried; evidence only';endReason=$reason;observations=$observations.ToArray()}
+        scan=[bool]$Scan;candidates=$selected;runtimeTriggerSupport='Not queried; evidence only';endReason=$reason;observations=$observations.ToArray()}
     $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $OutputPath -Encoding utf8
 }
