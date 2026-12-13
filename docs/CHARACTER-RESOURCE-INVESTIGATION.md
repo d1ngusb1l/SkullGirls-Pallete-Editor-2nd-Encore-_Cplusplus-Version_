@@ -20,7 +20,7 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, Annie, Painwheel, MsFortune, RoboFortune, BigBand, Cerebella, Peacock, Parasoul, Eliza; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, Annie, Painwheel, MsFortune, RoboFortune, BigBand, Cerebella, Peacock, Parasoul, Eliza, Marie; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
 | `scripts/find-taunt-leads.py INVENTORY [character ...]` | Offline: from the inventory above, every flag and own variable that a taunt animation (or taunt child table) writes, with the other moves that read or clear it. Prints a short report and writes `taunt-leads.json` beside the inventory. |
 
 Changes from the Beowulf-only collector, each found while running it:
@@ -548,12 +548,13 @@ here):
 | Peacock | Next full Shadow of Impending Doom drops a Tenrai Ha | Next full Lvl 3 item |
 | Parasoul | Next Egret Call line changes | Next Egret Call |
 | Eliza | Sekhmet boost; Lady of Slaughter restores HP | To check |
+| Marie | Changes her bunny (maintainer, Dec 2026) | To check |
 
 Not lingering, so out of scope: Annie (counter stance during the taunt), Ms. Fortune and
 Valentine (heal on completion), Double and Fukua (give the opponent meter), Filia and
 Painwheel (a hit). Beowulf's taunt raises Hype, which already has a resource trigger.
-Marie, Black Dahlia and Umbrella are not covered by the source; the archive step below
-checks them too.
+Marie's taunt changes her bunny (maintainer). Black Dahlia and Umbrella are not covered by
+the source; the archive step below checks them too.
 
 **Archive leads** (`find-taunt-leads.py`, run on the maintainer's copy of build 26588330,
 Dec 2026). "Other tables" counts reads of the same ID from a child table or another context.
@@ -567,7 +568,8 @@ Dec 2026). "Other tables" counts reads of the same ID from a child table or anot
 | Parasoul | flags 21 and 30 in `s.Taunt` | 21: `j.MK_Float(_Loop)`; 30: one intro child | Not the Egret Call effect. |
 | Squigly | flag 30 in `s.Taunt` | 756 reads | Generic state. |
 | Eliza | flag 23, `0xA9` in `s.Taunt` | 218 / 115 reads | Generic state. |
-| Marie, Black Dahlia, Umbrella | taunt-only writes | none | No known lingering effect; dropped. |
+| Marie | flag 16 in `Taunt_End`; own `0x9A`–`0x9D` in `s.Taunt` | none in root | Bunny buff per the maintainer; capture decides. |
+| Black Dahlia, Umbrella | taunt-only writes | none | No known lingering effect; dropped. |
 
 IDs `0x38`, `0x3A`–`0x3D`, `0x84`, `0x85`, `0x9E`–`0xA0`, `0xA8` and `0xAA` appear in nearly
 every taunt and are generic.

@@ -18,7 +18,7 @@
 # 0x2F-0x33 and the flag words at +0x2C4) instead of the candidate list. Use it when the
 # archive gives no lead; keep runs short, since frame timers make most samples change.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','BigBand','Cerebella','Peacock','Parasoul','Eliza')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','BigBand','Cerebella','Peacock','Parasoul','Eliza','Marie')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [switch]$Scan,
     [string]$OutputPath='',
@@ -45,6 +45,7 @@ $candidates=@{
     Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
     Parasoul    =@{self=@();context=@{}}                                        # next Egret Call quote
     Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
+    Marie       =@{self=@();context=@{}}                                        # bunny buff; Taunt_End sets flag 16, s.Taunt writes 0x9A-0x9D
 }
 $selected=$candidates[$Character]
 if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan
