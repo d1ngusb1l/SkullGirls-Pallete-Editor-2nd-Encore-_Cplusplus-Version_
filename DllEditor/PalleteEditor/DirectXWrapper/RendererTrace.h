@@ -185,6 +185,27 @@ inline void Draw(IDirect3DDevice9* device,const char* kind,UINT primitives,
                 if(SUCCEEDED(device->GetPixelShaderConstantF(index,data.data(),count)))values[name]=data;
             }
         }
+        // Vertex shader float constants (gModelToWorld etc.), to compare the SuperOutline pass's
+        // transform with the fighter's own draw.
+        Json vertexValues=Json::object();
+        IDirect3DVertexShader9* vertex=nullptr;
+        if(SUCCEEDED(device->GetVertexShader(&vertex)) && vertex) {
+            UINT vsize=0;
+            if(SUCCEEDED(vertex->GetFunction(nullptr,&vsize)) && vsize>=8 && vsize<=1024*1024) {
+                std::vector<unsigned char> vbytes(vsize);
+                if(SUCCEEDED(vertex->GetFunction(vbytes.data(),&vsize))) {
+                    vertexValues["identity"]=Identity(vbytes);
+                    for(auto& constant:Constants(vbytes)) {
+                        std::string name=constant["name"];UINT index=constant["registerIndex"],count=constant["registerCount"];
+                        if(constant["registerSet"]==2 && count && count<=16 && index+count<=256) {
+                            std::vector<float> data(count*4);
+                            if(SUCCEEDED(device->GetVertexShaderConstantF(index,data.data(),count)))vertexValues[name]=data;
+                        }
+                    }
+                }
+            }
+            vertex->Release();
+        }
         Json geometry=Json::object();
         geometry["baseVertexIndex"]=baseVertexIndex;
         geometry["minVertexIndex"]=minVertexIndex;
@@ -238,7 +259,7 @@ inline void Draw(IDirect3DDevice9* device,const char* kind,UINT primitives,
                 geometry["indices"]={{"object",Pointer(indices)},{"length",desc.Size},{"format",(int)desc.Format},{"usage",desc.Usage},{"pool",(int)desc.Pool}};
             indices->Release();
         }
-        draws.push_back({{"kind",kind},{"primitives",primitives},{"geometry",geometry},{"shader",id},{"textures",textures},{"constants",values}});
+        draws.push_back({{"kind",kind},{"primitives",primitives},{"geometry",geometry},{"shader",id},{"textures",textures},{"constants",values},{"vertexConstants",vertexValues}});
     }catch(const std::exception& e){if(draws.size()<512)draws.push_back({{"error",e.what()}});}
 }
 inline void CheckOverlayShader(IDirect3DDevice9* device) {

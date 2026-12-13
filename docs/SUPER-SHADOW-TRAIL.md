@@ -179,3 +179,27 @@ gSuperOutline.z. Observed endpoints include #FF6F7A to #FFBC6F,
 VPAtlasBlock. The draw offset and full cycle still need measurement.
 Treat this as a separate effect from the hue-spread preset. The samples
 establish correlation with flag 25, not that writing it is safe or necessary.
+
+### Star Power outline rule (schema 14)
+
+A rule can check **Show Star Power outline while active (DLL)**. The rule's predicate is read
+like a trail rule (zero-shade record, cache byte by var 0x19). For each active fighter,
+`DirectXWrapper/StarOutline.inl` draws the fighter's own geometry with the game's SuperOutline
+shader before its normal draw, shifted behind and above it, and restores the
+pixel shader, its six constants and gModelToWorld. The shader object is captured when the game
+creates it, so nothing is loaded from disk. Colours cycle through seven stops at about 1.44
+stops per second; five match the captures above, yellow and blue are estimates.
+
+Checked in Training: the shader exists before Star Power is used, mirrors, tag, round and
+display mode changes. Identical-palette mirrors (a palette texture
+that matches several fighters is outlined only when all of them are active).
+
+Native transform (capture 2026-12-13, vertex constants): the SuperOutline pass reuses the
+fighter's gModelToWorld (translation in register 3) moved by (-14,+7) world units at timer 100,
+(-13,+6) at 81, (-12,+6) at 77 and (-9,+4..+2) at 42 for unmirrored P1. There is no scale. The
+rule version uses 4 + 10 x (1 - t/12 s) back and half that up, with t = time since the rule
+turned on, flipped in x when gMirrored is set.
+On Annie while flag 25 is set, the outline uses her Star Power timer (var 0x63) for the offset and
+blinks at about 15 Hz below timer 15, so it stays in step with the native pass. The flicker
+threshold and rate are estimates from Training, not captured values. "No offset" (outlineStatic)
+draws the plain eight-direction ring.
