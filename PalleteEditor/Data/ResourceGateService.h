@@ -1,6 +1,7 @@
 #pragma once
 #include "CharacterResources.h"
 #include "RuleConditions.h"
+#include "HelperCount.h"
 #include "BattleStats.h"
 #include <algorithm>
 #include <array>
@@ -34,6 +35,9 @@ struct ResourceFrame {
     uintptr_t actor=0,palette=0,entity=0;
     int slot=-1,paletteIndex=-1;
     const char* character=nullptr;
+    // Live helper counts by HelperKinds() index, filled by the host for this fighter.
+    // Nullopt (or not filled) closes ComputedHelperCount gates.
+    std::array<std::optional<int>,4> helperCounts{};
 };
 // Computes gates at the appearance evaluator entry, immediately before the native
 // predicates read them. Reads only the evaluating fighter's own entity; writes only
@@ -71,7 +75,8 @@ public:
                     gate.known=false;continue;
                 }
                 const auto resource=FindCharacterResource(gate.resource);
-                if(!gate.address || !resource || resource->encoding!=ResourceEncoding::ComputedDigit || resource->character!=binding.character || !FindResourceValue(*resource,gate.value))throw std::runtime_error("Invalid resource gate.");
+                if(!gate.address || !resource || !ComputedResource(*resource) || resource->character!=binding.character ||
+                   (resource->encoding==ResourceEncoding::ComputedHelperCount && (resource->variable<0 || resource->variable>=(int)HelperKinds.size() || binding.character!=HelperKinds[resource->variable].character)) || !FindResourceValue(*resource,gate.value))throw std::runtime_error("Invalid resource gate.");
                 gate.known=false;
             }
         }
@@ -101,7 +106,10 @@ public:
                 if(valid && gate.toggle) {
                     auto variable=[&](int id){return sample(frame.entity,id);};
                     auto bit=[&](int id){return flag(frame.entity,id);};
-                    const auto start=EvaluateAll(gate.toggle->start,variable,bit),stop=EvaluateAll(gate.toggle->stop,variable,bit);
+                    auto helper=[&](int kind)->std::optional<float>{
+                        if(kind<0 || kind>=(int)frame.helperCounts.size() || !frame.helperCounts[kind])return std::nullopt;
+                        return static_cast<float>(*frame.helperCounts[kind]);};
+                    const auto start=EvaluateAll(gate.toggle->start,variable,bit,helper),stop=EvaluateAll(gate.toggle->stop,variable,bit,helper);
                     // Unreadable: close the gate this evaluation but keep the latch.
                     if(start && stop){gate.latched=NextLatch(gate.latched,*start,*stop);active=gate.latched;}
                 } else if(valid && gate.stat) {
@@ -109,7 +117,11 @@ public:
                     active=value && StatConditionHolds(*gate.stat,*value);
                 } else if(valid) {
                     const auto& resource=*FindCharacterResource(gate.resource);
-                    const std::optional<float> value=sample(frame.entity,resource.variable);
+                    std::optional<float> value;
+                    if(resource.encoding==ResourceEncoding::ComputedHelperCount) {
+                        if(resource.variable>=0 && resource.variable<(int)frame.helperCounts.size() && frame.helperCounts[resource.variable])
+                            value=static_cast<float>(*frame.helperCounts[resource.variable]);
+                    } else value=sample(frame.entity,resource.variable);
                     active=value && ComputedResourceActive(resource,gate.value,*value);
                 }
                 ok=Gate(gate,active,write) && ok;
