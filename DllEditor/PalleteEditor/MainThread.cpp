@@ -41,7 +41,7 @@ namespace MainThread {
 
 #pragma endregion
 
-static bool lastStateb_DisplaySuperShadows = MainThread::b_DisplaySuperShadows;
+
 static bool lastStateb_NODisplayShadows = MainThread::b_NODisplayShadows;
 static bool lastStateb_NODisplayChar = MainThread::b_NODisplayChar;
 
@@ -156,25 +156,7 @@ void OptionsProcessing() {
 		lastStateb_NODisplayShadows = MainThread::b_NODisplayShadows;
 	}
 
-	if (MainThread::b_DisplaySuperShadows != lastStateb_DisplaySuperShadows) {
-		LOG_LOCAL_DEBUG(MainThreadLogger, "We are patching the game for the super shadow option.");
-		static const char NOPE[] = { 0x90, 0x90,0x90,0x90,0x90,0x90, };
-		static const char MEM[] = { 0x0F, 0x8B,0x22, 0x01, 0x00, 0x00 };
 
-		const char* data = MainThread::b_DisplaySuperShadows ? NOPE : MEM;
-
-		MemoryWorker::WriteProcessMemoryWithOffsetsCached(
-			ProcessManager::instance().s_SG_Process,
-			ProcessManager::instance().s_BaseAddress,
-			{
-			static_cast<uintptr_t>(AddressTable::NEW_Base_Adress_Display_SuperShadowforever())  // Приведение к нужному типу
-			},
-			data,
-			6,
-			true);
-
-		lastStateb_DisplaySuperShadows = MainThread::b_DisplaySuperShadows;
-	}
 }
 
 int MainLoop() {

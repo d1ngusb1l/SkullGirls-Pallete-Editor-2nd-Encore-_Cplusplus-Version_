@@ -391,3 +391,12 @@ install them, since it cannot paint the spare rows. See
 Custom choices are saved separately in optional `.pal.textures.json` companions (see CUSTOM-TEXTURES.md). A palette that shows a custom
 image on its author's PC saves its built-in `texture` name unchanged, which is what every other
 reader draws. No schema version, field or envelope changes.
+
+## V13 conditional and rainbow trails
+
+A transformation can carry `"trail": true` alongside links or fills, or alone with
+`"links": []`. The existing predicate, preview and enabled fields still apply.
+The optional `effects.superShadow.rainbowTrail` boolean spreads hue by afterimage
+opacity and can be the only styling effect. Both fields default to false.
+Saving omits false fields and uses the lowest applicable previous schema when
+neither feature is enabled. The legacy color prefix is unchanged.

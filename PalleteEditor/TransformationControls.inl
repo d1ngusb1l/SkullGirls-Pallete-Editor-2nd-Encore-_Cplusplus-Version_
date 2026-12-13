@@ -14,6 +14,7 @@ inline void SelectTransformationPalette(const Character& c) {
 inline nlohmann::json TransformationPreset(const Character& c,const TransformSettings& settings) {
     ValidateTransformation(c,AppearanceData(c),settings);
     if(settings.hypeLevel>=0 || !settings.moveId.empty() || !settings.resourceId.empty() || Combined(settings) || settings.stat)throw std::runtime_error("Typed predicates require a .pal save; legacy presets cannot represent them.");
+    if(settings.trail)throw std::runtime_error("Trail rules require a .pal save.");
     if(!settings.fills.empty())throw std::runtime_error("Set colors require a .pal save; legacy presets cannot represent them.");
     return {{"version",2},{"character",c.Char_Name},{"trigger",settings.activationTag.empty()?TransformTrigger(c):"tag:"+settings.activationTag},{"activationTag",settings.activationTag},
             {"previewMode",(int)settings.mode},{"links",settings.links},{"shadeMask",settings.shadeMask}};
@@ -345,6 +346,8 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                 ImGui::TextWrapped("Imported live override: %s. Preserved from the old previewMode field; this affects the live palette, not the isolated viewer.",rule.mode==TransformMode::NormalPreview?"forced normal":"forced transformed");
                 if(ImGui::Button("Use trigger instead of imported override"))rule.mode=TransformMode::Automatic;
             }
+            ImGui::Checkbox("Show super shadow trail while active (DLL)",&rule.trail);
+            if(rule.trail)ImGui::TextWrapped("No color link needed. Native super trails still appear when the rule ends.");
             if(sourceBands.empty())AppearanceGroupCombo("Apply colors to",transformSource,data);
             else if(ImGui::BeginCombo("Apply colors to",data.groups.at(transformSource).label.c_str())) {
                 for(int band:sourceBands)if(ImGui::Selectable(data.groups[band].label.c_str(),transformSource==band))transformSource=band;

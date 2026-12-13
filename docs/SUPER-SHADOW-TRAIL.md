@@ -101,3 +101,81 @@ Live verification, December 1, 2026, isolated runner, validation DLL with the fe
 - Verify the trail during a real super (not only with the always-on patch), palette switches, device reset and other TiledSprite variants.
 - Overlay tinting: palettized Chowder samples the trail palette, so tinted overlays take the shadow colors.
 - Line color: replacement shaders for the lit main draw and for SuperShadow.
+
+## Conditional trail experiment (RETAIL-3.7.20)
+
+The DLL now shares one renderer branch between the global preview and automatic
+rules. The standalone editor still uses its global preview. At RVA 0xA3A8B the
+original parity branch skips history creation when entity variable 0x48 is zero.
+The DLL keeps natural draws and additionally admits preview or a matching EBX
+fighter entity. Entity ownership uses the match fighter list and actor reference,
+as in ReplayLab combat capture. It never writes variable 0x48 or install flags.
+
+The palette updater at RVA 0x87A60 evaluates the condition at record +12 before
+checking colors. At 0x87BBD it caches the result at +9 when entity variable
+0x19 equals 1, otherwise +10. A zero-shade record per enabled trail range
+uses that cache and the usual condition compiler. Each render tick checks the
+live table header, actor, slot, palette and unique entity. Any active range
+enables emission. Expect a possible frame of latency plus native history fade.
+Different styles still require distinguishable shadow colors.
+
+### Annie
+
+The local FOIT dump in research/palette-effects/annie-animation-data.json shows
+s.StarPower setting 0x47 and 0x48 to 1 and then clearing both. The separate
+SUPER_StarPower_Manager sets and clears flag 25, the existing annie/star-power
+resource. SUPER_StarPower_FX contains writes to 0x9A through 0x9D. The presence
+of a krainbow texture on palette 18 does not establish its use during the install.
+No single native rainbow switch has been verified.
+
+The preset uses the SuperShadow shader's gSpriteAlpha, with the observed 0.14
+through 0.98 range mapped to 288 degrees across five draws. It adds the normal
+hue cycle. Local compilation of TiledSprite_fp.fx places alpha in c2 and hue in
+c9/c10. The DLL resolves alpha from the recognized shader's constant table.
+The local shader build differs in size from the captured game shader.
+
+Offline checks cover schema, redirect masks and the x86 decision across all
+64 fighter masks, preview states, native outcomes and a nonfighter. Live checks
+remain for the cache timing, identical-palette mirror matches, tag switches,
+natural supers, and the visual match to Annie in Training.
+
+### Capturing native Star Power
+
+In a validation build only, create an empty `annie-star-power.probe` beside
+the offline runner executable before starting it. Use Training with Annie
+in the first P1 slot and no editor effects on her palette. Keep Display
+super shadow off and use a different character for P2. Idle for three
+seconds, activate Star Power, then move, jump and attack from seconds
+3 through 9. Deactivate and wait three more seconds.
+
+After the first match frames the recorder watches P1 flag 25. It arms
+two-frame draw traces at baseline, activation, three points during the
+install, release, and after recovery. Timing uses rendered frames. Each
+JSON in `annie-probe/<session>/` has a pre-capture fighter sample, shader
+constants, draw geometry, texture identities and sampled gradient rows
+for managed 16x256 stage-one palettes. Each file caps draws at 512. These
+traces sample device state after draw wrappers restore it. Use an unstyled
+palette for native identification. A custom palette is a separate visual
+comparison. Keep captures local.
+
+The marker stays enabled across launches and can capture any supported
+match with Annie in slot zero. Remove the marker before the next launch
+to disable it. This diagnostic is for offline use only.
+
+### Native Star Power result (2026-12-13)
+
+Seven two-frame captures from P1 Annie palette 1, no custom autoload.
+All eight frames sampled with flag 25 set drew SuperOutline
+(`8c95b44c6347e0ca`) immediately before the fighter. Each pair shared the
+sprite texture, palette hash and primitive count. No SuperOutline draws
+appeared at baseline, release or recovery. SuperShadow drew 10 times at
+activation and 8 at release, zero during sustain, motion and late samples.
+The native trail variable was zero in those three active samples.
+
+TiledSprite_fp.fx SuperOutline uses PaletteGradientNoLight for alpha and
+interpolates gPaletteFXColor1Pct.rgb to gPaletteFXColor3Pct.rgb using
+gSuperOutline.z. Observed endpoints include #FF6F7A to #FFBC6F,
+#6FFF85 to #63D3FF and #FF9BFF to #FF6F7A. TiledSprite_vp.fx uses
+VPAtlasBlock. The draw offset and full cycle still need measurement.
+Treat this as a separate effect from the hue-spread preset. The samples
+establish correlation with flag 25, not that writing it is safe or necessary.
