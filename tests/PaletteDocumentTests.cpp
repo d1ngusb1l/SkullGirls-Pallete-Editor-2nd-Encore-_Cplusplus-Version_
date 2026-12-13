@@ -394,12 +394,12 @@ int main() {
             Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
         }
         // Candidate flag states: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"}}) {
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"},{"Squigly","squigly/taunt-raging-dragon"},{"Cerebella","cerebella/taunt-cat"},{"Parasoul","parasoul/taunt-egret"},{"Eliza","eliza/taunt-buff"},{"Marie","marie/taunt-bunny"}}) {
             const auto state=FindCharacterResource(id);
             Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
             auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
             Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
-            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]=character=="Squigly"?"Valentine":"Squigly";
             Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
