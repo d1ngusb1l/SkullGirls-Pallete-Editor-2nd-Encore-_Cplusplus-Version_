@@ -305,3 +305,9 @@ out-of-range sample closes the gate. It requires the synchronized DLL host and b
 verified (`BattleStatLayout` in `Data/BattleStats.h`); otherwise Apply refuses it and
 files carrying it still load and save. Sampled values and gate addresses are never
 serialized. Evidence: BATTLE-STAT-INVESTIGATION.md.
+
+## Local custom textures
+
+Custom choices are saved separately in optional `.pal.textures.json` companions (see CUSTOM-TEXTURES.md). A palette that shows a custom
+image on its author's PC saves its built-in `texture` name unchanged, which is what every other
+reader draws. No schema version, field or envelope changes.
