@@ -40,6 +40,64 @@ void __fastcall Observe(void* palette,void*,int index,void* cache,void* entity) 
     delegate(palette,index,cache,entity);
 }
 }
+namespace {
+// Preserve the game's native branch first. EBX is the entity whose history
+// is being recorded. No calls, stack changes or scratch registers here.
+DWORD drawTrail,skipTrail;
+volatile LONG previewAll,activeEntities[6];
+__declspec(naked) void TrailBranch() {
+    __asm {
+        jp drawHistory
+        cmp previewAll,0
+        jne drawHistory
+        cmp ebx,activeEntities[0]
+        je drawHistory
+        cmp ebx,activeEntities[4]
+        je drawHistory
+        cmp ebx,activeEntities[8]
+        je drawHistory
+        cmp ebx,activeEntities[12]
+        je drawHistory
+        cmp ebx,activeEntities[16]
+        je drawHistory
+        cmp ebx,activeEntities[20]
+        je drawHistory
+        jmp dword ptr [skipTrail]
+    drawHistory:
+        jmp dword ptr [drawTrail]
+    }
+}
+}
+void ClearTrails() {
+    InterlockedExchange(&previewAll,0);
+    for(auto& entity:activeEntities)InterlockedExchange(&entity,0);
+}
+void SetTrails(uintptr_t base,bool preview,const std::array<uintptr_t,6>& fighters) {
+    // Called only on the render thread. Install once for this proxy's lifetime,
+    // never rewrite game code when a predicate or the preview checkbox changes.
+    static bool ready=false;
+    if(!ready) {
+        if(!preview && fighters==std::array<uintptr_t,6>{})return;
+        const DWORD site=base+0xa3a8b;
+        const PaletteData::EntryBytes original{0x0f,0x8b,0x22,1,0,0};
+        if(!Supported(base) || Read(site,6)!=original)
+            throw std::runtime_error("Unsupported super shadow renderer. Trail triggers unavailable.");
+        drawTrail=site+6;skipTrail=drawTrail+0x122;
+        PaletteData::EntryBytes branch{0xe9,0,0,0,0,0x90};
+        DWORD delta=(DWORD)&TrailBranch-site-5;
+        memcpy(branch.data()+1,&delta,4);
+        try {
+            ProtectedWrite(site,branch);
+            if(Read(site,6)!=branch)throw std::runtime_error("Trail branch verification failed.");
+        } catch(...) {
+            ProtectedWrite(site,original);
+            throw;
+        }
+        ready=true;
+    }
+    for(size_t i=0;i<fighters.size();++i)InterlockedExchange(&activeEntities[i],fighters[i]);
+    InterlockedExchange(&previewAll,preview);
+}
 bool Installed(){std::lock_guard lock(evaluatorMutex);return installed.has_value();}
 bool Supported(uintptr_t moduleBase) {
     std::lock_guard lock(evaluatorMutex);

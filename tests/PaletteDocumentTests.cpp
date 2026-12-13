@@ -662,6 +662,27 @@ int main() {
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0]["lineEffects"]["rainbow"]=0; badRule["effects"]["transformations"][0]["lineEffects"]["pulse"]=0;
         Reject([&]{Decode(badRule);},"Rule line effect that changes nothing accepted.");
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0].erase("lineEffects"); Reject([&]{Decode(badRule);},"V7 without any line effects accepted.");
+        {
+            auto trails=d;
+            auto& rule=trails.transformations[0];
+            rule.links.clear();rule.trail=true;rule.previewMode=0;
+            const auto saved=Encode(trails);
+            Require(saved["version"]==13 && DecodePal(EncodePal(trails)).transformations[0].trail,"Trail-only round trip failed.");
+            auto bad=saved;bad["version"]=11;
+            Reject([&]{Decode(bad);},"Old schema accepted a trail.");
+            bad=saved;bad["effects"]["transformations"][0]["trail"]=1;
+            Reject([&]{Decode(bad);},"Numeric trail accepted.");
+            auto plan=BuildRedirectPlan({}, {},255,trails.transformations);
+            Require(plan.size()==1 && plan[0].trail && !plan[0].bytes[8] && plan[0].conditionRule==0,"Expected a predicate without color writes.");
+            rule.enabled=false;
+            Require(BuildRedirectPlan({}, {},255,trails.transformations).empty(),"Disabled trail emitted.");
+            rule.enabled=true;rule.previewMode=1;
+            Require(BuildRedirectPlan({}, {},255,trails.transformations).empty(),"Normal preview emitted a trail.");
+            rule.previewMode=2;
+            Require(BuildRedirectPlan({}, {},255,trails.transformations).at(0).conditionRule==-1,"Forced trail still conditional.");
+            auto rainbow=d;rainbow.superShadow=SuperShadow{};rainbow.superShadow->rainbowTrail=true;
+            Require(DecodePal(EncodePal(rainbow)).superShadow->rainbowTrail,"Rainbow trail round trip failed.");
+        }
         // V11 color fills: a rule sets a group's own colors instead of borrowing another group.
         {
             auto fills=d; fills.transformations[0].fills={{1,{0xff112233,0xff445566}}};

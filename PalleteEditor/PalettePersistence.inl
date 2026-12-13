@@ -93,7 +93,7 @@ inline TransformSettings DocumentTransformation(const Character& c,const Appeara
     TransformSettings settings; settings.links=value.links; settings.shadeMask=value.shadeMask;
     settings.mode=(TransformMode)value.previewMode; settings.activationTag=value.activationTag;
     settings.id=value.id; settings.name=value.name; settings.enabled=value.enabled; settings.hypeLevel=value.hypeLevel;settings.moveId=value.moveId;
-    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;settings.conditions=value.conditions;settings.toggle=value.toggle;settings.stat=value.stat;settings.fills=value.fills;settings.fillShaders=value.fillShaders;
+    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;settings.conditions=value.conditions;settings.toggle=value.toggle;settings.stat=value.stat;settings.fills=value.fills;settings.fillShaders=value.fillShaders;settings.trail=value.trail;
     if(!PaletteData::Combined(value) && value.moveId.empty() && value.hypeLevel<0 && value.resourceId.empty() && !value.stat && value.activationTag.empty() && value.legacyTrigger!=TransformTrigger(c)) throw std::runtime_error("Legacy transformation trigger does not match this character/palette.");
     ValidateTransformation(c,data,settings); return settings;
 }

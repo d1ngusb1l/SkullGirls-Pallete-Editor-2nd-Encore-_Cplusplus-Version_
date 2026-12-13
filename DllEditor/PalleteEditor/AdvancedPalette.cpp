@@ -30,6 +30,7 @@ struct GroupColorGroup {
 #include "../../PalleteEditor/OverlayEditor.h"
 #include "../../PalleteEditor/Data/AtomicFile.h"
 #include "../../PalleteEditor/OverlayControls.h"
+#include "MainThread.h"
 #include "MoveContextHost.inl"
 
 #include "DirectXWrapper/LiveOverlays.h"
@@ -173,8 +174,40 @@ std::string LocalTexture(const SlotNames& names,const SlotActors& actors,int slo
     if(names[slot].empty())return {};
     return LocalTextureFiles::Lower(LocalTextures::Binding(names[slot],actors[slot].number,target));
 }
-// Every frame: each slot's live shadow colors (trail ownership) and its applied trail effect,
-// keyed like OverlayEditor::SuperShadowKey so palette switches take effect immediately.
+// Trail emission follows the fighter entity, independent of shadow color matching.
+void PushTrailTriggers(DWORD root,const SlotActors& actors) {
+    using namespace OverlayEditor;
+    std::array<uintptr_t,6> active{};
+    for(int slot=0;slot<6;++slot) {
+        const auto& fighter=actors[slot];
+        if(!fighter.valid || colorAssignments.empty())continue;
+        const DWORD header=Word(fighter.palette+0x20)+12*fighter.number;
+        const auto found=colorAssignments.find(header);
+        if(found==colorAssignments.end())continue;
+        const auto& binding=found->second;
+        if(binding.trailOffsets.empty() || binding.original.actor!=fighter.actor ||
+           binding.original.slot!=slot || binding.original.palette!=fighter.palette ||
+           binding.paletteIndex!=fighter.number || Read(header,12)!=binding.installedHeader)continue;
+        DWORD entity=0;
+        for(int n=0;n<6;++n) {
+            const DWORD candidate=Word(root+0x1d4+4*n);
+            if(!candidate || Word(candidate+0x330)!=fighter.actor)continue;
+            if(entity){entity=0;break;}
+            entity=candidate;
+        }
+        if(!entity)continue;
+        // 0x87ae5 selects cache byte 9 for variable 0x19 == 1, else 10.
+        const auto side=MoveContextHost::Sample(entity,0x19);
+        if(!side || !std::isfinite(*side))continue;
+        const DWORD begin=Word(header),end=Word(header+4);
+        for(auto offset:binding.trailOffsets) {
+            if(!begin || end<=begin || offset+1>=end-begin)break;
+            if(Read(begin+offset+(*side!=1.f),1)[0]==1){active[slot]=entity;break;}
+        }
+    }
+    NativePaletteObserver::SetTrails(base,MainThread::b_DisplaySuperShadows.load(),active);
+}
+// Styling uses the two shadow colors, keyed like OverlayEditor::SuperShadowKey.
 void PushTrailEffects(const SlotActors& actors,const SlotNames& names) {
     using namespace OverlayEditor;
     std::array<TrailShadowEffects::SlotInput,6> input{};
@@ -471,6 +504,7 @@ void ForgetMatch() {
     CancelOverlayDrawPreview();
 #endif
     LiveOverlays::Clear();
+    NativePaletteObserver::ClearTrails();
     TrailShadowEffects::Clear();
     ::LineEffects::Clear();
     ::ColorFills::Clear();
@@ -582,6 +616,8 @@ void Tick() {
         }
         const auto actors=ReadSlotActors(current);
         const auto names=ReadSlotNames(actors);
+        try {PushTrailTriggers(root,actors);}
+        catch(const std::exception& e){NativePaletteObserver::ClearTrails();Status=e.what();}
         PushTrailEffects(actors,names);
         PushLineEffects(actors,names);
         PushColorFills(actors);
@@ -676,7 +712,7 @@ void Tick() {
             }
             if(!found)entry.Status="Waiting for this character and palette number.";
         }
-    } catch(const std::exception& e) {Status=e.what();}
+    } catch(const std::exception& e) {NativePaletteObserver::ClearTrails();Status=e.what();}
 }
 std::vector<int> PreviewLayout() { return OverlayEditor::CapturePalette(Current()).groupSizes; }
 std::set<int> PreviewBands(const ColorGroup& group) { return GroupBands(OverlayEditor::AppearanceData(Current()),group); }
@@ -755,7 +791,7 @@ void DrawSuperShadow(const Character& c) {
         groupCount=static_cast<int>(OverlayEditor::CapturePalette(c).groupSizes.size());
     }
     ImGui::TextWrapped("Draws on the super-shadow afterimages only; the fighter keeps its normal look. "
-        "To preview outside a super, enable Display super shadow.");
+        "Use a transformation rule to trigger a trail. Display super shadow previews both players.");
     static const char* names[]={"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
         "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"};
     const char* preview=draft.texture.empty()?"None (hue only)":draft.texture.c_str();
@@ -775,6 +811,11 @@ void DrawSuperShadow(const Character& c) {
     }
     ImGui::EndDisabled();
     ImGui::SliderInt("Hue shift",&draft.hueDegrees,0,359,"%d deg");
+    if(ImGui::Button("Star Power-style preset")) {
+        draft=PaletteData::SuperShadow{"",1,0,0,120,true};
+    }
+    ImGui::Checkbox("Star Power-style rainbow (spread hue across shadows)",&draft.rainbowTrail);
+    if(draft.rainbowTrail)ImGui::TextWrapped("Use saturated shadow colors. Gray shadows have no hue to rotate.");
     ImGui::SliderInt("Hue cycle speed",&draft.hueSpeed,-720,720,"%d deg/s");
     const bool changed=!applied || *applied!=draft;
     ImGui::BeginDisabled(!changed);
@@ -794,6 +835,7 @@ void DrawSuperShadow(const Character& c) {
         std::string summary="Applied: "+(applied->texture.empty()?std::string("hue only"):applied->texture);
         if(!applied->texture.empty())summary+=applied->blend?", texture colors":", multiplied";
         if(applied->tintBand)summary+=", recolored (row "+std::to_string(applied->tintBand)+")";
+        if(applied->rainbowTrail)summary+=", rainbow";
         if(applied->hueDegrees || applied->hueSpeed)summary+=", hue "+std::to_string(applied->hueDegrees)+" deg at "+std::to_string(applied->hueSpeed)+" deg/s";
         ImGui::TextWrapped("%s",summary.c_str());
         const auto error=TrailShadowEffects::TextureError(applied->texture);

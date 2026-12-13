@@ -101,3 +101,40 @@ Live verification, December 1, 2026, isolated runner, validation DLL with the fe
 - Verify the trail during a real super (not only with the always-on patch), palette switches, device reset and other TiledSprite variants.
 - Overlay tinting: palettized Chowder samples the trail palette, so tinted overlays take the shadow colors.
 - Line color: replacement shaders for the lit main draw and for SuperShadow.
+
+## Conditional trail experiment (RETAIL-3.7.20)
+
+The DLL now shares one renderer branch between the global preview and automatic
+rules. The standalone editor still uses its global preview. At RVA 0xA3A8B the
+original parity branch skips history creation when entity variable 0x48 is zero.
+The DLL keeps natural draws and additionally admits preview or a matching EBX
+fighter entity. Entity ownership uses the match fighter list and actor reference,
+as in ReplayLab combat capture. It never writes variable 0x48 or install flags.
+
+The palette updater at RVA 0x87A60 evaluates the condition at record +12 before
+checking colors. At 0x87BBD it caches the result at +9 when entity variable
+0x19 equals 1, otherwise +10. A zero-shade record per enabled trail range
+uses that cache and the usual condition compiler. Each render tick checks the
+live table header, actor, slot, palette and unique entity. Any active range
+enables emission. Expect a possible frame of latency plus native history fade.
+Different styles still require distinguishable shadow colors.
+
+### Annie
+
+The local FOIT dump in research/palette-effects/annie-animation-data.json shows
+s.StarPower setting 0x47 and 0x48 to 1 and then clearing both. The separate
+SUPER_StarPower_Manager sets and clears flag 25, the existing annie/star-power
+resource. SUPER_StarPower_FX contains writes to 0x9A through 0x9D. The presence
+of a krainbow texture on palette 18 does not establish its use during the install.
+No single native rainbow switch has been verified.
+
+The preset uses the SuperShadow shader's gSpriteAlpha, with the observed 0.14
+through 0.98 range mapped to 288 degrees across five draws. It adds the normal
+hue cycle. Local compilation of TiledSprite_fp.fx places alpha in c2 and hue in
+c9/c10. The DLL resolves alpha from the recognized shader's constant table.
+The local shader build differs in size from the captured game shader.
+
+Offline checks cover schema, redirect masks and the x86 decision across all
+64 fighter masks, preview states, native outcomes and a nonfighter. Live checks
+remain for the cache timing, identical-palette mirror matches, tag switches,
+natural supers, and the visual match to Annie in Training.

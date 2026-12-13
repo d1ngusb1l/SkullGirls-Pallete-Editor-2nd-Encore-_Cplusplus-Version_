@@ -84,6 +84,26 @@ inline const Owner& ResolveOwner(IDirect3DBaseTexture9* palette) {
     return owner;
 }
 
+// Read gSpriteAlpha from the verified shader's D3D9 constant table once.
+// Offsets in CTAB are relative to the header following its FourCC.
+inline int alphaRegister=-1;
+inline int SpriteAlphaRegister(const std::vector<unsigned char>& bytes) {
+    for(size_t i=0;i+32<=bytes.size();i+=4) {
+        if(memcmp(bytes.data()+i,"CTAB",4))continue;
+        const auto* table=bytes.data()+i+4;
+        const size_t size=bytes.size()-i-4;
+        auto word=[&](size_t offset){DWORD v;memcpy(&v,table+offset,4);return v;};
+        const auto count=word(12),start=word(16);
+        if(start>size || count>(size-start)/20)return -1;
+        for(size_t n=0;n<count;++n) {
+            const size_t entry=start+20*n;
+            const auto name=word(entry),binding=word(entry+4);
+            if(name<=size-sizeof("gSpriteAlpha") && !memcmp(table+name,"gSpriteAlpha",sizeof("gSpriteAlpha"))
+               && (binding&65535)==2 && (binding>>16)<224)return int(binding>>16);
+        }
+    }
+    return -1;
+}
 inline bool IsTrailShader(IDirect3DDevice9* device) {
     ComPtr<IDirect3DPixelShader9> shader;UINT size=0;
     if(FAILED(device->GetPixelShader(shader.GetAddressOf())) || !shader ||
@@ -92,6 +112,7 @@ inline bool IsTrailShader(IDirect3DDevice9* device) {
     if(cached!=trailShaders.end())return cached->second;
     std::vector<unsigned char> bytes(size);
     const bool trail=SUCCEEDED(shader->GetFunction(bytes.data(),&size)) && RendererTrace::Identity(bytes)==kTrailShader;
+    if(trail)alphaRegister=SpriteAlphaRegister(bytes);
     trailShaders[shader.Get()]=trail;
     return trail;
 }
@@ -130,12 +151,18 @@ inline bool Bind(IDirect3DDevice9* device,const PaletteData::SuperShadow& effect
     if(!effect.texture.empty() && !localTexture.empty())overlay=LocalTextures::Texture(device,localTexture);
     if(!overlay)overlay=Texture(device,effect.texture);
     if(!effect.texture.empty() && !overlay)return false;
-    const bool hue=effect.hueDegrees!=0 || effect.hueSpeed!=0;
+    double spread=0;
+    if(effect.rainbowTrail && alphaRegister>=0) {
+        float alpha[4]{};
+        if(SUCCEEDED(device->GetPixelShaderConstantF(alphaRegister,alpha,1)) && alpha[0]>=0 && alpha[0]<=1)
+            spread=(alpha[0]-0.14)*288.0/0.84;
+    }
+    const bool hue=effect.rainbowTrail || effect.hueDegrees!=0 || effect.hueSpeed!=0;
     IDirect3DTexture9* table=Table(device,overlay!=nullptr,hue);
     if(!table)return false;
     if(!epoch)epoch=GetTickCount64();
     const double seconds=(GetTickCount64()-epoch)/1000.0;
-    const double radians=(effect.hueDegrees+effect.hueSpeed*seconds)*3.14159265358979/180.0;
+    const double radians=(spread+effect.hueDegrees+effect.hueSpeed*seconds)*3.14159265358979/180.0;
     // Trail registers: c4 feature columns, c5 anchor mode (world), c6 tint row, c7 blend, c8 anchor.
     const float constants[20]={0.25f,0.75f,0,0, 0,0,0,0, effect.tintBand/255.0f,0,0,0, float(effect.blend),0,0,0, 0,0,0,0};
     const float hueValues[8]={static_cast<float>(cos(radians)),0,0,0,static_cast<float>(sin(radians)),0,0,0};

@@ -18,12 +18,13 @@ struct TransformSettings {
     std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
     std::map<int,int> fillShaders;
     PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
+    bool trail=false;
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;rule.trail=s.trail;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
@@ -32,6 +33,7 @@ struct ColorAssignment {
     std::map<int,int> staticLinks;
     int staticMask=255;
     std::vector<TransformSettings> transformations;
+    std::vector<size_t> trailOffsets;
     Bytes installedHeader;
     const PaletteData::MoveRouteTable* contextTable=nullptr;
     std::vector<PaletteData::MoveContextGate> contextGates;
@@ -243,7 +245,7 @@ inline void ValidateFills(const AppearanceContext& data,const TransformSettings&
     }
 }
 inline void ValidateTransformation(const Character& c,const AppearanceContext& data,const TransformSettings& settings) {
-    if(settings.links.empty() && settings.fills.empty()) throw std::runtime_error("Add at least one color link or set color.");
+    if(settings.links.empty() && settings.fills.empty() && !settings.trail) throw std::runtime_error("Add at least one color link, set color or enable a trail.");
     ValidateLinks(data,settings.links,settings.shadeMask);
     ValidateFills(data,settings);
     if((int)settings.mode<0 || (int)settings.mode>2) throw std::runtime_error("Invalid transformation preview mode.");
@@ -464,7 +466,9 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules,(int)data.groups.size(),kPaintsColorFills);
     auto installing=assignment;installing.contextGates.clear();installing.resourceGates.clear();installing.contextTable=nullptr;installing.contextCharacter=c.Char_Name;installing.paletteIndex=c.Current_Pallete_Num;
     Bytes records;
+    installing.trailOffsets.clear();
     for(auto entry:plan) {
+        if(entry.trail)installing.trailOffsets.push_back(records.size()+9);
         if(entry.conditionRule>=0) {
             // The reproduced cleanup crash freed a gate referenced by two
             // records. Each record must own its complete independent graph.
