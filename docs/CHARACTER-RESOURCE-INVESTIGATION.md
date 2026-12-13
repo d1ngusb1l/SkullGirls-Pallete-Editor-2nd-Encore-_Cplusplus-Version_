@@ -744,7 +744,7 @@ here):
 | Cerebella | Higher cat chance on the next Lock n' Load | Next Lock n' Load |
 | Peacock | Next full Shadow of Impending Doom drops a Tenrai Ha | Next full Lvl 3 item |
 | Parasoul | Next Egret Call line changes | Next Egret Call |
-| Eliza | Sekhmet boost; Lady of Slaughter restores HP | To check |
+| Eliza | Lets her DHC into Bite (maintainer; the community page says Sekhmet boost / Lady of Slaughter heal) | Next DHC into Bite |
 | Marie | Changes her bunny (maintainer, Dec 2026) | To check |
 
 Not lingering, so out of scope: Annie (counter stance during the taunt), Ms. Fortune and
@@ -821,6 +821,26 @@ including the one the effect changes (for example Headrone Salvo for Robo-Fortun
 
 Promote a candidate only once runs 1–6 match. Still to check afterwards: tag out and back,
 round and match reset.
+
+**Remaining five from game data, no capture** (2026-12-13). The move scripts were read with
+the state behavior catalog of the version-9 reader (per state: its script, tick condition
+and each transition's condition expressions), joined with the expression inventory above.
+A taunt buff shows as a flag the taunt sets that the buffed move tests and then clears. The
+same search finds Big Band's runtime-confirmed flag 25 (tested on
+`Horncrush_EndBranch → Horncrush_TubaTubaTuba`), which validates it.
+
+| Character | Set by | Tested / cleared by | Entry |
+| --- | --- | --- | --- |
+| Squigly | flag 30 in `s.Taunt` | every neutral state's transition to `s.RagingDragon` requires flag 30 (opcode 0x15, != 0); `s.RagingDragon` writes it | `squigly/taunt-raging-dragon` |
+| Cerebella | flag 25 in `s.Taunt` | `RushPunch_Loop` compares (0x12, 0x15) and writes it | `cerebella/taunt-cat` |
+| Eliza | flag 23 in `s.Taunt` | ~55 neutral states' transitions to `s.SekhVampireSuper_From_Eliza` (the DHC into Bite) require it; that state writes it. Own `0xA9` (also set by the taunt) is read by `Sek_SuperLunge` parts 1–3 | `eliza/taunt-buff` |
+| Marie | flag 16 in `s.Taunt_End` and `s.Taunt_TurnaroundVersion_End` | `DustBunnyToss_ForReal` copies it through `[e+0x2E4]` into own `0x7C` (op 14 with 3) and clears it; child `Soot_B` tests its own flag 16 | `marie/taunt-bunny` |
+| Parasoul | flag 30 in `s.Taunt` (and flag 21 on `[[e+0x2D8]+0x2D8]`) | only child state `IntroChopperImposter_LadderLeave`, through `[e+0x2D4]`, compares and clears flag 30; in game it clears when Egret Call ends | `parasoul/taunt-egret` |
+
+All five passed in Training on 2026-12-13: off at idle; off after a taunt hit out; on after a
+completed taunt; held through normals; off when the buffed move is used; player 2 alone.
+Parasoul's turned off when Egret Call ended. Eliza's buff is the DHC into Bite (maintainer),
+not Lady of Slaughter as the community page says.
 
 ## Umbrella: Hunger and the Hungern shaders
 
