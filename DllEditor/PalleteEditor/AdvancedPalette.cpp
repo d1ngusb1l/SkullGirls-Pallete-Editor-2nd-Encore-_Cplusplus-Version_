@@ -35,6 +35,7 @@ struct GroupColorGroup {
 #include "DirectXWrapper/LiveOverlays.h"
 #include "DirectXWrapper/TrailShadowEffects.h"
 #include "DirectXWrapper/LineEffects.h"
+#include "DirectXWrapper/ColorFills.h"
 #include "LocalTextures/LocalTextures.h"
 #ifdef SGPE_DLL_VALIDATION
 void CancelOverlayDrawPreview();
@@ -242,10 +243,15 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
                 auto& cached=ruleCache[slot];
                 if(GetTickCount64()>=cached.first) {
                     cached.first=GetTickCount64()+250;cached.second.clear();
-                    for(const auto& rule:CapturePalette(Model(slot)).transformations) {
+                    const auto document=CapturePalette(Model(slot));
+                    const auto fillRows=PaletteData::AssignFillRows(document.transformations,(int)document.groupSizes.size());
+                    for(int index=0;index<(int)document.transformations.size();++index) {
+                        const auto& rule=document.transformations[index];
                         const auto effect=ruleLines->second.find(rule.id);
-                        if(effect==ruleLines->second.end() || !rule.enabled || rule.previewMode==1 || rule.links.empty())continue;
-                        cached.second.push_back({rule.links.begin()->first,rule.links.begin()->second,rule.shadeMask,effect->second});
+                        if(effect==ruleLines->second.end() || !rule.enabled || rule.previewMode==1)continue;
+                        // A rule that only sets colors is detected by its first fill's spare row.
+                        if(!rule.links.empty())cached.second.push_back({rule.links.begin()->first,rule.links.begin()->second,rule.shadeMask,effect->second});
+                        else for(const auto& fill:fillRows)if(fill.rule==index){cached.second.push_back({fill.band,fill.row,rule.shadeMask,effect->second});break;}
                     }
                 }
                 value.rules=cached.second;
@@ -253,6 +259,93 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
         }catch(...) {input[slot]=::LineEffects::SlotInput{};}
     }
     ::LineEffects::Update(input);
+}
+}
+// Stable backing storage for the draw hook. Never copy vectors through Tick.
+namespace {
+struct FillCache {
+    DWORD palette=0,key=0;
+    unsigned long long revision=0;
+    std::array<uint32_t,4096> colors{};
+    std::array<std::array<uint32_t,16>,256> expected{};
+    std::array<::ColorFills::Row,255> rows{};
+    size_t count=0,bands=0,used=0;
+    ULONGLONG nextCheck=0;
+};
+bool ReadFillData(DWORD address,void* destination,size_t size) {
+    SIZE_T bytes=0;
+    return ReadProcessMemory(OverlayEditor::process,(void*)address,destination,size,&bytes) && bytes==size;
+}
+void PushColorFills(const SlotActors& actors) {
+    using namespace OverlayEditor;
+    static std::array<FillCache,6> cache{};
+    static unsigned long long revision=~0ull;
+    static bool anyFills=false;
+    bool dirty=revision!=colorAssignmentRevision;
+    if(dirty) {
+        revision=colorAssignmentRevision;
+        anyFills=std::any_of(colorAssignments.begin(),colorAssignments.end(),[](const auto& item){
+            return std::any_of(item.second.transformations.begin(),item.second.transformations.end(),[](const auto& rule){return !rule.fills.empty();});});
+        if(!anyFills)::ColorFills::Update({});
+    }
+    if(!anyFills)return;
+    const auto now=GetTickCount64();
+    for(int slot=0;slot<6;++slot) {
+        auto& c=cache[slot];
+        const auto& actor=actors[slot];
+        auto invalidate=[&](){if(c.palette){dirty=true;c.palette=0;c.used=0;}};
+        if(!actor.valid){invalidate();continue;}
+        const DWORD palette=actor.palette;
+        DWORD table=0;
+        if(!ReadFillData(palette+0x20,&table,4)){invalidate();continue;}
+        const DWORD key=table+12*actor.number;
+        const bool same=c.palette==palette && c.key==key && c.revision==revision;
+        if(same && now<c.nextCheck)continue;
+        const auto found=colorAssignments.find(key);
+        if(found==colorAssignments.end()){invalidate();continue;}
+        const auto& rules=found->second.transformations;
+        if(std::none_of(rules.begin(),rules.end(),[](const auto& rule){return !rule.fills.empty();})){invalidate();continue;}
+        DWORD header[2],colors=0;
+        static std::array<uint32_t,4096> scratch{};
+        if(!ReadFillData(palette+4,header,8) || header[0]<2 || header[0]>scratch.size() ||
+           !ReadFillData(header[1]+4*actor.number,&colors,4) || !ReadFillData(colors,scratch.data(),4*header[0])) {
+            invalidate();continue;
+        }
+        c.nextCheck=now+100;
+        if(same && c.count==header[0] && !memcmp(scratch.data(),c.colors.data(),4*c.count))continue;
+        invalidate();
+        DWORD range[2];std::array<unsigned char,1024> sizes;
+        if(!ReadFillData(palette+0x5c,range,8) || range[1]<=range[0])continue;
+        const DWORD length=range[1]-range[0];
+        if(length%4 || length>sizes.size() || !ReadFillData(range[0],sizes.data(),length))continue;
+        c.bands=length/4;c.count=header[0];
+        size_t offset=0;
+        for(size_t i=0;i<c.bands;++i) {
+            const int size=sizes[4*i];
+            if(offset+size>c.count){offset=c.count+1;break;}
+            c.expected[i]=PaletteTextureMatch::Gradient(scratch.data()+offset,size);
+            offset+=size;
+        }
+        if(offset!=c.count)continue;
+        c.used=0;
+        try {
+            PaletteData::VisitFillRows(rules,(int)c.bands,[&](PaletteData::FillRow fill){
+                const auto& rule=rules[fill.rule];
+                if(!rule.enabled || rule.mode==TransformMode::NormalPreview)return;
+                const auto& values=rule.fills.at(fill.band);
+                c.rows[c.used++]={fill.band,fill.row,PaletteTextureMatch::Gradient(values.data(),(int)values.size())};
+            });
+        }catch(...){c.used=0;continue;}
+        memcpy(c.colors.data(),scratch.data(),4*c.count);
+        c.palette=palette;c.key=key;c.revision=revision;dirty=true;
+    }
+    if(!dirty)return;
+    std::array<::ColorFills::SlotInput,6> input{};
+    for(size_t i=0;i<cache.size();++i) {
+        const auto& c=cache[i];
+        if(c.palette)input[i]={{c.expected.data(),c.bands},{c.rows.data(),c.used}};
+    }
+    ::ColorFills::Update(input);
 }
 }
 #ifdef SGPE_DLL_VALIDATION
@@ -380,6 +473,7 @@ void ForgetMatch() {
     LiveOverlays::Clear();
     TrailShadowEffects::Clear();
     ::LineEffects::Clear();
+    ::ColorFills::Clear();
     for(auto& [address,entry]:nativeDualOverlays)
         retiredDualOverlays.insert_or_assign(address,std::move(entry));
     nativeDualOverlays.clear();
@@ -490,6 +584,7 @@ void Tick() {
         const auto names=ReadSlotNames(actors);
         PushTrailEffects(actors,names);
         PushLineEffects(actors,names);
+        PushColorFills(actors);
         auto now=GetTickCount64();if(now<nextCheck)return;nextCheck=now+250;
 #ifdef SGPE_DLL_VALIDATION
         if(!LiveOverlays::Busy() && TickOverlayProbe())return;
@@ -635,7 +730,7 @@ std::string GroupEffects(const ColorGroup& group) {
         add(d.overlay,d.overlay?d.overlay->texture:"");add(d.secondOverlay,d.secondOverlay?d.secondOverlay->texture:"");add(d.rainbow,"Rainbow");
         if(d.colorLinks)for(int b:bands)if(d.colorLinks->links.count(b)){result+=" Borrow colors";break;}
         int ruleCount=0,enabledCount=0;
-        for(const auto& rule:d.transformations)for(int b:bands)if(rule.links.count(b)){++ruleCount;if(rule.enabled)++enabledCount;break;}
+        for(const auto& rule:d.transformations)for(int b:bands)if(rule.links.count(b) || rule.fills.count(b)){++ruleCount;if(rule.enabled)++enabledCount;break;}
         if(ruleCount) {
             if(!result.empty())result+=", ";
             result+=std::to_string(ruleCount)+(ruleCount==1?" rule":" rules");

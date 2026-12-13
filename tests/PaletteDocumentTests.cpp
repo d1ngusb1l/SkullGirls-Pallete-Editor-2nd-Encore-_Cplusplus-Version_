@@ -370,6 +370,53 @@ int main() {
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0]["lineEffects"]["rainbow"]=0; badRule["effects"]["transformations"][0]["lineEffects"]["pulse"]=0;
         Reject([&]{Decode(badRule);},"Rule line effect that changes nothing accepted.");
         badRule=ruleLinesJson; badRule["effects"]["transformations"][0].erase("lineEffects"); Reject([&]{Decode(badRule);},"V7 without any line effects accepted.");
+        // V11 color fills: a rule sets a group's own colors instead of borrowing another group.
+        {
+            auto fills=d; fills.transformations[0].fills={{1,{0xff112233,0xff445566}}};
+            const auto fillsJson=Encode(fills);
+            Require(fillsJson["version"]==11 && fillsJson["effects"]["transformations"][0]["fills"][0]["band"]==1,"Color fills did not select V11.");
+            Require(DecodePal(EncodePal(fills)).transformations[0].fills==fills.transformations[0].fills,"Color fills did not round-trip.");
+            Require(DecodeLegacyPrefix(EncodePal(fills)).colors==d.colors,"Color fills changed the legacy prefix.");
+            Require(!DecodePal(EncodePal(fills,true)).transformations.size(),"Colors-only export retained color fills.");
+            Require(Encode(d)["version"]==3 && !Encode(d)["effects"]["transformations"][0].contains("fills"),"A palette without fills changed format.");
+            // Fill-only rule: an empty link list is valid only with fills.
+            auto only=d; only.transformations[0].links.clear(); only.transformations[0].fills={{2,{1,2,3}}};
+            const auto onlyJson=Encode(only);
+            Require(onlyJson["effects"]["transformations"][0]["links"].is_array() && onlyJson["effects"]["transformations"][0]["links"].empty(),"Fill-only rule did not save an empty link list.");
+            Require(Decode(onlyJson).transformations[0].fills==only.transformations[0].fills && Decode(onlyJson).transformations[0].links.empty(),"Fill-only rule did not round-trip.");
+            auto bad=onlyJson; bad["effects"]["transformations"][0].erase("fills"); Reject([&]{Decode(bad);},"Rule without links or fills accepted.");
+            bad=fillsJson; bad["version"]=10; Reject([&]{Decode(bad);},"Color fills silently downgraded to V10.");
+            bad=fillsJson; bad["effects"]["transformations"][0].erase("fills"); Reject([&]{Decode(bad);},"V11 without a color fill accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["colors"]={1}; Reject([&]{Decode(bad);},"Fill with the wrong color count accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["band"]=9; Reject([&]{Decode(bad);},"Fill on an absent group accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["band"]=0; Reject([&]{Decode(bad);},"Fill on the transparent group accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["colors"][0]=-1; Reject([&]{Decode(bad);},"Negative fill color accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"][0]["extra"]=1; Reject([&]{Decode(bad);},"Unknown fill field accepted.");
+            bad=fillsJson; bad["effects"]["transformations"][0]["fills"].push_back(bad["effects"]["transformations"][0]["fills"][0]); Reject([&]{Decode(bad);},"Duplicate fill group accepted.");
+            auto both=d; both.transformations[0].fills={{2,{1,2,3}}}; Reject([&]{Encode(both);},"A group that both borrows and sets colors accepted.");
+            // Fills reserve their source shades like links.
+            auto two=multiple; two.transformations[0].fills={{2,{1,2,3}}}; two.transformations[1].links.clear(); two.transformations[1].fills={{2,{4,5,6}}};
+            Reject([&]{Encode(two);},"Overlapping fills accepted.");
+            two.transformations[0].shadeMask=15; two.transformations[1].shadeMask=240;
+            Require(Decode(Encode(two)).transformations.size()==2,"Fills on disjoint shades rejected.");
+            auto linkThenFill=multiple; linkThenFill.transformations[1].links.clear(); linkThenFill.transformations[1].fills={{linkThenFill.transformations[0].links.begin()->first,{1,2}}};
+            if(linkThenFill.transformations[0].shadeMask&linkThenFill.transformations[1].shadeMask) Reject([&]{Encode(linkThenFill);},"A fill overlapping another rule's link accepted.");
+            // Spare rows count down from 255 in rule order, disabled rules included.
+            std::vector<Transformation> rules(3);
+            rules[0].fills={{1,{1}},{3,{1}}}; rules[1].fills={{2,{1}}}; rules[1].enabled=false; rules[2].fills={{4,{1}}};
+            const auto rows=AssignFillRows(rules,5);
+            Require(rows.size()==4 && rows[0].row==255 && rows[0].band==1 && rows[1].row==254 && rows[1].band==3 && rows[2].rule==1 && rows[2].row==253 && rows[3].row==252,"Spare rows were not assigned in rule order.");
+            Reject([&]{AssignFillRows(rules,253);},"More fills than spare rows accepted.");
+            Require(AssignFillRows(rules,252).size()==4,"Exactly enough spare rows rejected.");
+            // Native plan: a fill is a redirect from its group to its spare row, with the rule's shades and condition.
+            std::vector<Transformation> planRules{Transformation{{{1,2}},0x0f,0,"ATTACK",""}};
+            planRules[0].id="a";planRules[0].name="A";planRules[0].fills={{3,{1,2,3}}};
+            const auto fillPlan=BuildRedirectPlan({}, {},255,planRules,5);
+            Require(fillPlan.size()==2 && RedirectWord(fillPlan[1].bytes.data())==3 && RedirectWord(fillPlan[1].bytes.data()+4)==255 && fillPlan[1].bytes[8]==0x0f && fillPlan[1].conditionRule==0,"Fill redirect record is wrong.");
+            Require(BuildRedirectPlan({}, {},255,planRules,5,false).size()==1,"Standalone plan installed a fill redirect.");
+            Reject([&]{BuildRedirectPlan({}, {},255,planRules,256);},"Fill installed without a spare row.");
+            planRules[0].enabled=false; Require(BuildRedirectPlan({}, {},255,planRules,5).empty(),"Disabled fill installed.");
+        }
         auto folder=std::filesystem::current_path()/"document-test-files";
         std::filesystem::create_directories(folder);
         auto path=folder/L"palette-unicode-\u03A9.pal";

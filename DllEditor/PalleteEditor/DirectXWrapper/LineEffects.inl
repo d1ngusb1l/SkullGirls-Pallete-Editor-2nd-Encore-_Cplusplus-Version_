@@ -19,6 +19,7 @@
 #include <map>
 #include <vector>
 #include "LineEffects.h"
+#include "ColorFills.h"
 #include "DrawStateSnapshot.h"
 
 namespace LineEffects {
@@ -104,7 +105,7 @@ inline int ResolveOwner(IDirect3DBaseTexture9* base) {
     std::vector<std::pair<uint32_t,uint32_t>> rows;
     for(int row=1;row<256 && lock.pBits;row++) {
         const auto* p=reinterpret_cast<const DWORD*>(static_cast<const unsigned char*>(lock.pBits)+row*lock.Pitch);
-        if(!(p[0]&0xffffff) && !(p[15]&0xffffff))continue;
+        if((!(p[0]&0xffffff) && !(p[15]&0xffffff)) || ColorFills::SpareRow(row))continue;
         rows.emplace_back(p[0]&0xffffff,p[15]&0xffffff);
     }
     texture->UnlockRect(0);
