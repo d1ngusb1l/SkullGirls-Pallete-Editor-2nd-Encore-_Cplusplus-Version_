@@ -95,6 +95,26 @@ hypotheses suggested by operand patterns only.
 
 The other 14 identities are written to `build/resource-inventory/summary.json`.
 
+## Air dash remaining
+
+The roster scan with `scripts/investigate-foit-resources.py` against the
+ReplayLab runner archives found root kind-1 variable `0x7D` (fighter + `0x1F4`)
+written by both `AirDash_ForReal` and `AirBackdash_ForReal` for Filia,
+Peacock, Ms. Fortune, Valentine, Eliza, Robo-Fortune and Annie. Valentine
+also spends it in `AirDash_FromGroundBackDash`. Jump starts refresh the
+counter. Several other fighters initialize the slot to one without those
+dash writes, so the initial value alone cannot establish support.
+
+Robo-Fortune requires Det Mode (flag 29) for either state. Outside
+Det Mode her ordinary double jump does not qualify as an air dash.
+
+Resources → Air dash remaining reads zero as Spent and one as Unspent.
+The rule follows the counter through animation changes and any special
+move resets. It ignores the air jump counter (`0x7C`) and dash lockout
+(`0x80`). Archive evidence only. In Training, check both dash directions,
+cancel into an aerial normal, then land and jump again. Check a double
+jump alone on Peacock and compare the separate AIRDASH tag.
+
 ## Valentine: loaded vial
 
 **Archive.** All on her root table, with flags resolving on `e` itself (no context bits):

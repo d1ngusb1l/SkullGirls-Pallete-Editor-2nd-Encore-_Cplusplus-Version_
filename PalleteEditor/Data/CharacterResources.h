@@ -36,9 +36,25 @@ struct CharacterResource {
     // Misc: shown under the "Misc" trigger type instead of "Resources". Display grouping
     // only; it compiles and saves exactly like any other character resource.
     bool misc=false;
+    int requiredFlag=-1;
 };
 inline const std::vector<CharacterResource>& CharacterResources() {
+    // Only fighters whose root dash scripts spend kind-1 slot 0x7D.
+    // Initial values alone also match fighters without an air dash.
+    static const auto airDash=[](const char* id,const char* character) {
+        return CharacterResource{id,character,"Air dash remaining",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},
+            "Tracks the stored dash until it refreshes, even after the dash animation ends. Ignores temporary lockouts."};
+    };
     static const std::vector<CharacterResource> resources={
+        airDash("filia/air-dash","Filia"),
+        airDash("peacock/air-dash","Peacock"),
+        airDash("ms-fortune/air-dash","MsFortune"),
+        airDash("valentine/air-dash","Valentine"),
+        airDash("eliza/air-dash","Eliza"),
+        {"robo-fortune/air-dash","RoboFortune","Air dash remaining (Det Mode)",ResourceEncoding::Count,0x7D,1,
+            {{0,"Spent"},{1,"Unspent"}},"Both states require Det Mode. Tracks the stored dash after the animation ends.",false,29},
+        airDash("annie/air-dash","Annie"),
         {"valentine/loaded-vial","Valentine","Loaded vial",ResourceEncoding::Flag,23,0,
             {{1,"Vial A (purple)"},{2,"Vial B (green)"},{3,"Vial C (orange)"}},
             "Most recently loaded vial type. Cleared when the syringe is thrown and by the poison counter super."},

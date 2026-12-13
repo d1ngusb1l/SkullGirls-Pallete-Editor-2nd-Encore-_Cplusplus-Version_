@@ -47,6 +47,15 @@ void CheckAppearanceBand(const AppearanceContext&,int band){if(band<1 || band>8)
 void Check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 void Reject(const std::function<void()>& action){bool rejected=false;try{action();}catch(...){rejected=true;}Check(rejected,"Expected failure");}
 int main(){try {
+    {
+        Character robo{"RoboFortune"};ColorAssignment owner;
+        TransformSettings dash;dash.resourceId="robo-fortune/air-dash";dash.resourceValue=0;
+        for(DWORD node:{TransformCondition(robo,dash),CombinedCondition(robo,dash,0,owner)}) {
+            Check(memory.at(node)==0x20 && Word(node+4)==0x41e80000 && memory.at(node+32)==0x15,"Missing Det Mode flag 29");
+            const DWORD lower=Word(node+28),upper=Word(lower+28);
+            Check(Word(lower+4)==0x7D && Word(upper+4)==0x7D && Word(lower+20)==0 && Word(upper+20)==0x3f800000,"Wrong spent dash bounds");
+        }
+    }
     Character c;AppearanceContext context;Write(0x3000,Bytes(12));Bytes palette(4);Put(palette,0,context.palette);Write(context.actor+0x328,palette);Write(context.actor+0x330,{0});
     const auto original=Read(0x3000,12);
     TransformSettings a;a.id="a";a.name="Attack";a.links={{1,2}};a.activationTag="ATTACK";a.mode=TransformMode::Automatic;

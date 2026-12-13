@@ -455,6 +455,32 @@ int main() {
             std::map<int,float> vars;std::set<int> flags;
             auto variable=[&](int id)->std::optional<float>{auto found=vars.find(id);if(found==vars.end())return std::nullopt;return found->second;};
             auto flag=[&](int bit)->std::optional<bool>{return flags.count(bit)>0;};
+            std::set<std::string> dashRoster;
+            for(const auto& r:CharacterResources())if(std::string(r.id).find("/air-dash")!=std::string::npos) {
+                dashRoster.insert(r.character);
+                auto doc=multiple;doc.character=r.character;
+                doc.transformations={resourceRule("dash",r.id,0,{{1,2}})};
+                const auto saved=Decode(Encode(doc));
+                Require(saved.transformations.at(0).resourceId==r.id && saved.transformations.at(0).resourceValue==0,"Spent dash lost on reload.");
+                doc.character="Parasoul";Reject([&]{Encode(doc);},"Dash accepted for Parasoul.");
+                const auto spent=ResourceCondition(r.id,0),fresh=ResourceCondition(r.id,1);
+                flags.clear();vars.clear();
+                if(doc.transformations.front().resourceId=="robo-fortune/air-dash") {
+                    for(int count:{0,1}) {
+                        vars[0x7D]=float(count);
+                        Require(EvaluateCondition(spent,variable,flag)==false && EvaluateCondition(fresh,variable,flag)==false,"Dash outside Det Mode.");
+                    }
+                    vars.clear();flags.insert(29);
+                }
+                Require(!EvaluateCondition(spent,variable,flag).has_value(),"Missing dash data treated as spent.");
+                for(int remaining:{1,0,0,1}) {
+                    vars[0x7D]=float(remaining);
+                    Require(EvaluateCondition(spent,variable,flag)==(remaining==0) &&
+                            EvaluateCondition(fresh,variable,flag)==(remaining==1),"Dash spend or refresh failed.");
+                }
+            }
+            Require(dashRoster==std::set<std::string>{"Filia","Peacock","MsFortune","Valentine","Eliza","RoboFortune","Annie"},"Air dash roster changed.");
+            vars.clear();
             vars[0x63]=3;Require(*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag),"Count condition missed its value.");
             vars[0x63]=2.5f;Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag) && *EvaluateCondition(ResourceCondition("valentine/vial-count",2),variable,flag),"Count condition bounds differ from native.");
             vars[0x63]=std::numeric_limits<float>::quiet_NaN();Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"NaN matched a count.");
