@@ -11,7 +11,7 @@ This fork brings the current advanced palette features into one editor, with com
 Keep `PaletteEditor-V1.exe`, `groups.json`, and `overlay-textures.json` together in a writable folder outside the game directory. Start the game and editor, then open a match.
 
 - **Palette** contains the normal color editor. Its collapsed **Advanced** section contains overlay textures, rainbow, opacity, always-on color links, and conditional transformations. Existing named triggers and manual previews remain available.
-- Add independent transformation rules using **General**, **Character moves**, and **Resources** triggers. Search or filter 588 mapped move families across all 18 fighters, or set Beowulf Hype rules for levels 0–3. Character-move rules use V5 palette saves.
+- Add independent transformation rules using **General**, **Character moves**, and **Resources** triggers. Search or filter 588 mapped move families across all 18 fighters, or set Beowulf Hype rules for levels 0–3. Character-move rules use V5 palette saves. A rule can also **Set colors** for a group, giving it its own colors while the rule is active instead of borrowing another group's colors; these save as V11 and show in game with the DLL.
 - Apply advanced changes before saving. **File → Save palette** stores live colors, opacity, line/shadow colors, and applied advanced assignments in one `.pal` file. Unapplied controls are not saved.
 - **File → Load palette** accepts plain legacy `.pal` files and supported extended formats (V1–V5). Invalid or mismatched files are rejected before game data changes.
 - **File → Save palette and auto-load** saves and assigns the file to the selected character/palette number. The **Auto-load** tab also lets you add, browse, enable/disable, and retry assignments.

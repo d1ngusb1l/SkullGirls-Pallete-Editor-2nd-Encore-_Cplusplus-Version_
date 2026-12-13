@@ -16,12 +16,13 @@ struct TransformSettings {
     std::vector<PaletteData::Condition> conditions; // also required at the same time (schema 9)
     std::optional<PaletteData::Toggle> toggle;      // latched start/stop, evaluated by the DLL (schema 9)
     std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
+    PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
@@ -52,9 +53,12 @@ inline MoveContextHooks moveContextHooks;
 inline std::string moveContextFault;
 inline std::map<DWORD,ColorAssignment> colorAssignments;
 inline unsigned long long ruleGeneration=0;
+// Bumped whenever any color assignment may have changed; the DLL rebuilds its color-fill rows
+// only when this moves, so palettes without fills cost nothing per frame.
+inline unsigned long long colorAssignmentRevision=0;
 inline void ClearColorAssignments() {
     try{if(moveContextHooks.reset)moveContextHooks.reset();}catch(...){moveContextFault="Move context reset failed.";}
-    colorAssignments.clear();++ruleGeneration;
+    colorAssignments.clear();++ruleGeneration;++colorAssignmentRevision;
     try{if(moveContextHooks.installed && moveContextHooks.installed() && moveContextHooks.remove)moveContextHooks.remove();}catch(...){moveContextFault="Move context observer cleanup failed.";}
 }
 inline bool ContextSupported(){return moveContextHooks.supported && moveContextHooks.supported();}
@@ -219,9 +223,24 @@ inline void ValidateRuntimeCondition(const Character& c,const AppearanceContext&
     const auto sample=ReadResourceProvider(c,data,condition.resourceId);
     if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
 }
+// The standalone editor saves and previews fills but leaves them out of the native table: only the
+// DLL paints the spare palette rows that fills redirect to.
+#ifdef SGPE_DLL_HOST
+constexpr bool kPaintsColorFills=true;
+#else
+constexpr bool kPaintsColorFills=false;
+#endif
+inline void ValidateFills(const AppearanceContext& data,const TransformSettings& settings) {
+    for(const auto& [band,colors]:settings.fills) {
+        CheckAppearanceBand(data,band);
+        if(settings.links.count(band)) throw std::runtime_error("A group cannot both copy and set colors in one rule.");
+        if(colors.size()!=(size_t)data.groups[band].count) throw std::runtime_error("Set colors needs one color for each color in the group.");
+    }
+}
 inline void ValidateTransformation(const Character& c,const AppearanceContext& data,const TransformSettings& settings) {
-    if(settings.links.empty()) throw std::runtime_error("Add at least one transformed color link.");
+    if(settings.links.empty() && settings.fills.empty()) throw std::runtime_error("Add at least one color link or set color.");
     ValidateLinks(data,settings.links,settings.shadeMask);
+    ValidateFills(data,settings);
     if((int)settings.mode<0 || (int)settings.mode>2) throw std::runtime_error("Invalid transformation preview mode.");
     if(Combined(settings)) {
         if(settings.mode!=TransformMode::Automatic)throw std::runtime_error("Combined and toggle conditions cannot use a live override.");
@@ -433,7 +452,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     DWORD begin=0,end=0;
     memcpy(&begin,assignment.original.header.data(),4); memcpy(&end,assignment.original.header.data()+4,4);
     if(end<begin || (end-begin)%44 || end-begin>44*1024) throw std::runtime_error("Unsupported native color-link vector.");
-    const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules);
+    const auto plan=PaletteData::BuildRedirectPlan(Read(begin,end-begin),assignment.staticLinks,assignment.staticMask,rules,(int)data.groups.size(),kPaintsColorFills);
     auto installing=assignment;installing.contextGates.clear();installing.resourceGates.clear();installing.contextTable=nullptr;installing.contextCharacter=c.Char_Name;installing.paletteIndex=c.Current_Pallete_Num;
     Bytes records;
     for(auto entry:plan) {
@@ -493,9 +512,10 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
                 installing.installedHeader=header;colorAssignments[address]=installing;
             }
         });
-        ReconcileContextHost();Refresh();
+        ++colorAssignmentRevision;ReconcileContextHost();Refresh();
     } catch(const std::exception& error) {
         auto message=std::string(error.what());
+        ++colorAssignmentRevision;
         try {
             AppearanceTransaction(assignment.original,[&]() { Write(address,previousHeader); if(Read(address,12)!=previousHeader)throw std::runtime_error("Restore verification failed."); });
             originals=previousOriginals; colorAssignments=previousAssignments;ReconcileContextHost();Refresh();
