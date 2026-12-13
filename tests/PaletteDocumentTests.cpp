@@ -86,6 +86,17 @@ int main() {
             auto partial=early; for(int i=0;i<8;i++) partial.push_back(0);
             Reject([&]{DecodePal(partial);},"Partial line and shadow trailer accepted.");
             partial=early; partial.pop_back(); Reject([&]{DecodePal(partial);},"Truncated colors-only palette accepted.");
+            // The same file written by a December 2025 build in Windows text mode.
+            auto withNewlines=early; withNewlines[22]=0x0A; withNewlines[23]=0x0D; withNewlines[24]=0x0A;
+            std::vector<unsigned char> textMode;
+            for(auto byte:withNewlines){ if(byte==0x0A) textMode.push_back(0x0D); textMode.push_back(byte); }
+            Require(textMode.size()==withNewlines.size()+(size_t)std::count(withNewlines.begin(),withNewlines.end(),0x0A) && textMode.size()>withNewlines.size()+1,
+                    "Text-mode fixture has the wrong size.");
+            auto restored=DecodePal(textMode);
+            Require(restored.legacyKeepsLineAndShadows && restored.colors==DecodePal(withNewlines).colors && restored.colors[1]==(0xFF000000u|0x0A0D0Au),
+                    "Text-mode colors-only palette was not restored.");
+            auto fullTextMode=plain; fullTextMode.insert(fullTextMode.begin()+30,{0x0D,0x0A});
+            Reject([&]{DecodePal(fullTextMode);},"Line-ending repair applied to a full legacy palette.");
         }
         auto bad=json; bad["version"]=8; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
         bad=json; bad["colors"][1]=-1; Reject([&]{Decode(bad);},"Negative packed color accepted.");

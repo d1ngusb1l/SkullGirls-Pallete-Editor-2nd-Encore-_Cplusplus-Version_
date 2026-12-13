@@ -506,7 +506,22 @@ inline std::vector<unsigned char> EncodePal(const Document& d,bool colorsOnly=fa
     }
     return bytes;
 }
+inline Document DecodePalExact(const std::vector<unsigned char>& bytes);
+// Editor builds from early December 2025 wrote colors-only .pal files in text mode, so on
+// Windows every 0x0A byte gained a 0x0D in front. Undo that only when the result is an
+// exact colors-only file; every other format was always written in binary mode.
 inline Document DecodePal(const std::vector<unsigned char>& bytes) {
+    try { return DecodePalExact(bytes); }
+    catch(const std::exception&) {
+        std::vector<unsigned char> binary; binary.reserve(bytes.size());
+        for(size_t i=0;i<bytes.size();i++) if(!(bytes[i]=='\r' && i+1<bytes.size() && bytes[i+1]=='\n')) binary.push_back(bytes[i]);
+        if(binary.size()!=bytes.size()) {
+            try { auto d=DecodeLegacyPrefix(binary); if(d.legacyKeepsLineAndShadows) return d; } catch(const std::exception&) {}
+        }
+        throw;
+    }
+}
+inline Document DecodePalExact(const std::vector<unsigned char>& bytes) {
     auto legacy=DecodeLegacyPrefix(bytes); size_t prefix=22+4*(legacy.colors.size()-1)+12;
     if(legacy.legacyKeepsLineAndShadows || bytes.size()==prefix) return legacy;
     const unsigned char marker[]={'S','G','P','E','F','X','1',0};
