@@ -376,6 +376,15 @@ inline void DrawThen(const Character& c,const AppearanceContext& data,TransformS
             std::vector<uint32_t> current;try{current=GroupColors(data,band);}catch(...){}
             DrawFillStudio(GroupLabel(data,band),colors,current);
             ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();
+            // The shader belongs to this group's own colors, so it sits on the same row.
+            const char* shaders[]={"Shader: Off","Shader: Primary","Shader: Secondary"};
+            const int shader=rule.fillShaders.count(band)?std::clamp(rule.fillShaders.at(band),0,2):0;
+            ImGui::SameLine();ImGui::SetNextItemWidth(ImGui::CalcTextSize(shaders[2]).x+ImGui::GetFrameHeight()+2*ImGui::GetStyle().FramePadding.x);
+            if(ImGui::BeginCombo("##shader",shaders[shader])) {
+                for(int i=0;i<3;++i)if(ImGui::Selectable(shaders[i]+8,shader==i)){if(i)rule.fillShaders[band]=i;else rule.fillShaders.erase(band);}
+                ImGui::EndCombo();
+            }
+            WrappedTooltip("Draws this group's own colors with the applied primary or secondary overlay texture while the rule is active.");
         } else if(rule.links.count(band)) {
             try{DrawSwatches(GroupColors(data,rule.links.at(band)));}catch(...){}
         }
@@ -410,16 +419,6 @@ inline void DrawMoreOptions(const Character& c,const AppearanceContext& data,Tra
     for(int shade=0;shade<8;++shade) {
         if(shade)ImGui::SameLine();bool on=(rule.shadeMask&(1<<shade))!=0;
         if(ImGui::Checkbox((std::to_string(shade+1)+"##ruleShade").c_str(),&on)){if(on)rule.shadeMask|=1<<shade;else rule.shadeMask&=~(1<<shade);}
-    }
-    for(const auto& [band,colors]:rule.fills) {
-        ImGui::PushID(band+1000);
-        int shader=rule.fillShaders.count(band)?rule.fillShaders.at(band):0;
-        ImGui::SetNextItemWidth(130);
-        if(ImGui::Combo(("Shader for "+GroupLabel(data,band)).c_str(),&shader,"Off\0Primary\0Secondary\0")) {
-            if(shader)rule.fillShaders[band]=shader;else rule.fillShaders.erase(band);
-        }
-        WrappedTooltip("Draws this group's own colors with the applied primary or secondary overlay texture while the rule is active.");
-        ImGui::PopID();
     }
     if(rule.mode!=TransformMode::Automatic) {
         ImGui::TextWrapped("Imported live override: %s. Kept from an older preset; it affects the live palette, not the isolated viewer.",rule.mode==TransformMode::NormalPreview?"forced normal":"forced transformed");
