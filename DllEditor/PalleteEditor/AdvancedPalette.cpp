@@ -386,8 +386,8 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
     using namespace OverlayEditor;
     if(LiveOverlays::Busy())throw std::runtime_error("Wait for the current overlay operation.");
     ValidatePalette(c,document,true);
-    const auto& primary=*document.overlay;
-    const auto& secondary=*document.secondOverlay;
+    const auto primary=PaletteData::RenderOverlay(document,1);
+    const auto secondary=PaletteData::RenderOverlay(document,2);
     auto data=AppearanceData(c);
     const DWORD address=Word(data.palette+0x14)+12*c.Current_Pallete_Num;
     Original owner{data.actor,data.palette,address,c.ID,Read(address,12)};
@@ -1007,4 +1007,17 @@ void Draw() {
     } catch(const std::exception& e) {ImGui::TextWrapped("%s",e.what());}
 }
 #include "GroupShaderControls.inl"
+}
+
+void OverlayEditor::ApplyShaderRules(Character c,PaletteData::Document document) {
+    if(AdvancedPalette::Busy())throw std::runtime_error("Wait for the overlay operation to finish.");
+    if(document.secondOverlay) {
+        transformStatus="Preparing rule shaders...";
+        AdvancedPalette::ApplyDualOverlay(c,std::move(document),[](const std::string& error){
+            transformStatus=error.empty()?"Rules and shaders applied.":error;
+        });
+    } else {
+        ApplyPalette(c,document,true);
+        transformStatus="Rules and shaders applied.";
+    }
 }

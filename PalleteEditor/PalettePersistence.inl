@@ -51,7 +51,7 @@ inline void SetRuleLineEffects(const Character& c,const std::string& id,const st
     found->second.erase(id);
     if(found->second.empty())ruleLineAssignments.erase(found);
 }
-inline PaletteData::Document CapturePalette(const Character& c) {
+inline PaletteData::Document CapturePalette(const Character& c,const ColorAssignment* staged=nullptr) {
     auto data=AppearanceData(c); PaletteData::Document d; d.character=c.Char_Name;
     auto bytes=Read(data.colors,4*data.colorCount); d.colors.resize(data.colorCount); memcpy(d.colors.data(),bytes.data(),bytes.size());
     d.lineColor=Word(Word(data.palette+0x38)+4*c.Current_Pallete_Num);
@@ -72,13 +72,13 @@ inline PaletteData::Document CapturePalette(const Character& c) {
         d.rainbow=PaletteData::Rainbow{e.at("bands").get<std::set<int>>(),e.at("speed"),e.at("interval")};
     }
     auto assignment=colorAssignments.find(ColorLinkAddress(c,data));
-    if(assignment!=colorAssignments.end()) {
-        auto& a=assignment->second;
+    if(staged || assignment!=colorAssignments.end()) {
+        const auto& a=staged?*staged:assignment->second;
         if(!a.staticLinks.empty()) d.colorLinks=PaletteData::ColorLinks{a.staticLinks,a.staticMask};
         for(const auto& settings:a.transformations) {
             d.transformations.push_back({settings.links,settings.shadeMask,
                 (int)settings.mode,settings.activationTag,settings.moveId.empty() && settings.hypeLevel<0 && settings.resourceId.empty() && !settings.stat && settings.activationTag.empty()?TransformTrigger(c):"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
-            d.transformations.back().resourceId=settings.resourceId;d.transformations.back().resourceValue=settings.resourceValue;d.transformations.back().stat=settings.stat;d.transformations.back().fills=settings.fills;
+            d.transformations.back().resourceId=settings.resourceId;d.transformations.back().resourceValue=settings.resourceValue;d.transformations.back().stat=settings.stat;d.transformations.back().fills=settings.fills;d.transformations.back().fillShaders=settings.fillShaders;
         }
     }
     auto trail=superShadowAssignments.find(SuperShadowKey(c,data));
@@ -94,7 +94,7 @@ inline TransformSettings DocumentTransformation(const Character& c,const Appeara
     TransformSettings settings; settings.links=value.links; settings.shadeMask=value.shadeMask;
     settings.mode=(TransformMode)value.previewMode; settings.activationTag=value.activationTag;
     settings.id=value.id; settings.name=value.name; settings.enabled=value.enabled; settings.hypeLevel=value.hypeLevel;settings.moveId=value.moveId;
-    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;settings.stat=value.stat;settings.fills=value.fills;
+    settings.resourceId=value.resourceId;settings.resourceValue=value.resourceValue;settings.stat=value.stat;settings.fills=value.fills;settings.fillShaders=value.fillShaders;
     if(value.moveId.empty() && value.hypeLevel<0 && value.resourceId.empty() && !value.stat && value.activationTag.empty() && value.legacyTrigger!=TransformTrigger(c)) throw std::runtime_error("Legacy transformation trigger does not match this character/palette.");
     ValidateTransformation(c,data,settings); return settings;
 }
@@ -165,7 +165,7 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
             for(const auto& rule:document.transformations) assignment.transformations.push_back(DocumentTransformation(c,data,rule));
             CommitColorAssignment(c,data,assignment);
             if(!keepOverlays) {
-                if(document.overlay) { selected=document.overlay->bands; texture=document.overlay->texture; lighting=document.overlay->lighting; tint=document.overlay->tintBand; Apply(c,document.secondOverlay?&*document.secondOverlay:nullptr); }
+                if(document.overlay) { selected=document.overlay->bands; texture=document.overlay->texture; lighting=document.overlay->lighting; tint=document.overlay->tintBand; Apply(c,document.secondOverlay?&*document.secondOverlay:nullptr,&document); }
                 else Remove(overlay);
             }
             if(document.rainbow) { rainbowBands=document.rainbow->bands; rainbowSpeed=document.rainbow->speed; rainbowInterval=document.rainbow->interval; ApplyRainbow(c); }

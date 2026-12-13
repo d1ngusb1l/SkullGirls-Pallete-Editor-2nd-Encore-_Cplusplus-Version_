@@ -374,6 +374,19 @@ int main() {
         {
             auto fills=d; fills.transformations[0].fills={{1,{0xff112233,0xff445566}}};
             const auto fillsJson=Encode(fills);
+            auto shaded=fills;
+            shaded.secondOverlay=dual.secondOverlay;
+            shaded.transformations[0].fillShaders[1]=2;
+            Require(Encode(shaded)["version"]==12,"Fill shaders need V12.");
+            auto decoded=DecodePal(EncodePal(shaded));
+            Require(RenderOverlay(decoded,2).bands==std::set<int>{2,255} && RenderOverlay(decoded,1).bands==std::set<int>{1},"Secondary fill shader lost.");
+            Require(decoded.secondOverlay->bands==std::set<int>{2},"Synthetic rows leaked into base assignments.");
+            shaded.secondOverlay.reset();
+            Reject([&]{Encode(shaded);},"Missing secondary accepted.");
+            shaded.transformations[0].fillShaders[1]=1;
+            Require(RenderOverlay(DecodePal(EncodePal(shaded)),1).bands==std::set<int>{1,255},"Primary fill shader lost.");
+            shaded.transformations[0].fillShaders[1]=3;
+            Reject([&]{Encode(shaded);},"Third shader slot accepted.");
             Require(fillsJson["version"]==11 && fillsJson["effects"]["transformations"][0]["fills"][0]["band"]==1,"Color fills did not select V11.");
             Require(DecodePal(EncodePal(fills)).transformations[0].fills==fills.transformations[0].fills,"Color fills did not round-trip.");
             Require(DecodeLegacyPrefix(EncodePal(fills)).colors==d.colors,"Color fills changed the legacy prefix.");

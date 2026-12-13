@@ -62,6 +62,62 @@ inline std::vector<uint32_t> RecolorFromOne(const std::vector<uint32_t>& colors,
     return result;
 }
 // The rule's "Set colors" groups: each shows its own colors while the rule is active.
+inline void DrawFillStudio(const std::string& label,std::vector<uint32_t>& colors) {
+    if(colors.empty())return;
+    struct Session {
+        std::vector<uint32_t> source;
+        int selected=0,effect=0;
+        float hue=0,sat=0,value=0;
+        bool linked=true;
+        std::vector<uint32_t> Preview() const {
+            auto result=source;
+            for(int i=0;i<(int)result.size();++i)if(linked || selected==i)
+                result[i]=PaletteRamp::Effect(PaletteRamp::Adjust(source[i],hue/360,sat,value),effect);
+            return result;
+        }
+        void Bake() {source=Preview();hue=sat=value=0;effect=0;}
+    };
+    static Session edit;
+    if(ImGui::Button("Color Studio")) {
+        edit=Session{colors};
+        ImGui::OpenPopup("Fill studio");
+    }
+    if(!ImGui::BeginPopup("Fill studio"))return;
+    ImGui::Text("Color Studio | %s",label.c_str());
+    ImGui::TextDisabled("Select a swatch to edit. Effects follow wheel adjustments.");
+    const auto preview=edit.Preview();
+    for(int i=0;i<(int)preview.size();++i) {
+        if(i%8)ImGui::SameLine();
+        float rgb[3];ColorToFloats(preview[i],rgb);
+        ImGui::PushID(i);
+        if(ImGui::ColorButton("##preview",ImVec4(rgb[0],rgb[1],rgb[2],1))) {
+            edit.Bake();edit.selected=i;
+        }
+        ImGui::PopID();
+    }
+    ImGui::Text("Swatch %d",edit.selected+1);ImGui::SameLine();
+    bool linked=edit.linked;
+    if(ImGui::Checkbox("Link whole group",&linked)){edit.Bake();edit.linked=linked;}
+    ImGui::PushItemWidth(220);
+    auto anchor=PaletteRamp::Decode(edit.source[edit.selected]);
+    float hsv[]={PaletteRamp::Wrap(anchor.h+edit.hue/360),PaletteRamp::Shift(anchor.s,edit.sat),PaletteRamp::Shift(anchor.v,edit.value)};
+    if(ImGui::ColorPicker3("##wheel",hsv,ImGuiColorEditFlags_InputHSV|ImGuiColorEditFlags_PickerHueWheel|ImGuiColorEditFlags_NoSidePreview|ImGuiColorEditFlags_NoInputs)) {
+        edit.hue=360*PaletteRamp::HueDelta(anchor.h,hsv[0]);
+        edit.sat=PaletteRamp::ShiftTo(anchor.s,hsv[1]);
+        edit.value=PaletteRamp::ShiftTo(anchor.v,hsv[2]);
+    }
+    ImGui::SliderFloat("Hue shift",&edit.hue,-180,180,"%.0f deg");
+    ImGui::SliderFloat("Saturation",&edit.sat,-1,1);
+    ImGui::SliderFloat("Brightness",&edit.value,-1,1);
+    ImGui::Combo("Effects",&edit.effect,"None\0Desaturate\0Invert RGB\0Complementary hue\0");
+    ImGui::PopItemWidth();
+    if(ImGui::Button("Stage colors")){colors=edit.Preview();ImGui::CloseCurrentPopup();}
+    ImGui::SameLine();if(ImGui::Button("Reset"))edit=Session{colors};
+    ImGui::SameLine();if(ImGui::Button("Cancel"))ImGui::CloseCurrentPopup();
+    ImGui::TextDisabled("Use Apply rules to commit staged colors.");
+    ImGui::EndPopup();
+}
+inline void CommitRuleDraft(const Character& c,const AppearanceContext& data,const ColorAssignment& assignment);
 inline void DrawRuleFills(TransformSettings& rule,const AppearanceContext& data) {
     if(!kPaintsColorFills)ImGui::TextDisabled("Set colors are saved with the palette. They show in game with the DLL editor only.");
     int erase=-1;
@@ -75,13 +131,25 @@ inline void DrawRuleFills(TransformSettings& rule,const AppearanceContext& data)
             float rgb[3];ColorToFloats(colors[i],rgb);
             if(ImGui::ColorEdit3(("##fill"+std::to_string(i)).c_str(),rgb,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel))colors[i]=FloatsToColor(rgb,colors[i]);
         }
+        ImGui::PushID(rule.id.c_str());
+        ImGui::PushID((int)ruleActor);ImGui::PushID((int)rulePalette);ImGui::PushID(rulePaletteNumber);
+        ImGui::PushID((int)ruleDraftGeneration);
+        DrawFillStudio(label,colors);
+        ImGui::SameLine();
+        int shader=rule.fillShaders.count(band)?rule.fillShaders.at(band):0;
+        ImGui::SetNextItemWidth(130);
+        if(ImGui::Combo("Shader",&shader,"Off\0Primary\0Secondary\0")) {
+            if(shader)rule.fillShaders[band]=shader;else rule.fillShaders.erase(band);
+        }
+        if(shader)ImGui::TextDisabled("Uses the applied %s texture while this rule is active.",shader==1?"primary":"secondary");
+        ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();
         ImGui::ColorEdit3("##tint",ruleFillTint,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel);ImGui::SameLine();
         if(ImGui::Button("Recolor from this color"))colors=RecolorFromOne(colors,ruleFillTint);
         if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted("Uses this color's hue and saturation and keeps each color's brightness.");ImGui::EndTooltip();}
         ImGui::SameLine();if(ImGui::Button("Reset to current colors"))colors=GroupColors(data,band);
         ImGui::PopID();
     }
-    if(erase!=-1)rule.fills.erase(erase);
+    if(erase!=-1){rule.fills.erase(erase);rule.fillShaders.erase(erase);}
 }
 // Numeric battle-stat condition: stat, whose, comparison and number. Returns true when edited.
 inline bool DrawStatConditionEditor(PaletteData::StatCondition& draft) {
@@ -217,7 +285,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
                 CheckAppearanceBand(data,transformSource);CheckAppearanceBand(data,transformDestination);
                 if(!sourceBands.empty() && !sourceBands.count(transformSource))throw std::runtime_error("Select a native band in this group.");
                 if(transformSource==transformDestination)throw std::runtime_error("Choose different source and destination bands.");
-                rule.links[transformSource]=transformDestination;rule.fills.erase(transformSource);
+                rule.links[transformSource]=transformDestination;rule.fills.erase(transformSource);rule.fillShaders.erase(transformSource);
             }
             ImGui::SameLine();
             if(ImGui::Button("Set colors instead")) {
@@ -244,7 +312,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
         }
         if(ImGui::Button("Apply rules")) {
             auto assignment=CurrentColorAssignment(c,data);assignment.transformations=ruleDraft;
-            CommitColorAssignment(c,data,assignment);ruleObserved=ruleDraft;transformStatus="Rules applied; static links preserved.";
+            CommitRuleDraft(c,data,assignment);
         }
         ImGui::SameLine();if(ImGui::Button("Discard rule edits")){ruleDraft=ruleObserved;ruleIndex=0;transformStatus.clear();}
         ImGui::TextWrapped("%s",transformStatus.c_str());

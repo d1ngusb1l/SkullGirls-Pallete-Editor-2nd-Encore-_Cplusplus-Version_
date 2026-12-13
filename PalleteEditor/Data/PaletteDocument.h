@@ -37,7 +37,7 @@ struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbo
 // row that the DLL paints (see NativeRedirectPlan.h AssignFillRows); no other group is borrowed.
 using Fills=std::map<int,std::vector<uint32_t>>;
 struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId;
-    std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1; std::optional<StatCondition> stat; Fills fills; };
+    std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1; std::optional<StatCondition> stat; Fills fills; std::map<int,int> fillShaders; };
 // Effect drawn on the super-shadow afterimages only (never on the fighter itself).
 // texture: built-in overlay resource or empty; blend: 1 texture colors, 0 multiplied by the
 // shadow-color shading; tintBand: 0 off, else recolor the texture through that trail palette row;
@@ -112,7 +112,7 @@ inline Fills ReadFills(const Json& j) {
     if(!j.is_array() || j.empty() || j.size()>255) throw std::runtime_error("Invalid color fill list.");
     Fills result;
     for(auto& fill:j) {
-        if(!fill.is_object() || fill.size()!=2 || !fill.at("colors").is_array()) throw std::runtime_error("Color fills need a group and its colors.");
+        if(!fill.is_object() || fill.size()!=(fill.contains("shader")?3:2) || !fill.at("colors").is_array()) throw std::runtime_error("Color fills need a group and its colors.");
         const int band=Integer(fill.at("band"),1,255,"color fill group");
         const auto& colors=fill.at("colors");
         if(colors.empty() || colors.size()>255) throw std::runtime_error("Invalid color fill size.");
@@ -195,7 +195,7 @@ inline Json WriteLineEffects(const LineEffects& l) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,11,"palette version");
+    const int version=Integer(j.at("version"),1,12,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -240,6 +240,12 @@ inline Document Decode(const Json& j) {
         if(e.contains("fills")) {
             if(version<11) throw std::runtime_error("Color fills require palette schema version 11.");
             value.fills=ReadFills(e.at("fills"));
+            for(const auto& fill:e.at("fills"))if(fill.contains("shader")) {
+                if(version<12)throw std::runtime_error("Fill shaders require palette version 12.");
+                const int slot=Integer(fill.at("shader"),1,2,"fill shader");
+                if(!(slot==1?d.overlay:d.secondOverlay))throw std::runtime_error("Apply the selected overlay slot before using it on a fill.");
+                value.fillShaders[fill.at("band").get<int>()]=slot;
+            }
         }
         if(value.fills.empty() || !e.at("links").is_array() || !e.at("links").empty()) value.links=ReadLinks(e.at("links"));
         value.shadeMask=Integer(e.at("shadeMask"),1,255,"transformation shade mask");
@@ -325,6 +331,8 @@ inline Document Decode(const Json& j) {
     if(version==9)throw std::runtime_error("Unsupported palette schema version 9.");
     if(version==10 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.stat.has_value();}))
         throw std::runtime_error("Palette schema version 10 requires a battle stat rule.");
+    if(version==12 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return !rule.fillShaders.empty();}))
+        throw std::runtime_error("Palette version 12 requires a fill shader.");
     if(version==11 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return !rule.fills.empty();}))
         throw std::runtime_error("Palette schema version 11 requires a color fill.");
     auto band=[&](int value) { if(value<1 || value>=(int)d.groupSizes.size() || !d.groupSizes[value]) throw std::runtime_error("Effect refers to an absent group."); };
@@ -352,7 +360,7 @@ inline Json Encode(const Document& d) {
     if(d.rainbow) effects["rainbow"]={{"bands",d.rainbow->bands},{"speed",d.rainbow->speed},{"interval",d.rainbow->interval}};
     if(d.colorLinks) effects["colorLinks"]={{"links",d.colorLinks->links},{"shadeMask",d.colorLinks->shadeMask}};
     effects.erase("transformation"); effects["transformations"]=Json::array();
-    bool resources=false,moves=false,lineRules=false,characterResources=false,stats=false,fills=false;
+    bool resources=false,moves=false,lineRules=false,characterResources=false,stats=false,fills=false,fillShaders=false;
     for(const auto& rule:d.transformations) { effects["transformations"].push_back({{"id",rule.id},{"name",rule.name},{"enabled",rule.enabled},
         {"links",rule.links.empty()?Json::array():Json(rule.links)},{"shadeMask",rule.shadeMask},{"previewMode",rule.previewMode},{"activationTag",rule.activationTag},{"legacyTrigger",rule.legacyTrigger}});
         if(rule.hypeLevel>=0){resources=true;effects["transformations"].back()["predicate"]={{"provider","beowulf-hype"},{"level",rule.hypeLevel}};}
@@ -360,7 +368,17 @@ inline Json Encode(const Document& d) {
         if(!rule.resourceId.empty()){characterResources=true;effects["transformations"].back()["predicate"]={{"provider","character-resource"},{"resource",rule.resourceId},{"value",rule.resourceValue}};}
         if(rule.stat){stats=true;effects["transformations"].back()["predicate"]={{"provider","battle-stat"},{"stat",rule.stat->stat},{"subject",rule.stat->subject},{"compare",rule.stat->compare},{"value",rule.stat->value}};}
         if(rule.lineEffects){lineRules=true;effects["transformations"].back()["lineEffects"]=WriteLineEffects(*rule.lineEffects);}
-        if(!rule.fills.empty()){fills=true;effects["transformations"].back()["fills"]=WriteFills(rule.fills);}
+        for(const auto& [band,slot]:rule.fillShaders)
+            if(!rule.fills.count(band))throw std::runtime_error("Shader requires a matching fill.");
+        if(!rule.fills.empty()){
+            fills=true;
+            auto entries=WriteFills(rule.fills);
+            for(auto& entry:entries) {
+                auto it=rule.fillShaders.find(entry.at("band").get<int>());
+                if(it!=rule.fillShaders.end()){entry["shader"]=it->second;fillShaders=true;}
+            }
+            effects["transformations"].back()["fills"]=std::move(entries);
+        }
     }
     if(d.superShadow) {
         const auto& s=*d.superShadow;
@@ -368,7 +386,7 @@ inline Json Encode(const Document& d) {
             {"hueDegrees",s.hueDegrees},{"hueSpeed",s.hueSpeed}};
     }
     if(d.lineEffects) effects["lineEffects"]=WriteLineEffects(*d.lineEffects);
-    Json j={{"format","skullgirls-palette"},{"version",fills?11:stats?10:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    Json j={{"format","skullgirls-palette"},{"version",fillShaders?12:fills?11:stats?10:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }

@@ -14,6 +14,7 @@ struct TransformSettings {
     std::string resourceId; // allowlisted character resource (schema 8)
     int resourceValue=-1;
     std::optional<PaletteData::StatCondition> stat; // numeric battle-stat condition (schema 10)
+    std::map<int,int> fillShaders;
     PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
     bool operator==(const TransformSettings&) const = default;
 };
@@ -334,7 +335,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     for(const auto& settings:assignment.transformations) {
         ValidateTransformation(c,data,settings);
         rules.push_back({settings.links,settings.shadeMask,(int)settings.mode,settings.activationTag,"",settings.id,settings.name,settings.enabled,settings.hypeLevel,settings.moveId});
-        rules.back().resourceId=settings.resourceId;rules.back().resourceValue=settings.resourceValue;rules.back().stat=settings.stat;rules.back().fills=settings.fills;
+        rules.back().resourceId=settings.resourceId;rules.back().resourceValue=settings.resourceValue;rules.back().stat=settings.stat;rules.back().fills=settings.fills;rules.back().fillShaders=settings.fillShaders;
     }
     PaletteData::ValidateRuleConflicts(rules);
     ValidateLinks(data,assignment.staticLinks,assignment.staticMask);
