@@ -161,3 +161,21 @@ comparison. Keep captures local.
 The marker stays enabled across launches and can capture any supported
 match with Annie in slot zero. Remove the marker before the next launch
 to disable it. This diagnostic is for offline use only.
+
+### Native Star Power result (2026-12-13)
+
+Seven two-frame captures from P1 Annie palette 1, no custom autoload.
+All eight frames sampled with flag 25 set drew SuperOutline
+(`8c95b44c6347e0ca`) immediately before the fighter. Each pair shared the
+sprite texture, palette hash and primitive count. No SuperOutline draws
+appeared at baseline, release or recovery. SuperShadow drew 10 times at
+activation and 8 at release, zero during sustain, motion and late samples.
+The native trail variable was zero in those three active samples.
+
+TiledSprite_fp.fx SuperOutline uses PaletteGradientNoLight for alpha and
+interpolates gPaletteFXColor1Pct.rgb to gPaletteFXColor3Pct.rgb using
+gSuperOutline.z. Observed endpoints include #FF6F7A to #FFBC6F,
+#6FFF85 to #63D3FF and #FF9BFF to #FF6F7A. TiledSprite_vp.fx uses
+VPAtlasBlock. The draw offset and full cycle still need measurement.
+Treat this as a separate effect from the hue-spread preset. The samples
+establish correlation with flag 25, not that writing it is safe or necessary.
