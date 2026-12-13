@@ -62,11 +62,16 @@ try {
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/PAL-FORMAT.md') -Destination $stage
         Copy-Item -LiteralPath (Join-Path $repoRoot 'docs/STANDALONE-EDITOR.md') -Destination $stage
         $revision=(& git rev-parse HEAD).Trim()
-        $manifest=[ordered]@{version=$version;sourceCommit=$revision;workingTreeDirty=[bool](& git status --porcelain);gameBuild=26588330;executableSha256=(Get-FileHash (Join-Path $stage 'PaletteEditor-V1.exe')).Hash}
+        $sha=[Security.Cryptography.SHA256]::Create()
+        $stream=[IO.File]::OpenRead((Join-Path $stage 'PaletteEditor-V1.exe'))
+        try {$executableHash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')}
+        finally {$stream.Dispose();$sha.Dispose()}
+        $manifest=[ordered]@{version=$version;sourceCommit=$revision;workingTreeDirty=[bool](& git status --porcelain);gameBuild=26588330;executableSha256=$executableHash}
         $manifest | ConvertTo-Json | Set-Content (Join-Path $stage 'build-manifest.json')
         $releaseFiles=@($files+@('README.md','PAL-FORMAT.md','STANDALONE-EDITOR.md','build-manifest.json') | ForEach-Object { Join-Path $stage $_ })
         $zip=Join-Path $repoRoot "dist/PaletteEditor-$version.zip"
-        Compress-Archive -LiteralPath $releaseFiles -DestinationPath $zip -Force
+        . "$PSScriptRoot/ReleaseZip.ps1"
+        New-ReleaseZip $releaseFiles $zip
         Write-Output "Created $zip"
     }
 } finally { Pop-Location }
