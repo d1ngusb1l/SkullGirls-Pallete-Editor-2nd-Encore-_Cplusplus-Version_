@@ -119,7 +119,7 @@ inline int ResolveOwner(IDirect3DBaseTexture9* base) {
         if(hits*10<rows.size()*9)continue;
         if(match<0){match=i;continue;}
         const auto& first=slots[match];
-        if(first.effect!=slot.effect || first.rules!=slot.rules)return -1;   // ambiguous with different effects
+        if(first.effect!=slot.effect || first.rules!=slot.rules || first.localTexture!=slot.localTexture || first.primary!=slot.primary || first.secondary!=slot.secondary)return -1;   // ambiguous with different effects
     }
     owner.slot=match;
     return match;
@@ -165,8 +165,12 @@ inline std::optional<PaletteData::LineEffects> EffectFor(IDirect3DDevice9* devic
     return input.effect;
 }
 
-inline bool Bind(IDirect3DDevice9* device,IDirect3DPixelShader9* shader,const PaletteData::LineEffects& effect) {
-    IDirect3DTexture9* texture=Texture(device,effect.texture);
+// A local custom texture replaces the effect's built-in texture only when the effect has one; the
+// built-in texture is drawn while the custom one loads or if it fails.
+inline bool Bind(IDirect3DDevice9* device,IDirect3DPixelShader9* shader,const PaletteData::LineEffects& effect,const std::string& localTexture) {
+    IDirect3DTexture9* texture=nullptr;
+    if(!effect.texture.empty() && !localTexture.empty())texture=LocalTextures::Texture(device,localTexture);
+    if(!texture)texture=Texture(device,effect.texture);
     if(!epoch)epoch=GetTickCount64();
     const double seconds=(GetTickCount64()-epoch)/1000.0, pi=3.14159265358979;
     const float strength=texture?effect.textureStrength/100.0f:0.0f;
@@ -186,14 +190,27 @@ inline bool Bind(IDirect3DDevice9* device,IDirect3DPixelShader9* shader,const Pa
 }
 }
 
+static bool hasLocalOverlay=false;
+bool HasLocalOverlay() {return hasLocalOverlay;}
+
+IDirect3DTexture9* LocalOverlay(IDirect3DDevice9* device,IDirect3DBaseTexture9* palette,bool secondary) {
+    const int owner=detail::ResolveOwner(palette);
+    if(owner<0)return nullptr;
+    const auto& slot=detail::slots[owner];
+    return LocalTextures::Texture(device,secondary?slot.secondary:slot.primary);
+}
+
 void Update(const std::array<SlotInput,6>& input) {
     using namespace detail;
     bool changed=false;
     for(size_t i=0;i<input.size();i++) {
         const auto& a=slots[i];const auto& b=input[i];
-        if(a.present!=b.present || a.colors!=b.colors || a.effect!=b.effect || a.rules!=b.rules)changed=true;
+        if(a.present!=b.present || a.colors!=b.colors || a.effect!=b.effect || a.rules!=b.rules || a.localTexture!=b.localTexture || a.primary!=b.primary || a.secondary!=b.secondary)changed=true;
     }
     slots=input;
+    hasLocalOverlay=false;
+    for(const auto& slot:slots)
+        if(!slot.primary.empty() || !slot.secondary.empty())hasLocalOverlay=true;
     ++frame;
     if(changed)owners.clear();
     anyEffect=false;
@@ -202,7 +219,7 @@ void Update(const std::array<SlotInput,6>& input) {
 
 void Clear() {
     using namespace detail;
-    slots={};anyEffect=false;owners.clear();featureRows.clear();
+    slots={};hasLocalOverlay=false;anyEffect=false;owners.clear();featureRows.clear();
 }
 
 void ReleaseDevice() {
@@ -236,7 +253,7 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     // Save exactly what Bind sets: the pixel shader, c35-c36, and the s6 texture and sampler states.
     DrawStateSnapshot state(device);
     if(!state.PixelShader() || !state.PixelConstants(35,2) || !state.Texture(6) || !state.Samplers(6))return draw();
-    if(!Bind(device,replacement,*effect)){state.Restore();return draw();}
+    if(!Bind(device,replacement,*effect,slots[slot].localTexture)){state.Restore();return draw();}
     const auto result=draw();
     state.Restore();
     return result;

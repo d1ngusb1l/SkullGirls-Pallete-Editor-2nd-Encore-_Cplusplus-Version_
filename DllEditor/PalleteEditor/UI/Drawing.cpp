@@ -737,12 +737,7 @@ void Drawing::DrawFileDialog() {
 
 			std::string filePathName = ImGuiFileDialog::Instance()->GetFilePathName();
 
-			if(AdvancedPalette::Save(filePathName,saveLegacy) && saveAndAssign) {
-                auto& c=PlayableCharactersManager::GetCurrentCharacter();bool found=false;
-                for(auto& entry:AutoPalette::Auto_Pals)if(entry.CharName==c.Char_Name && entry.PalNum==c.Current_Palette_Num){entry.PalPath=filePathName;entry.Enabled=true;found=true;break;}
-                if(!found)AutoPalette::Auto_Pals.push_back({c.Char_Name,c.Current_Palette_Num,filePathName});
-                AutoPalette::save();
-            }
+			AdvancedPalette::Save(filePathName,saveLegacy,saveAndAssign);
 		}
 
 		// close

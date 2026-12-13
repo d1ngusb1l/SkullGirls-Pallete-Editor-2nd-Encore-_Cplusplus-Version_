@@ -2,6 +2,7 @@
 
 #include "RendererTrace.h"
 #include "OverlayDrawValidation.h"
+#include "../LocalTextures/LocalTextures.inl"
 #include "TrailShadowEffects.inl"
 #include "LineEffects.inl"
 #include "ColorFills.inl"
@@ -145,6 +146,7 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
     TrailShadowEffects::ReleaseDevice();
     LineEffects::ReleaseDevice();
     ColorFills::ReleaseDevice();
+    LocalTextures::ReleaseDevice();
 	if (callbacks[PRERESET])
 		((D3D9DevicePreResetFunc)callbacks[PRERESET])();
 

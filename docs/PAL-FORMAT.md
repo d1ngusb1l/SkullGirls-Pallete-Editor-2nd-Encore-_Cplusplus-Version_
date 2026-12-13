@@ -339,3 +339,9 @@ group's own alpha and lighting flag. The rule's trigger and shades are evaluated
 the game, as for links. The standalone EXE saves, loads and edits fills but does not
 install them, since it cannot paint the spare rows. See
 [INDEPENDENT-GROUP-COLORS.md](INDEPENDENT-GROUP-COLORS.md).
+
+## Local custom textures
+
+Custom choices are saved separately in optional `.pal.textures.json` companions (see CUSTOM-TEXTURES.md). A palette that shows a custom
+image on its author's PC saves its built-in `texture` name unchanged, which is what every other
+reader draws. No schema version, field or envelope changes.

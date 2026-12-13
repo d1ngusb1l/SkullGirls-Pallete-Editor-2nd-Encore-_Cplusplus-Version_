@@ -22,5 +22,6 @@ public:
     static json get_json(const std::string& key, const json& default_val = json::array());
     static void set_json(const std::string& key, const json& value);
 
+    static void set_local_textures(const json& value);
     static void save();
 };
