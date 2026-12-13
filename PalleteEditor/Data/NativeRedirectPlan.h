@@ -8,7 +8,7 @@ struct RedirectRecord {
     int conditionRule=-1;
     int conditionRange=0;
     bool trail=false;
-    bool outline=false;
+    bool outline=false,outlineStatic=false;
 };
 inline uint32_t RedirectWord(const unsigned char* bytes) {
     return uint32_t(bytes[0]) | uint32_t(bytes[1])<<8 | uint32_t(bytes[2])<<16 | uint32_t(bytes[3])<<24;
@@ -75,7 +75,7 @@ inline std::vector<RedirectRecord> BuildRedirectPlan(const std::vector<unsigned 
             // Keep a separate graph per range, as native teardown owns each record.
             if((rule.trail || rule.outline) && includeFills) {
                 append(0,0,0,rule.previewMode==0?i:-1,range);
-                result.back().trail=rule.trail;result.back().outline=rule.outline;
+                result.back().trail=rule.trail;result.back().outline=rule.outline;result.back().outlineStatic=rule.outlineStatic;
             }
             for(const auto& link:rule.links)append(link.first,link.second,rule.shadeMask,rule.previewMode==0?i:-1,range);
             for(const auto& fill:fillRows)if(fill.rule==i)append(fill.band,fill.row,rule.shadeMask,rule.previewMode==0?i:-1,range);

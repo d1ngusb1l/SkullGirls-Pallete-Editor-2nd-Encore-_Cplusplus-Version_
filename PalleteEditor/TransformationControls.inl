@@ -349,6 +349,7 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
             ImGui::Checkbox("Show super shadow trail while active (DLL)",&rule.trail);
             if(rule.trail)ImGui::TextWrapped("No color link needed. Native super trails still appear when the rule ends.");
             ImGui::Checkbox("Show Star Power outline while active (DLL)",&rule.outline);
+            if(rule.outline){ImGui::SameLine();ImGui::Checkbox("No offset",&rule.outlineStatic);}
             if(sourceBands.empty())AppearanceGroupCombo("Apply colors to",transformSource,data);
             else if(ImGui::BeginCombo("Apply colors to",data.groups.at(transformSource).label.c_str())) {
                 for(int band:sourceBands)if(ImGui::Selectable(data.groups[band].label.c_str(),transformSource==band))transformSource=band;

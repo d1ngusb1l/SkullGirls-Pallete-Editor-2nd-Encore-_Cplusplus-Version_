@@ -41,7 +41,7 @@ struct LineEffects { std::string texture; int textureStrength=0,rainbow=0,rainbo
 using Fills=std::map<int,std::vector<uint32_t>>;
 struct Transformation { Links links; int shadeMask=255,previewMode=0; std::string activationTag,legacyTrigger; std::string id="legacy",name="Imported transformation"; bool enabled=true; int hypeLevel=-1; std::string moveId;
     std::optional<LineEffects> lineEffects; std::string resourceId; int resourceValue=-1;
-    std::vector<Condition> conditions; std::optional<Toggle> toggle; std::optional<StatCondition> stat; Fills fills; std::map<int,int> fillShaders; bool trail=false,outline=false; };
+    std::vector<Condition> conditions; std::optional<Toggle> toggle; std::optional<StatCondition> stat; Fills fills; std::map<int,int> fillShaders; bool trail=false,outline=false,outlineStatic=false; };
 inline bool Combined(const Transformation& rule){return !rule.conditions.empty() || rule.toggle.has_value();}
 // The primary trigger as a condition, when it is a typed predicate or a tag.
 inline std::optional<Condition> PrimaryCondition(const Transformation& rule) {
@@ -289,6 +289,10 @@ inline Document Decode(const Json& j) {
             if(version<14 || !e.at("outline").is_boolean())throw std::runtime_error("Outline rules require schema 14 and a boolean.");
             value.outline=e.at("outline").get<bool>();
         }
+        if(e.contains("outlineStatic")) {
+            if(!value.outline || !e.at("outlineStatic").is_boolean())throw std::runtime_error("A static outline requires an outline rule and a boolean.");
+            value.outlineStatic=e.at("outlineStatic").get<bool>();
+        }
         if((value.fills.empty() && !value.trail && !value.outline) || !e.at("links").is_array() || !e.at("links").empty()) value.links=ReadLinks(e.at("links"));
         value.shadeMask=Integer(e.at("shadeMask"),1,255,"transformation shade mask");
         value.previewMode=Integer(e.at("previewMode"),0,2,"transformation preview mode");
@@ -432,7 +436,9 @@ inline Json Encode(const Document& d) {
         if(!rule.conditions.empty()){combined=true;effects["transformations"].back()["conditions"]=WriteConditionList(rule.conditions);}
         if(rule.toggle){combined=true;effects["transformations"].back()["toggle"]={{"start",WriteConditionList(rule.toggle->start)},{"stop",WriteConditionList(rule.toggle->stop)}};}
         if(rule.trail){trails=true;effects["transformations"].back()["trail"]=true;}
+        if(rule.outlineStatic && !rule.outline)throw std::runtime_error("A static outline requires an outline rule.");
         if(rule.outline){outlines=true;effects["transformations"].back()["outline"]=true;}
+        if(rule.outlineStatic)effects["transformations"].back()["outlineStatic"]=true;
         for(const auto& [band,slot]:rule.fillShaders)
             if(!rule.fills.count(band))throw std::runtime_error("Shader requires a matching fill.");
         if(!rule.fills.empty()){

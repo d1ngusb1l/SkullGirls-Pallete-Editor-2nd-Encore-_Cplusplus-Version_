@@ -406,3 +406,5 @@ neither feature is enabled. The legacy color prefix is unchanged.
 A transformation can carry `"outline": true`, alone (with `"links": []`) or with any other
 action. While the rule holds, the DLL draws the game's SuperOutline pass (Annie's colour-cycling
 Star Power outline) around that fighter. Older schemas reject the field. Saving omits it when false.
+Optional `"outlineStatic": true` (only with `"outline": true`) draws a plain ring around the
+fighter instead of the native copy that drifts behind and above it.

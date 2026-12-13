@@ -199,3 +199,7 @@ fighter's gModelToWorld (translation in register 3) moved by (-14,+7) world unit
 (-13,+6) at 81, (-12,+6) at 77 and (-9,+4..+2) at 42 for unmirrored P1. There is no scale. The
 rule version uses 4 + 10 x (1 - t/12 s) back and half that up, with t = time since the rule
 turned on, flipped in x when gMirrored is set.
+On Annie while flag 25 is set, the outline uses her Star Power timer (var 0x63) for the offset and
+blinks at about 15 Hz below timer 15, so it stays in step with the native pass. The flicker
+threshold and rate are estimates from Training, not captured values. "No offset" (outlineStatic)
+draws the plain eight-direction ring.

@@ -10,7 +10,9 @@
 // gModelToWorld with only the translation moved, by about (-14,+7) world units at Star Power timer 100
 // shrinking to (-9,+4) at timer 42, i.e. ~4 + 10*timer/100 back and half that up. Rules have no
 // timer, so the offset shrinks from 14 to 4 units over 12 s after the rule turns on (Star Power's
-// timer falls ~8 units/s).
+// timer falls ~8 units/s). On Annie during Star Power her real timer is used instead, and the
+// outline blinks on alternate ~4-frame steps once the timer is below 15, as the native one flickers
+// near the end. "No offset" draws a plain 4-unit ring in eight directions instead.
 //
 // The SuperOutline shader object is taken from the game when it creates it (OnPixelShaderCreated);
 // nothing is read from disk. The colour cycle follows the captured native values: 7 pastel stops,
@@ -161,14 +163,14 @@ void Update(const std::array<SlotInput,6>& input) {
         if(slots[i].present!=input[i].present || slots[i].colors!=input[i].colors)changed=true;
     const auto now=GetTickCount64();
     for(size_t i=0;i<input.size();i++) {
-        const bool on=input[i].present && input[i].active;
+        const bool on=input[i].present && input[i].outline.active;
         if(!on)activeSince[i]=0;
         else if(!activeSince[i])activeSince[i]=now;
     }
     slots=input;
     if(changed)owners.clear();
     anyActive=false;
-    for(const auto& slot:slots)if(slot.present && slot.active)anyActive=true;
+    for(const auto& slot:slots)if(slot.present && slot.outline.active)anyActive=true;
 }
 
 void Clear() {
@@ -193,7 +195,7 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     if(FAILED(device->GetTexture(1,palette.GetAddressOf())) || !palette)return draw();
     const auto& owned=ResolveOwners(palette.Get());
     if(owned.empty())return draw();
-    for(int slot:owned)if(!slots[slot].active)return draw();
+    for(int slot:owned)if(!slots[slot].outline.active)return draw();
     ComPtr<IDirect3DVertexShader9> vertex;
     if(FAILED(device->GetVertexShader(vertex.GetAddressOf())) || !vertex)return draw();
     const int model=ModelRegister(vertex.Get());
@@ -229,14 +231,30 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     float mirrored[4]{};
     const auto mirror=main->find("gMirrored");
     if(mirror!=main->end())device->GetPixelShaderConstantF(mirror->second,mirrored,1);
-    const double age=(GetTickCount64()-activeSince[owned.front()])/1000.0;
-    const float offset=kNear+(kFar-kNear)*static_cast<float>((std::max)(0.0,1.0-age/kShrinkSeconds));
-    float shifted[16];std::copy(savedModel,savedModel+16,shifted);
-    shifted[12]+=mirrored[0]>0.5f?offset:-offset;
-    shifted[13]+=offset/2;
-    if(SUCCEEDED(device->SetPixelShader(outline.Get())) &&
-       SUCCEEDED(device->SetPixelShaderConstantF(low,values,high-low+1)) &&
-       SUCCEEDED(device->SetVertexShaderConstantF(model,shifted,4)))draw();
+    const auto& activity=slots[owned.front()].outline;
+    std::vector<std::pair<float,float>> shifts;
+    if(activity.still) {
+        for(float dx:{-1.f,0.f,1.f})for(float dy:{-1.f,0.f,1.f})if(dx || dy)shifts.emplace_back(dx*kNear,dy*kNear);
+    } else {
+        float offset;
+        if(activity.timer>=0) {
+            const float timer=(std::min)(activity.timer,100.0f);
+            if(timer<15 && (GetTickCount64()/67)%2)return draw();   // native flicker near the end (~4 frames)
+            offset=kNear+(kFar-kNear)*timer/100.0f;
+        } else {
+            const double age=(GetTickCount64()-activeSince[owned.front()])/1000.0;
+            offset=kNear+(kFar-kNear)*static_cast<float>((std::max)(0.0,1.0-age/kShrinkSeconds));
+        }
+        shifts.emplace_back(mirrored[0]>0.5f?offset:-offset,offset/2);
+    }
+    bool ok=SUCCEEDED(device->SetPixelShader(outline.Get())) &&
+            SUCCEEDED(device->SetPixelShaderConstantF(low,values,high-low+1));
+    for(const auto& [dx,dy]:shifts) {
+        if(!ok)break;
+        float shifted[16];std::copy(savedModel,savedModel+16,shifted);
+        shifted[12]+=dx;shifted[13]+=dy;
+        ok=SUCCEEDED(device->SetVertexShaderConstantF(model,shifted,4)) && SUCCEEDED(draw());
+    }
     device->SetVertexShaderConstantF(model,savedModel,4);
     device->SetPixelShaderConstantF(low,savedPixel,high-low+1);
     device->SetPixelShader(pixel.Get());

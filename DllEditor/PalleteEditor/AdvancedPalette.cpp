@@ -176,7 +176,7 @@ std::string LocalTexture(const SlotNames& names,const SlotActors& actors,int slo
     return LocalTextureFiles::Lower(LocalTextures::Binding(names[slot],actors[slot].number,target));
 }
 // Per slot: an outline rule is active (read with the trail triggers, drawn by StarOutline).
-std::array<bool,6> outlineActive{};
+std::array<StarOutline::Activity,6> outlineActive{};
 // Trail emission follows the fighter entity, independent of shadow color matching.
 void PushTrailTriggers(DWORD root,const SlotActors& actors) {
     using namespace OverlayEditor;
@@ -204,15 +204,18 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         const auto side=MoveContextHost::Sample(entity,0x19);
         if(!side || !std::isfinite(*side))continue;
         const DWORD begin=Word(header),end=Word(header+4);
-        auto any=[&](const std::vector<size_t>& offsets) {
-            for(auto offset:offsets) {
-                if(!begin || end<=begin || offset+1>=end-begin)return false;
-                if(Read(begin+offset+(*side!=1.f),1)[0]==1)return true;
-            }
-            return false;
-        };
-        if(any(binding.trailOffsets))active[slot]=entity;
-        outlineActive[slot]=any(binding.outlineOffsets);
+        auto on=[&](size_t offset){return begin && end>begin && offset+1<end-begin && Read(begin+offset+(*side!=1.f),1)[0]==1;};
+        for(auto offset:binding.trailOffsets)if(on(offset)){active[slot]=entity;break;}
+        auto& outline=outlineActive[slot];
+        for(const auto& [offset,still]:binding.outlineOffsets)
+            if(on(offset)){outline.active=true;outline.still=still;break;}
+        // Annie's own Star Power timer (var 0x63, 100 down to 0) drives the native-style motion
+        // while her install is on, so a rule on Star Power stays in step with the game's outline.
+        if(outline.active && MoveContextHost::Flag(entity,25).value_or(false)) {
+            const auto name=Read(fighter.actor+0x310,6);
+            if(!memcmp(name.data(),"Annie",6))
+                if(const auto timer=MoveContextHost::Sample(entity,0x63);timer && std::isfinite(*timer))outline.timer=*timer;
+        }
     }
     NativePaletteObserver::SetTrails(base,MainThread::b_DisplaySuperShadows.load(),active);
 }

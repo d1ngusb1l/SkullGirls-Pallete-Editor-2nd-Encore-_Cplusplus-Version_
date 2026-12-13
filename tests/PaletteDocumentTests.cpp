@@ -702,6 +702,13 @@ int main() {
                 o.trail=true;
                 outlinePlan=BuildRedirectPlan({}, {},255,outlines.transformations);
                 Require(outlinePlan.size()==1 && outlinePlan[0].outline && outlinePlan[0].trail,"Trail and outline should share one record.");
+                o.trail=false;o.outlineStatic=true;
+                const auto still=Encode(outlines);
+                Require(still["effects"]["transformations"][0]["outlineStatic"]==true && DecodePal(EncodePal(outlines)).transformations[0].outlineStatic,"Static outline round trip failed.");
+                Require(BuildRedirectPlan({}, {},255,outlines.transformations).at(0).outlineStatic,"Static style not planned.");
+                auto stray=still;stray["effects"]["transformations"][0].erase("outline");stray["effects"]["transformations"][0]["links"]=Json::array({Json::array({1,2})});
+                Reject([&]{Decode(stray);},"Static outline without an outline accepted.");
+                o.outlineStatic=false;
                 o.outline=false;o.trail=false;
                 Reject([&]{Encode(outlines);},"Rule with nothing to do accepted.");
             }

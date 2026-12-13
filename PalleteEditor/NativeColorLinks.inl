@@ -20,12 +20,13 @@ struct TransformSettings {
     PaletteData::Fills fills; // group -> its own colors while active (schema 11); painted by the DLL only
     bool trail=false;
     bool outline=false;  // Star Power-style outline while active (schema 14); drawn by the DLL only
+    bool outlineStatic=false;  // plain ring around the fighter instead of the native drifting copy
     bool operator==(const TransformSettings&) const = default;
 };
 // Portable value of a live rule. legacyTrigger is filled in by the persistence layer.
 inline PaletteData::Transformation RuleValue(const TransformSettings& s) {
     PaletteData::Transformation rule{s.links,s.shadeMask,(int)s.mode,s.activationTag,"",s.id,s.name,s.enabled,s.hypeLevel,s.moveId};
-    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;rule.trail=s.trail;rule.outline=s.outline;
+    rule.resourceId=s.resourceId;rule.resourceValue=s.resourceValue;rule.conditions=s.conditions;rule.toggle=s.toggle;rule.stat=s.stat;rule.fills=s.fills;rule.fillShaders=s.fillShaders;rule.trail=s.trail;rule.outline=s.outline;rule.outlineStatic=s.outline && s.outlineStatic;
     return rule;
 }
 inline bool Combined(const TransformSettings& s){return !s.conditions.empty() || s.toggle.has_value();}
@@ -35,7 +36,7 @@ struct ColorAssignment {
     int staticMask=255;
     std::vector<TransformSettings> transformations;
     std::vector<size_t> trailOffsets;
-    std::vector<size_t> outlineOffsets;
+    std::vector<std::pair<size_t,bool>> outlineOffsets;   // record cache offset, static style
     Bytes installedHeader;
     const PaletteData::MoveRouteTable* contextTable=nullptr;
     std::vector<PaletteData::MoveContextGate> contextGates;
@@ -471,7 +472,7 @@ inline void CommitColorAssignment(const Character& c,const AppearanceContext& da
     installing.trailOffsets.clear();installing.outlineOffsets.clear();
     for(auto entry:plan) {
         if(entry.trail)installing.trailOffsets.push_back(records.size()+9);
-        if(entry.outline)installing.outlineOffsets.push_back(records.size()+9);
+        if(entry.outline)installing.outlineOffsets.emplace_back(records.size()+9,entry.outlineStatic);
         if(entry.conditionRule>=0) {
             // The reproduced cleanup crash freed a gate referenced by two
             // records. Each record must own its complete independent graph.
