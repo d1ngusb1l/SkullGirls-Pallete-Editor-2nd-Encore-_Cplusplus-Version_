@@ -407,6 +407,7 @@ palettes save and reload (see the color-zero note in PAL-FORMAT). Catalog: `Pall
 | `valentine/vial-count` | `0x63` integer 0-3, both mirrors | ≥ v, < v+1 |
 | `squigly/punch-charge`, `squigly/kick-charge` | flags 15/16, both mirrors | flag ≠ 0 |
 | `black-dahlia/rounds` | `0x63` millions digit, both mirrors | ≥ v·10⁶, < (v+1)·10⁶ |
+| `umbrella/hunger` | `0x68` integer 1-4, live Training traces; rule, save, reload and Auto-load checked in game (state names pending) | ≥ v, < v+1 |
 | `black-dahlia/next-round` | `0x63 mod 10`, labels from the maintainer's load order | DLL-computed gate |
 
 `black-dahlia/next-round` meets the packed-field stop condition for a native
@@ -820,3 +821,128 @@ including the one the effect changes (for example Headrone Salvo for Robo-Fortun
 
 Promote a candidate only once runs 1–6 match. Still to check afterwards: tag out and back,
 round and match reset.
+
+**Remaining five from game data, no capture** (2026-12-13). The move scripts were read with
+the state behavior catalog of the version-9 reader (per state: its script, tick condition
+and each transition's condition expressions), joined with the expression inventory above.
+A taunt buff shows as a flag the taunt sets that the buffed move tests and then clears. The
+same search finds Big Band's runtime-confirmed flag 25 (tested on
+`Horncrush_EndBranch → Horncrush_TubaTubaTuba`), which validates it.
+
+| Character | Set by | Tested / cleared by | Entry |
+| --- | --- | --- | --- |
+| Squigly | flag 30 in `s.Taunt` | every neutral state's transition to `s.RagingDragon` requires flag 30 (opcode 0x15, != 0); `s.RagingDragon` writes it | `squigly/taunt-raging-dragon` |
+| Cerebella | flag 25 in `s.Taunt` | `RushPunch_Loop` compares (0x12, 0x15) and writes it | `cerebella/taunt-cat` |
+| Eliza | flag 23 in `s.Taunt` | ~55 neutral states' transitions to `s.SekhVampireSuper_From_Eliza` require it; that state writes it. Own `0xA9` (also set by the taunt) is read by `Sek_SuperLunge` parts 1–3 | `eliza/taunt-buff` |
+| Marie | flag 16 in `s.Taunt_End` and `s.Taunt_TurnaroundVersion_End` | `DustBunnyToss_ForReal` copies it through `[e+0x2E4]` into own `0x7C` (op 14 with 3) and clears it; child `Soot_B` tests its own flag 16 | `marie/taunt-bunny` |
+| Parasoul | flag 30 in `s.Taunt` (and flag 21 on `[[e+0x2D8]+0x2D8]`) | only child state `IntroChopperImposter_LadderLeave`, through `[e+0x2D4]`, compares and clears flag 30 | `parasoul/taunt-egret` (weakest: the Egret Call link is not shown) |
+
+These ship as candidates. The in-game check per character is the usual one: off at idle; off
+after a taunt hit out; on after a completed taunt; held through normals; off when the buffed
+move is used; player 2 alone. If `[e+0x2E4]` is not Marie's own entity in `DustBunnyToss_ForReal`,
+her flag may stay set after the toss, and the check will show it.
+
+## Umbrella: Hunger and the Hungern shaders
+
+Requested together: a rule condition on Umbrella's Hunger, and a fix for palette
+overlays hiding the shaders the game itself puts on Hungern. Both are enabled; see below.
+
+**Archive leads.** Children `Hunger_Manager_Loop` and `Hungern_Stand_Idle_Satiated/Starving`;
+root moves `HungernRush_Ascend_Empty/Full/Overstuffed` and `j.HP_Overstuffed_Loop`. The
+names suggest at least empty (starving), full (satiated) and overstuffed states.
+The variable or flag that holds Hunger, and whether it lives on her own entity or on a
+helper, is unknown (**Hypothesis:** helper-owned, reached through a context pointer).
+
+**Replay leads (2026-12-10, recorded rounds, own entity).** During Hungern Rush
+(animations 209–217) var `0x36` went 1.5 → 0.5 → 1.5 and var `0x7A` 0 → −10 → 0 at
+each of four events; `0x6F`/`0x70`/`0x71` pulsed 0 → 4 → 0; flag 69 was set for a
+while after. Feeding Time only moved the generic super pulses (`0x47`, `0x48`, `0x86`).
+`0x36` is the strongest Hunger candidate but is unconfirmed: its 1.5 baseline and the
+drop could equally be a move state. The sampler scan starts at `0x30` to include it.
+
+**Live Training traces (2026-12-12, combined test DLL).** `0x36` is not Hunger: it
+sits at 1.5 and dips only during Hungern Rush and tag-in. Variable `0x68` on her own
+entity is a small integer 1–4 that holds for seconds, steps up on her feeding moves
+and drains one step every few seconds (match 4: 3,2,3,4,3,2,…,3,4,3,2,1,3,4). `0x65`
+moves in lockstep as a per-level parameter. No helper was reached through her context
+pointers. `0x68` is enabled as `umbrella/hunger`, states 1 (emptiest) to 4 (fullest), matching the four Hunger states the maintainer describes;
+the in-game names of the states are not matched yet.
+
+Native overlay records of Color 1 without an editor overlay: `umbrella_veins` on band 25
+(head `01-01-00-00`) and `umbrella_crack` on band 25 (head `00-01-3F-00`). On Color 2 the
+heads read `00-01-01-00` and `00-01-FF-3F`. **Hypothesis:** the game rewrites the record
+heads at run time to show the Hunger shader (byte 0 enables, bytes 2–3 intensity),
+which the editor's replacement vector does not contain. The maintainer confirmed in
+game that a Space palette overlay hides the Ravenous Veins.
+
+**Overlay capture (2026-12-12, Color 1 against Filia, Space palette applied mid-match).**
+The Hunger meter is `0x6A` (0–1000); state `0x68` is 4 near 0, 3 from about 223 to 777,
+2 from about 778 to 999 and 1 at the 1000 cap, at every one of 16 transitions. The live
+vector holds two records, veins then crack (heads `00-01-FF-FF`). The game sets byte 0
+to 1 on veins in state 2 and on crack in state 1, and 0 otherwise. When the editor's
+overlay was applied, the header moved to a new one-record vector (the Space record), the
+game wrote nothing further, and the orphaned native records never changed again: the
+game writes through the live vector only.
+
+**Fix.** `OverlayEditor::Apply` now keeps Umbrella's `umbrella_veins` and `umbrella_crack`
+native records at the front of the vector it installs, in their native order, with the
+enable bytes last written by the game, then adds the palette's own record. Removing the
+overlay carries the enable bytes back to the native records before restoring them.
+Two-texture overlays are unchanged: their substituted shader picks textures per band.
+Training (2026-12-12): the Hunger-state rule followed all four states, and veins and
+crack showed with a Space overlay applied. While either was enabled, its texture also
+covered the Space bands (single texture binding).
+
+**Bleed: known limitation.** A DLL-side fix was tried and removed. It identified
+Umbrella's draw with the two-texture marker procedure and substituted the two-texture
+shader only while the game enabled a Hunger record. In Training it never fixed the
+bleed: first identification never matched her draw (the test palette's Hunger rules
+recolor half her groups) and restarted every 7 s, and after matching was relaxed the
+Space bands still showed veins in states 1 and 2 (2026-12-12, Umbrella mirror match).
+The removed code is in this branch's history.
+**Two-texture probe on Umbrella (validation build, state 2, Space on bands 2/3/40).**
+All of her draws share one sprite, palette, feature and overlay texture, so Hungern is
+not a separate draw. Six lit draws per frame (shader `4f2d54bdda78e7fd`, c29 = 39/255,
+the veins tint); nine unlit trail draws (`f2ea7116985d8e29`). The timed preview (veins
+captured first, Space second on 2/3/40) replaced 2,117 draws and the maintainer saw
+veins on Hungern and Space on her body at the same time while Hunger stayed in state 2.
+A per-band two-texture draw can therefore show both; what failed was driving it
+automatically. Starting points for later work: identify the draw without staging
+marker vectors (e.g. by her feature texture, which was stable in the trace), handle
+mirror matches, and take the Hunger tint from c29 (39/255 for veins, not the record).
+
+**Code: why a palette overlay hides the Hungern shader.** A palette overlay is installed
+by `OverlayEditor::Apply`, which writes a new header over the palette number's native
+overlay vector (`[palette+0x14]+12*index`). The new vector holds only the editor's
+records, so every native record of that palette, including any Umbrella's palettes
+carry for Hungern, stops being read until the overlay is removed. The Chowder
+catalog's `umbrella_veins` (Ravenous Veins), `umbrella_crack` and `umbrellawater`
+come from Umbrella's palettes, which makes them the likely Hungern records.
+
+**Constraint on any fix.** The character draw binds one Chowder texture for all
+records (see MULTIPLE-OVERLAYS: two records on disjoint bands both showed the first
+record's texture). Simply keeping the native records next to the editor's would make
+the two textures compete for that binding while both are active. The fix depends on
+facts the runtime trace must supply first:
+
+1. How many native records Umbrella's palettes carry, their textures and bands, and
+   whether they are always present or change with Hunger.
+2. Whether the records carry a native condition (bytes `+84..+95` are zeroed by the
+   editor's record builder and are recorded raw for this reason).
+3. Whether Hungern's bands are separate from her own, so a palette overlay can keep
+   off them.
+
+Candidate fixes, chosen after the trace: (a) keep conditional native records and
+order them so the Hunger texture wins only while active; (b) keep the native records
+and refuse editor bands that overlap Hungern's; (c) if both textures must show at
+once, route the Hunger record through the existing two-texture draw substitution.
+
+**Trace procedure.** `scripts/read-character-resources.ps1 -Character Umbrella -Seconds 60`
+scans kind-1 variables `0x30`–`0xBF` on her entity and on every non-self context
+pointer, records each context's animation and flag words, and records her current
+palette's native overlay records. In Training, with no palette overlay applied:
+idle baseline; feed Hungern until full, then overstuffed; let Hunger drain to empty
+(starving); tag out and in; one run in each mirror direction. A second run with a
+palette overlay applied shows what the override removes. Running
+`scripts/investigate-foit-resources.py GAME OUT --all` alongside gives the variables
+`Hunger_Manager_Loop` writes, to cross-check the scan.

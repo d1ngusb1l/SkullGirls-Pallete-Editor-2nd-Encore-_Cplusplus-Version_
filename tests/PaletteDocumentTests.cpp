@@ -394,12 +394,12 @@ int main() {
             Reject([&]{Encode(outOfRange);},"Install super value outside its domain accepted.");
         }
         // Candidate flag states: single-value flags owned by their own fighter.
-        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"}}) {
+        for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"BlackDahlia","black-dahlia/empowered"},{"BigBand","bigband/taunt-blockbuster"},{"RoboFortune","robofortune/taunt-salvo"},{"Squigly","squigly/taunt-raging-dragon"},{"Cerebella","cerebella/taunt-cat"},{"Parasoul","parasoul/taunt-egret"},{"Eliza","eliza/taunt-buff"},{"Marie","marie/taunt-bunny"}}) {
             const auto state=FindCharacterResource(id);
             Require(state && state->encoding==ResourceEncoding::Flag && state->values.size()==1 && state->values[0].value==1,"Candidate state is not a single flag value.");
             auto active=multiple;active.character=character;active.transformations={resourceRule("state",id.c_str(),1,{{1,2}})};
             Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Candidate state did not round-trip.");
-            auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
+            auto wrongCharacter=Encode(active);wrongCharacter["character"]=character=="Squigly"?"Valentine":"Squigly";
             Reject([&]{Decode(wrongCharacter);},"Candidate state applied to another fighter.");
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
@@ -534,6 +534,13 @@ int main() {
             Require(!ResourceCountValue(next,invalid) && !ComputedResourceActive(next,1,invalid),"Invalid next-round sample reported a value.");
         Require(!ComputedResourceActive(next,1,654321) && ComputedResourceActive(next,1,6111111),"Empty cylinder kept a next round.");
         for(float invalid:{4.f,2.5f,-1.f})Require(!ResourceCountValue(vials,invalid),"Invalid vial count reported a value.");
+        const auto& hunger=*FindCharacterResource("umbrella/hunger");
+        Require(ResourceCountValue(hunger,1)==1 && ResourceCountValue(hunger,4)==4,"Hunger levels failed.");
+        for(float invalid:{0.f,5.f,2.5f,-1.f,std::numeric_limits<float>::quiet_NaN()})Require(!ResourceCountValue(hunger,invalid),"Invalid Hunger sample reported a value.");
+        Require(ResourceComparisons(hunger,3)[0].rhs==3 && ResourceComparisons(hunger,3)[1].rhs==4,"Hunger comparisons failed.");
+        auto umbrella=multiple;umbrella.character="Umbrella";umbrella.transformations={resourceRule("low","umbrella/hunger",1,{{1,2}}),resourceRule("high","umbrella/hunger",4,{{1,2}})};
+        Require(Encode(DecodePal(EncodePal(umbrella)))==Encode(umbrella),"Umbrella Hunger rules did not round-trip.");
+        umbrella.transformations[1].resourceValue=5;Reject([&]{Encode(umbrella);},"Out-of-range Hunger level accepted.");
         const auto& headless=*FindCharacterResource("ms-fortune/headless");
         Require(headless.encoding==ResourceEncoding::Count && ResourceCountValue(headless,1)==1 && ResourceCountValue(headless,0)==0 && !ResourceCountValue(headless,2),"Headless domain failed.");
         {
