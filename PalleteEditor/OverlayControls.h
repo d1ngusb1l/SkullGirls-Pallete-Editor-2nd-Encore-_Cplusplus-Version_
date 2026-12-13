@@ -71,7 +71,7 @@ inline void DrawDraftGroup(const Character& c,const std::set<int>& bands,std::st
 
 inline void DrawDraftOverlay(PaletteData::Overlay& assignment,const OverlayEditor::AppearanceContext& data,const char* label) {
     ImGui::PushID(label);
-    ImGui::SeparatorText(label);
+    SectionUi::Title(label);
     if(ImGui::BeginCombo("Texture",assignment.texture.c_str())) {
         for(const auto& [name,record]:OverlayEditor::templates)
             if(ImGui::Selectable(name.c_str(),assignment.texture==name))assignment.texture=name;
@@ -99,6 +99,7 @@ void Draw(Character& c,std::string& Status,bool busy,bool liveSecond,Apply apply
     auto data=OverlayEditor::AppearanceData(c);
     auto& draft=Draft(c);
     if(OverlayEditor::templates.empty())OverlayEditor::Catalog();
+    SectionUi::Title("Shared lighting");
     ImGui::Combo("Lighting",&draft.primary.lighting,"Original\0Unlit\0Lit\0");
     DrawDraftOverlay(draft.primary,data,"Primary overlay");
     if(draft.hasSecond) {
@@ -111,7 +112,8 @@ void Draw(Character& c,std::string& Status,bool busy,bool liveSecond,Apply apply
     } else if(ImGui::Button(liveSecond?"Add second texture":"Add second texture for DLL")) {
         draft.hasSecond=true;
     }
-    if(ImGui::BeginChild("Draft groups",ImVec2(0,180))) {
+    SectionUi::Title("Assign textures to groups");
+    if(ImGui::BeginChild("Draft groups",ImVec2(0,8*ImGui::GetFrameHeightWithSpacing()))) {
         for(const auto& group:data.groups) {
             if(!group.band || !group.count)continue;
             ImGui::PushID(group.band);
@@ -124,6 +126,8 @@ void Draw(Character& c,std::string& Status,bool busy,bool liveSecond,Apply apply
         }
     }
     ImGui::EndChild();
+    if(draft.primary.bands.empty() || (draft.hasSecond && draft.secondary.bands.empty()))
+        ImGui::TextWrapped("Assign at least one group to each overlay before applying.");
     ImGui::BeginDisabled(draft.primary.bands.empty() || (draft.hasSecond && draft.secondary.bands.empty()) || busy);
     if(ImGui::Button(!liveSecond && draft.hasSecond?"Preview primary and keep both":"Apply overlays"))try {
         auto document=OverlayEditor::CapturePalette(c);

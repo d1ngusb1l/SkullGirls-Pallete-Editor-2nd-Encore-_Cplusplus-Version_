@@ -29,14 +29,16 @@ inline void ApplyRainbow(const Character& c) {
 inline void DrawRainbow(const Character& c) {
     SectionUi::Section section("Rainbow"); if(!section) return;
     try {
-        ImGui::TextWrapped("Animated hue cycling for selected groups. Larger hue steps cycle faster; larger frame intervals cycle slower.");
+        SectionUi::Title("Cycle speed");
+        ImGui::TextWrapped("Increase the hue step to speed up the cycle or the frame interval to slow it down.");
         ImGui::SliderInt("Hue step",&rainbowSpeed,1,255);
         ImGui::SliderInt("Frame interval",&rainbowInterval,1,255);
         DWORD root=Word(base+0x85ea4c),actor=Word(root+0x5e8+4*c.ID),pal=Word(actor+0x328);
         DWORD begin=Word(pal+0x5c),end=Word(pal+0x60); int count=(end-begin)/4;
-        if(ImGui::Button("Select all rainbow groups")) { rainbowBands.clear(); for(int band=1;band<count && band<256;band++) rainbowBands.insert(band); }
-        ImGui::SameLine(); if(ImGui::Button("Clear rainbow selection")) rainbowBands.clear();
-        ImGui::BeginChild("Rainbow group selection",ImVec2(0,180),true);
+        SectionUi::Title("Groups");
+        if(ImGui::Button("Select all##rainbow")) { rainbowBands.clear(); for(int band=1;band<count && band<256;band++) rainbowBands.insert(band); }
+        ImGui::SameLine(); if(ImGui::Button("Clear##rainbow")) rainbowBands.clear();
+        ImGui::BeginChild("Rainbow group selection",ImVec2(0,8*ImGui::GetTextLineHeightWithSpacing()),true);
         int color=0; auto groups=GroupColorGroup::characterGroups.find(c.Char_Name);
         for(int band=0;band<count && band<256;band++) {
             int n=Read(begin+4*band,1)[0];
@@ -51,18 +53,13 @@ inline void DrawRainbow(const Character& c) {
         ImGui::EndChild();
         if(ImGui::Button("Apply rainbow")) ApplyRainbow(c);
         ImGui::SameLine(); if(ImGui::Button("Reset rainbow")) { Remove(RainbowAddress(c)); rainbowStatus="Original rainbow restored."; }
-        if(ImGui::Button("Save rainbow preset")) {
-            nlohmann::json j={{"version",1},{"character",c.Char_Name},{"bands",rainbowBands},{"speed",rainbowSpeed},{"interval",rainbowInterval}};
-            std::ofstream out("rainbow-preset.json"); out<<j.dump(2); if(!out) throw std::runtime_error("Could not save rainbow preset.");
-            rainbowStatus="Saved rainbow-preset.json beside the executable.";
-        }
-        ImGui::SameLine(); if(ImGui::Button("Load rainbow preset")) {
-            nlohmann::json j; std::ifstream in("rainbow-preset.json"); in>>j;
+        static PresetJob preset;
+        preset.Draw("rainbow",rainbowStatus,[&] { return nlohmann::json{{"version",1},{"character",c.Char_Name},{"bands",rainbowBands},{"speed",rainbowSpeed},{"interval",rainbowInterval}}; },[&](const nlohmann::json& j) {
             if(j.at("version")!=1 || j.at("character")!=c.Char_Name) throw std::runtime_error("Preset version or character does not match.");
             auto bands=j.at("bands").get<std::set<int>>(); for(int band:bands) if(band<1 || band>=count || band>255) throw std::runtime_error("Preset has an invalid group.");
             int speed=j.at("speed"),interval=j.at("interval"); if(speed<1||speed>255||interval<1||interval>255) throw std::runtime_error("Preset timing out of range.");
             rainbowBands=bands; rainbowSpeed=speed; rainbowInterval=interval; rainbowStatus="Preset loaded. Click Apply rainbow to preview.";
-        }
+        });
     } catch(const std::exception& e) { rainbowStatus=e.what(); }
     ImGui::TextWrapped("%s",rainbowStatus.c_str());
 }

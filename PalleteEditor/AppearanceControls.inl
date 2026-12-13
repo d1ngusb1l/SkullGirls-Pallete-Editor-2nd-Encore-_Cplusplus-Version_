@@ -119,15 +119,17 @@ inline void DrawAppearance(Character& c) {
     SectionUi::Section section("Opacity and color links"); if(!section) return;
     try {
         auto data=AppearanceData(c);
-        ImGui::TextWrapped("Opacity changes group fill; black ink lines and shadows can remain visible. Color links borrow another group's ramp without changing its RGB colors.");
+        SectionUi::Title("Group fill");
+        ImGui::TextWrapped("Ink lines and shadows may stay visible even with no fill.");
         if(ImGui::Button("Opaque")) opacityAlpha=255;
         ImGui::SameLine(); if(ImGui::Button("Half opacity")) opacityAlpha=128;
         ImGui::SameLine(); if(ImGui::Button("Quarter opacity")) opacityAlpha=64;
         ImGui::SameLine(); if(ImGui::Button("No fill")) opacityAlpha=0;
         ImGui::SliderInt("Fill opacity",&opacityAlpha,0,255);
-        if(ImGui::Button("Select all opacity groups")) { opacityBands.clear(); for(auto& group:data.groups) if(group.band && group.count) opacityBands.insert(group.band); }
-        ImGui::SameLine(); if(ImGui::Button("Clear opacity selection")) opacityBands.clear();
-        ImGui::BeginChild("Opacity group selection",ImVec2(0,160),true);
+        SectionUi::Title("Groups");
+        if(ImGui::Button("Select all##opacity")) { opacityBands.clear(); for(auto& group:data.groups) if(group.band && group.count) opacityBands.insert(group.band); }
+        ImGui::SameLine(); if(ImGui::Button("Clear##opacity")) opacityBands.clear();
+        ImGui::BeginChild("Opacity group selection",ImVec2(0,8*ImGui::GetTextLineHeightWithSpacing()),true);
         for(auto& group:data.groups) if(group.band && group.count) {
             bool enabled=opacityBands.count(group.band)!=0;
             if(ImGui::Checkbox((group.label+"##opacity"+std::to_string(group.band)).c_str(),&enabled)) {
@@ -136,8 +138,8 @@ inline void DrawAppearance(Character& c) {
         }
         ImGui::EndChild();
         if(ImGui::Button("Apply opacity")) { ApplyOpacity(c); SyncAppearanceColors(c); }
-        ImGui::SameLine(); if(ImGui::Button("Reset opacity for this palette")) { ResetOpacity(c); SyncAppearanceColors(c); }
-        ImGui::Separator();
+        ImGui::SameLine(); if(ImGui::Button("Reset opacity")) { ResetOpacity(c); SyncAppearanceColors(c); }
+        SectionUi::Title("Always-on color links");
         ImGui::TextWrapped("Always-on color links replace native rules for each chosen source group. Sampling is one step: A -> B uses B's own colors, even if B -> C also exists. Rainbow and overlay masks follow the destination band.");
         AppearanceGroupCombo("Copy colors from",linkDestination,data);
         AppearanceGroupCombo("Apply colors to",linkSource,data);
@@ -161,13 +163,10 @@ inline void DrawAppearance(Character& c) {
         }
         if(ImGui::Button("Apply color links")) ApplyColorLinks(c);
         ImGui::SameLine(); if(ImGui::Button("Reset color links")) { ResetColorLinks(c); }
-        if(ImGui::Button("Save appearance preset")) {
-            std::ofstream out("appearance-preset.json"); out<<AppearancePreset(c).dump(2);
-            if(!out) throw std::runtime_error("Could not save appearance preset."); appearanceStatus="Saved appearance-preset.json beside the executable.";
-        }
-        ImGui::SameLine(); if(ImGui::Button("Load appearance preset")) {
-            nlohmann::json j; std::ifstream in("appearance-preset.json"); in>>j; LoadAppearancePreset(c,j);
-        }
+        static PresetJob preset;
+        preset.Draw("appearance",appearanceStatus,[&] { return AppearancePreset(c); },[&](const nlohmann::json& j) {
+            LoadAppearancePreset(c,j);
+        });
     } catch(const std::exception& e) { appearanceStatus=e.what(); }
     ImGui::TextWrapped("%s",appearanceStatus.c_str());
 }

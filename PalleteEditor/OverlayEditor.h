@@ -31,6 +31,7 @@
 #include "Data/MiscConditions.h"
 #include "Data/RuleEditorModel.h"
 #include "SectionHeader.h"
+#include "Data/AtomicFile.h"
 
 // Phase 1 overlay prototype. Native layouts are guarded to the researched build.
 namespace OverlayEditor {
@@ -230,6 +231,7 @@ inline DWORD Allocate(size_t count) {
 inline void Catalog() {
     templates.clear(); DWORD root=Word(base+0x85ea4c);
     BundledOverlayTemplates();
+#ifndef SGPE_DLL_HOST
     // Fixed-build preset metadata contains inline names and stable resource keys;
     // all container pointers are replaced before attaching a new record.
     try {
@@ -239,6 +241,7 @@ inline void Catalog() {
             if(record.size()==120) templates.emplace(item.key(),record);
         }
     } catch(...) {}
+#endif
     for(int slot=0;slot<6;slot++) {
         DWORD actor=Word(root+0x5e8+4*slot); if(!actor) continue;
         DWORD pal=Word(actor+0x328), count=Word(pal), outer=Word(pal+0x14);
@@ -321,6 +324,7 @@ inline void Apply(const Character& c,const PaletteData::Overlay* secondary=nullp
         {"texture",secondary->texture},{"bands",secondary->bands},{"lighting",secondary->lighting},{"tintBand",secondary->tintBand}};
     Refresh(); status="Overlay applied. Reset restores the original overlay.";
 }
+#include "PresetJob.inl"
 #include "RainbowControls.inl"
 #include "AppearanceControls.inl"
 #include "TransformationControls.inl"

@@ -26,6 +26,24 @@ struct Character {
 struct GroupColorGroup {
     inline static const auto& characterGroups=GroupColorManager::GetInstance().GetAllGroups();
 };
+namespace PaletteJobs {
+template<class Task> DWORD WINAPI RunFileTask(void* data) {
+    std::unique_ptr<Task> task(static_cast<Task*>(data));
+    (*task)();
+    return 0;
+}
+template<class F> auto FileWork(F fn) {
+    using Task=std::packaged_task<decltype(fn())()>;
+    auto task=std::make_unique<Task>(std::move(fn));
+    auto result=task->get_future();
+    auto* work=task.release();
+    if(!QueueUserWorkItem(RunFileTask<Task>,work,WT_EXECUTEDEFAULT)) {
+        delete work;
+        throw std::runtime_error("Could not schedule palette file operation.");
+    }
+    return result;
+}
+}
 #define SGPE_DLL_HOST
 #include "../../PalleteEditor/OverlayEditor.h"
 #include "../../PalleteEditor/Data/AtomicFile.h"
@@ -55,22 +73,7 @@ ULONGLONG nextCheck=0;
 // A packaged task avoids std::async's blocking future destructor when a match ends.
 // Only render-thread continuations touch actors, UI, or live bindings.
 namespace Companion=TextureCompanion;
-template<class Task> DWORD WINAPI RunFileTask(void* data) {
-    std::unique_ptr<Task> task(static_cast<Task*>(data));
-    (*task)();
-    return 0;
-}
-template<class F> auto FileWork(F fn) {
-    using Task=std::packaged_task<decltype(fn())()>;
-    auto task=std::make_unique<Task>(std::move(fn));
-    auto result=task->get_future();
-    auto* work=task.release();
-    if(!QueueUserWorkItem(RunFileTask<Task>,work,WT_EXECUTEDEFAULT)) {
-        delete work;
-        throw std::runtime_error("Could not schedule palette file operation.");
-    }
-    return result;
-}
+using PaletteJobs::FileWork;
 template<class T> bool Ready(std::future<T>& job) {
     return job.valid() && job.wait_for(std::chrono::seconds(0))==std::future_status::ready;
 }
@@ -811,6 +814,7 @@ void DrawSuperShadow(const Character& c) {
     static const char* names[]={"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
         "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"};
     const char* preview=draft.texture.empty()?"None (hue only)":draft.texture.c_str();
+    SectionUi::Title("Texture and tint");
     if(ImGui::BeginCombo("Trail texture",preview)) {
         if(ImGui::Selectable("None (hue only)",draft.texture.empty())){draft.texture.clear();draft.tintBand=0;}
         for(auto* name:names)if(ImGui::Selectable(name,draft.texture==name))draft.texture=name;
@@ -826,6 +830,7 @@ void DrawSuperShadow(const Character& c) {
         if(ImGui::IsItemHovered())ImGui::SetTooltip("Each row spans part of the Shadow 1 to Shadow 2 range. Try rows until the texture covers both colors.");
     }
     ImGui::EndDisabled();
+    SectionUi::Title("Trail color");
     ImGui::SliderInt("Hue shift",&draft.hueDegrees,0,359,"%d deg");
     if(ImGui::Button("Rainbow trail preset")) {
         draft=PaletteData::SuperShadow{"",1,0,0,120,true};
@@ -895,6 +900,7 @@ void DrawLineEffects(const Character& c) {
     };
     std::string preview=OverlayEditor::AppliedLineEffects(c)?"Always (base effect) *":"Always (base effect)";
     for(const auto& rule:rules)if(rule.id==target)preview=ruleLabel(rule);
+    SectionUi::Title("When");
     if(ImGui::BeginCombo("Applies",preview.substr(0,preview.find("##")).c_str())) {
         if(ImGui::Selectable(OverlayEditor::AppliedLineEffects(c)?"Always (base effect) *##base":"Always (base effect)##base",target.empty()))target.clear();
         for(const auto& rule:rules)if(ImGui::Selectable(ruleLabel(rule).c_str(),rule.id==target))target=rule.id;
@@ -905,6 +911,7 @@ void DrawLineEffects(const Character& c) {
     if(rules.empty())ImGui::TextDisabled("Add transformation rules to link line effects to triggers.");
     static const char* names[]={"BlueSpace","bunny_fishnet","Fire","Fire_large","krainbow","Space","Space_large",
         "umbrellawater","umbrella_crack","umbrella_veins","Water","Water_large"};
+    SectionUi::Title("Line color");
     if(ImGui::BeginCombo("Line texture",draft.texture.empty()?"None":draft.texture.c_str())) {
         if(ImGui::Selectable("None",draft.texture.empty())){draft.texture.clear();draft.textureStrength=0;}
         for(auto* name:names)if(ImGui::Selectable(name,draft.texture==name)) {
@@ -919,6 +926,7 @@ void DrawLineEffects(const Character& c) {
     ImGui::SliderInt("Rainbow spread",&draft.rainbowSpread,0,200);
     if(ImGui::IsItemHovered())ImGui::SetTooltip("How quickly the hue changes across the fighter. 0 colors all lines the same.");
     ImGui::EndDisabled();
+    SectionUi::Title("Opacity and pulse");
     ImGui::SliderInt("Line opacity",&draft.opacity,0,100,"%d%%");
     if(ImGui::IsItemHovered())ImGui::SetTooltip("100% is the game's normal lines. 0% removes lines and the outline.");
     ImGui::SliderInt("Pulse",&draft.pulse,0,100,"%d%%");
@@ -1005,9 +1013,10 @@ void DrawCustomTextures(const Character& c) {
     }
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Turning this off clears active choices and unloads images. Saved companions are preserved.");
     if(!enabled)return;
+    SectionUi::Title("Image folder");
     const auto folder=LocalTextureFiles::Utf8(LocalTextures::Folder());
     ImGui::TextWrapped("Folder: %s",folder.c_str());
-    ImGui::TextDisabled("PNG, or DDS saved as DXT5. Sides must be powers of two up to 2048 (such as 512 x 512). Up to 16 MB.");
+    ImGui::TextWrapped("PNG, or DDS saved as DXT5. Sides must be powers of two up to 2048 (such as 512 x 512). Up to 16 MB.");
     const auto& catalog=LocalTextures::Available();
     ImGui::BeginDisabled(catalog.scanning);
     if(ImGui::Button("Rescan folder"))LocalTextures::Rescan();
@@ -1017,8 +1026,8 @@ void DrawCustomTextures(const Character& c) {
     if(catalog.scanning)ImGui::TextDisabled("Reading the folder...");
     else if(!catalog.error.empty())ImGui::TextWrapped("%s",catalog.error.c_str());
     else if(catalog.names.empty())ImGui::TextDisabled("No usable images in the folder yet. Add some, then click Rescan folder.");
-    for(const auto& [file,reason]:catalog.skipped)ImGui::TextDisabled("Skipped %s: %s",file.c_str(),reason.c_str());
-    ImGui::Separator();
+    for(const auto& [file,reason]:catalog.skipped)ImGui::TextWrapped("Skipped %s: %s",file.c_str(),reason.c_str());
+    SectionUi::Title("Replace textures");
     ImGui::Text("%s, palette %d",c.Char_Name.c_str(),c.Current_Pallete_Num+1);
     const auto applied=OverlayEditor::CapturePalette(c);
     DrawCustomTextureChoice(c,LocalTextures::Target::Primary,"Primary overlay",applied.overlay?applied.overlay->texture:"",
