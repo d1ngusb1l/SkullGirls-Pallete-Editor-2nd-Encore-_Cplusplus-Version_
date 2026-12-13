@@ -1,5 +1,4 @@
 inline TransformSettings transformDraft;
-inline int transformSource=1,transformDestination=2;
 inline std::string transformStatus;
 inline void SelectTransformationPalette(const Character& c) {
     transformDraft=TransformSettings{};
@@ -29,65 +28,6 @@ inline TransformSettings ReadTransformationPreset(const Character& c,const nlohm
         throw std::runtime_error("Automatic trigger does not match this character and palette.");
     ValidateTransformation(c,AppearanceData(c),settings); return settings;
 }
-// One staged collection per current target; no writes until Apply rules.
-inline std::vector<TransformSettings> ruleDraft,ruleObserved;
-inline DWORD ruleActor=0,rulePalette=0;
-inline int rulePaletteNumber=-1,ruleIndex=0;
-inline unsigned long long ruleDraftGeneration=0;
-inline int ruleTriggerCategory=0;
-inline std::string ruleTriggerSelectionKey;
-inline char ruleMoveFilter[97]{};
-inline int ruleMoveCategory=0;
-inline const char* ruleMoveCategories[]={"All moves","Normal","Special","Super","Throw","Attack"};
-// Adds one condition for this character. dllOnly lists what a toggle can start or stop on.
-inline bool ConditionPicker(const Character& c,bool dllOnly,PaletteData::Condition& picked) {
-    bool chosen=false;
-    if(ImGui::BeginCombo("##add","Add condition")) {
-        auto offer=[&](const std::string& label,const PaletteData::Condition& condition,bool disabled) {
-            ImGui::BeginDisabled(disabled);
-            if(ImGui::Selectable(label.c_str())){picked=condition;chosen=true;}
-            ImGui::EndDisabled();
-        };
-        if(!dllOnly)for(const auto& entry:nativeTriggers)offer(std::string("Tag: ")+entry.label,PaletteData::TagCondition(entry.tag),false);
-        if(c.Char_Name=="Beowulf")for(int level=0;level<4;++level)offer("Hype level "+std::to_string(level),PaletteData::HypeCondition(level),false);
-        for(const auto& resource:PaletteData::CharacterResources())if(c.Char_Name==resource.character)
-            for(const auto& entry:resource.values)offer(std::string(resource.label)+": "+entry.label,PaletteData::ResourceCondition(resource.id,entry.value),resource.encoding==PaletteData::ResourceEncoding::ComputedDigit && !ContextSupported());
-        for(const auto& move:PaletteData::CharacterMoves())if(move.character==c.Char_Name && !(dllOnly && move.contextual))
-            offer("Move: "+move.label,PaletteData::MoveCondition(move.id),move.contextual && !ContextSupported());
-        ImGui::EndCombo();
-    }
-    return chosen;
-}
-inline void ConditionList(const char* id,const Character& c,bool dllOnly,std::vector<PaletteData::Condition>& list) {
-    ImGui::PushID(id);int erase=-1;
-    for(int i=0;i<(int)list.size();++i) {
-        ImGui::PushID(i);ImGui::BulletText("%s",PaletteData::ConditionLabel(list[i]).c_str());ImGui::SameLine();
-        if(ImGui::SmallButton("Remove"))erase=i;ImGui::PopID();
-    }
-    if(erase>=0)list.erase(list.begin()+erase);
-    PaletteData::Condition picked;
-    if(list.size()<PaletteData::MaxRuleConditions && ConditionPicker(c,dllOnly,picked) && std::find(list.begin(),list.end(),picked)==list.end())list.push_back(picked);
-    ImGui::PopID();
-}
-// Collapsed by default so the rule editor keeps its current layout.
-inline void DrawRuleConditions(const Character& c,TransformSettings& rule) {
-    if(!ImGui::TreeNode("Combined and toggle conditions"))return;
-    ImGui::TextWrapped("Also require (all must hold at the same time as the trigger):");
-    ConditionList("also",c,false,rule.conditions);
-    bool toggle=rule.toggle.has_value();
-    ImGui::BeginDisabled(!toggle && !ContextSupported());
-    if(ImGui::Checkbox("Toggle: turn on at start, stay on until stop",&toggle)){if(toggle)rule.toggle=PaletteData::Toggle{};else rule.toggle.reset();}
-    ImGui::EndDisabled();
-    if(!ContextSupported())ImGui::TextDisabled("Toggles need the in-game (DLL) editor.");
-    if(rule.toggle) {
-        ImGui::TextUnformatted("Start when all of these hold:");ConditionList("start",c,true,rule.toggle->start);
-        ImGui::TextUnformatted("Stop when all of these hold (stop wins):");ConditionList("stop",c,true,rule.toggle->stop);
-        ImGui::TextWrapped("Tags cannot start or stop a toggle yet. Add a tag above to show the toggled colors only during it.");
-    }
-    if(Combined(rule))rule.mode=TransformMode::Automatic;
-    ImGui::TreePop();
-}
-inline PaletteData::StatCondition ruleStatDraft{"hp","self","<=",30};
 inline float ruleFillTint[3]{1.0f,0.3f,0.3f};
 // Palette colors are 0xAARRGGBB; fills keep each color's alpha.
 inline void ColorToFloats(uint32_t value,float out[3]){out[0]=((value>>16)&255)/255.0f;out[1]=((value>>8)&255)/255.0f;out[2]=(value&255)/255.0f;}
@@ -111,7 +51,7 @@ inline std::vector<uint32_t> RecolorFromOne(const std::vector<uint32_t>& colors,
     return result;
 }
 // The rule's "Set colors" groups: each shows its own colors while the rule is active.
-inline void DrawFillStudio(const std::string& label,std::vector<uint32_t>& colors) {
+inline void DrawFillStudio(const std::string& label,std::vector<uint32_t>& colors,const std::vector<uint32_t>& current) {
     if(colors.empty())return;
     struct Session {
         std::vector<uint32_t> source;
@@ -127,7 +67,7 @@ inline void DrawFillStudio(const std::string& label,std::vector<uint32_t>& color
         void Bake() {source=Preview();hue=sat=value=0;effect=0;}
     };
     static Session edit;
-    if(ImGui::Button("Color Studio")) {
+    if(ImGui::SmallButton("Edit...")) {
         edit=Session{colors};
         ImGui::OpenPopup("Fill studio");
     }
@@ -160,6 +100,10 @@ inline void DrawFillStudio(const std::string& label,std::vector<uint32_t>& color
     ImGui::SliderFloat("Brightness",&edit.value,-1,1);
     ImGui::Combo("Effects",&edit.effect,"None\0Desaturate\0Invert RGB\0Complementary hue\0");
     ImGui::PopItemWidth();
+    ImGui::ColorEdit3("##tint",ruleFillTint,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel);ImGui::SameLine();
+    if(ImGui::Button("Recolor from this color")){edit.source=RecolorFromOne(edit.Preview(),ruleFillTint);edit.hue=edit.sat=edit.value=0;edit.effect=0;}
+    ImGui::SetItemTooltip("Uses this color's hue and saturation and keeps each color's brightness.");
+    ImGui::SameLine();if(ImGui::Button("Start from current colors") && !current.empty())edit=Session{current};
     if(ImGui::Button("Stage colors")){colors=edit.Preview();ImGui::CloseCurrentPopup();}
     ImGui::SameLine();if(ImGui::Button("Reset"))edit=Session{colors};
     ImGui::SameLine();if(ImGui::Button("Cancel"))ImGui::CloseCurrentPopup();
@@ -167,39 +111,6 @@ inline void DrawFillStudio(const std::string& label,std::vector<uint32_t>& color
     ImGui::EndPopup();
 }
 inline void CommitRuleDraft(const Character& c,const AppearanceContext& data,const ColorAssignment& assignment);
-inline void DrawRuleFills(TransformSettings& rule,const AppearanceContext& data) {
-    if(!kPaintsColorFills)ImGui::TextDisabled("Set colors are saved with the palette. They show in game with the DLL editor only.");
-    int erase=-1;
-    for(auto& [band,colors]:rule.fills) {
-        ImGui::PushID(band+1000);
-        const std::string label=band<(int)data.groups.size()?data.groups[band].label:"Band "+std::to_string(band);
-        ImGui::Text("%s: set colors",label.c_str());ImGui::SameLine();
-        if(ImGui::SmallButton("Remove set colors"))erase=band;
-        for(size_t i=0;i<colors.size();++i) {
-            if(i%8)ImGui::SameLine();
-            float rgb[3];ColorToFloats(colors[i],rgb);
-            if(ImGui::ColorEdit3(("##fill"+std::to_string(i)).c_str(),rgb,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel))colors[i]=FloatsToColor(rgb,colors[i]);
-        }
-        ImGui::PushID(rule.id.c_str());
-        ImGui::PushID((int)ruleActor);ImGui::PushID((int)rulePalette);ImGui::PushID(rulePaletteNumber);
-        ImGui::PushID((int)ruleDraftGeneration);
-        DrawFillStudio(label,colors);
-        ImGui::SameLine();
-        int shader=rule.fillShaders.count(band)?rule.fillShaders.at(band):0;
-        ImGui::SetNextItemWidth(130);
-        if(ImGui::Combo("Shader",&shader,"Off\0Primary\0Secondary\0")) {
-            if(shader)rule.fillShaders[band]=shader;else rule.fillShaders.erase(band);
-        }
-        if(shader)ImGui::TextDisabled("Uses the applied %s texture while this rule is active.",shader==1?"primary":"secondary");
-        ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();
-        ImGui::ColorEdit3("##tint",ruleFillTint,ImGuiColorEditFlags_NoInputs|ImGuiColorEditFlags_NoLabel);ImGui::SameLine();
-        if(ImGui::Button("Recolor from this color"))colors=RecolorFromOne(colors,ruleFillTint);
-        if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted("Uses this color's hue and saturation and keeps each color's brightness.");ImGui::EndTooltip();}
-        ImGui::SameLine();if(ImGui::Button("Reset to current colors"))colors=GroupColors(data,band);
-        ImGui::PopID();
-    }
-    if(erase!=-1){rule.fills.erase(erase);rule.fillShaders.erase(erase);}
-}
 // Numeric battle-stat condition: stat, whose, comparison and number. Returns true when edited.
 inline bool DrawStatConditionEditor(PaletteData::StatCondition& draft) {
     bool changed=false;
@@ -230,169 +141,392 @@ inline bool DrawStatConditionEditor(PaletteData::StatCondition& draft) {
     try{PaletteData::ValidateStatCondition(draft);}catch(const std::exception& e){ImGui::TextDisabled("%s",e.what());}
     return changed;
 }
+// Rule editor: a list of rules, then the selected rule as "When" (conditions) and "Then"
+// (what changes). Mouse-first: nothing here reads keys or moves keyboard focus, because
+// players keep the keyboard for the game while the in-game editor is open.
+// One staged collection per current target; no writes until Apply rules.
+inline std::vector<TransformSettings> ruleDraft,ruleObserved;
+inline DWORD ruleActor=0,rulePalette=0;
+inline int rulePaletteNumber=-1,ruleIndex=0;
+inline unsigned long long ruleDraftGeneration=0;
+inline bool ruleShowAll=false;
+inline std::string ruleNotice; // why the last pick did not apply
+inline char rulePickerQuery[64]{};
+inline int rulePickerCategory=0;
+inline const char* ruleMoveCategories[]={"All","Normal","Special","Super","Throw","Attack"};
+// Which chip list the open picker edits, and which chip it replaces (-1 adds, -2 primary).
+enum class PickList {When,Start,Stop};
+inline PickList rulePickList=PickList::When;
+inline int rulePickIndex=-1;
+inline ImGuiID rulePickerId=0; // taken where the picker is drawn, so chips can open it from inside their own ID scope
+constexpr int kAddChip=-1000;
+inline const std::vector<RuleEditor::TagName>& RuleTags() {
+    static const auto tags=[]{std::vector<RuleEditor::TagName> out;for(const auto& entry:nativeTriggers)out.push_back({entry.tag,entry.label});return out;}();
+    return tags;
+}
+inline std::string GroupLabel(const AppearanceContext& data,int band) {
+    return band>=0 && band<(int)data.groups.size() && !data.groups[band].label.empty()?data.groups[band].label:"Group "+std::to_string(band);
+}
+inline void RuleHelp(const char* text) {
+    ImGui::SameLine();ImGui::TextDisabled("(?)");
+    if(ImGui::BeginItemTooltip()){ImGui::PushTextWrapPos(ImGui::GetFontSize()*28);ImGui::TextUnformatted(text);ImGui::PopTextWrapPos();ImGui::EndTooltip();}
+}
+inline void WrappedTooltip(const std::string& text) {
+    if(text.empty() || !ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip|ImGuiHoveredFlags_AllowWhenDisabled))return;
+    ImGui::BeginTooltip();ImGui::PushTextWrapPos(ImGui::GetFontSize()*28);ImGui::TextUnformatted(text.c_str());ImGui::PopTextWrapPos();ImGui::EndTooltip();
+}
+// Keeps a row of buttons inside the available width, wrapping when the next one won't fit.
+struct FlowRow {
+    float right;bool first=true;
+    FlowRow():right(ImGui::GetCursorScreenPos().x+ImGui::GetContentRegionAvail().x){}
+    void Next(float width) {
+        if(!first && ImGui::GetItemRectMax().x+ImGui::GetStyle().ItemSpacing.x+width<=right)ImGui::SameLine();
+        first=false;
+    }
+};
+inline float ButtonWidth(const std::string& label) {return ImGui::CalcTextSize(label.c_str(),nullptr,true).x+2*ImGui::GetStyle().FramePadding.x;}
+inline void OpenConditionPicker(PickList list,int index) {
+    rulePickList=list;rulePickIndex=index;rulePickerQuery[0]=0;rulePickerCategory=0;
+    ImGui::OpenPopup(rulePickerId);
+}
+// Live value and notes for one condition, shown when hovering its chip.
+inline std::string ConditionNote(const Character& c,const AppearanceContext& data,const PaletteData::Condition& condition) {
+    if(!condition.tag.empty())return "Follows the game's own animation tags. Check it on your fighter.";
+    if(condition.hypeLevel>=0)return "Completed Hype amount only. Fractional progress stays in the lower level.\nNow: "+ReadHypeProvider(c,data).message;
+    if(const auto misc=PaletteData::FindMiscMoveCondition(condition.moveId))return misc->note;
+    if(const auto move=PaletteData::FindCharacterMove(condition.moveId)) {
+        if(move->contextual)return moveContextHooks.status?moveContextHooks.status(c.ID):RuleEditor::kInGameOnly;
+        return "Active during this move's animations.";
+    }
+    if(const auto resource=PaletteData::FindCharacterResource(condition.resourceId))return std::string(resource->note)+"\nNow: "+ReadResourceProvider(c,data,resource->id).message;
+    return {};
+}
+// Draws the picker if open. Returns the option clicked, if any.
+inline std::optional<RuleEditor::Option> DrawConditionPicker(const Character& c) {
+    std::optional<RuleEditor::Option> picked;
+    if(!ImGui::BeginPopup("Choose condition"))return picked;
+    const auto slot=rulePickList==PickList::When?RuleEditor::Slot::When:rulePickList==PickList::Start?RuleEditor::Slot::ToggleStart:RuleEditor::Slot::ToggleStop;
+    const auto options=RuleEditor::Catalog(c.Char_Name,RuleTags(),ContextSupported(),slot);
+    ImGui::TextUnformatted(slot==RuleEditor::Slot::When?"Choose a condition":slot==RuleEditor::Slot::ToggleStart?"Turn on when":"Turn off when");
+    ImGui::SetNextItemWidth(360);
+    ImGui::InputTextWithHint("##search","Click here to search",rulePickerQuery,sizeof(rulePickerQuery));
+    const bool hasMoves=std::any_of(options.begin(),options.end(),[](const auto& o){return o.section=="Moves";});
+    if(hasMoves) {
+        ImGui::TextDisabled("Moves:");
+        for(int i=0;i<6;++i){ImGui::SameLine();ImGui::RadioButton(ruleMoveCategories[i],&rulePickerCategory,i);}
+    }
+    const std::string category=rulePickerCategory?ruleMoveCategories[rulePickerCategory]:"";
+    if(ImGui::BeginChild("##options",ImVec2(360,300),ImGuiChildFlags_Borders)) {
+        std::string section;bool any=false;
+        for(const auto& option:options) {
+            if(!RuleEditor::Matches(option,rulePickerQuery,category))continue;
+            if(option.section!=section){section=option.section;ImGui::SeparatorText(section.c_str());}
+            any=true;
+            ImGui::BeginDisabled(option.disabled);
+            const std::string label=option.label+(option.disabled?"  (in-game only)":"")+"##"+option.section+option.label;
+            if(ImGui::Selectable(label.c_str()))picked=option;
+            ImGui::EndDisabled();
+            if(option.disabled)WrappedTooltip(option.reason);
+        }
+        if(!any)ImGui::TextDisabled("Nothing matches. Clear the search or pick another move type.");
+    }
+    ImGui::EndChild();
+    if(ImGui::Button("Close"))ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return picked;
+}
+// One editable chip list for toggle start/stop. At least one condition stays in each list.
+inline void DrawToggleList(const Character& c,const AppearanceContext& data,PickList which,std::vector<PaletteData::Condition>& list) {
+    ImGui::PushID((int)which);
+    FlowRow row;int erase=-1;
+    for(int i=0;i<(int)list.size();++i) {
+        ImGui::PushID(i);
+        const auto label=RuleEditor::ConditionText(list[i],RuleTags());
+        row.Next(ButtonWidth(label)+(list.size()>1?ButtonWidth("x")+4:0));
+        if(ImGui::Button(label.c_str()))OpenConditionPicker(which,i);
+        if(ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))WrappedTooltip(ConditionNote(c,data,list[i])+"\nClick to change.");
+        if(list.size()>1){ImGui::SameLine(0,4);if(ImGui::SmallButton("x"))erase=i;ImGui::SetItemTooltip("Remove");}
+        ImGui::PopID();
+    }
+    if(erase>=0)list.erase(list.begin()+erase);
+    if(list.size()<PaletteData::MaxRuleConditions) {
+        const char* add=list.empty()?"+ Add condition":"+ and...";
+        row.Next(ButtonWidth(add));
+        if(ImGui::Button(add))OpenConditionPicker(which,kAddChip);
+    }
+    ImGui::PopID();
+}
+inline void DrawWhenRow(const Character& c,const AppearanceContext& data,TransformSettings& rule) {
+    FlowRow row;int erase=-2;
+    const auto chips=RuleEditor::WhenChips(rule,RuleTags());
+    for(const auto& chip:chips) {
+        ImGui::PushID(chip.index);
+        const bool removable=RuleEditor::CanRemoveChip(rule,chip);
+        row.Next(ButtonWidth(chip.label)+(removable?ButtonWidth("x")+4:0));
+        if(ImGui::Button(chip.label.c_str())) {
+            if(chip.stat)ImGui::OpenPopup("Edit stat");
+            else OpenConditionPicker(PickList::When,chip.index<0?-2:chip.index);
+        }
+        std::string note;
+        if(!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)){}
+        else if(chip.legacy)note="The trigger this character used before rules existed. Click to pick a condition instead.";
+        else if(chip.stat && rule.stat) {
+            const auto stat=PaletteData::FindBattleStat(rule.stat->stat);
+            note=std::string(stat?stat->note:"")+"\nNow: "+ReadStatProvider(c,data,*rule.stat).message+"\nClick to change the comparison.";
+        } else {
+            const auto condition=chip.index<0?RuleEditor::PrimaryAsCondition(rule):std::optional<PaletteData::Condition>(rule.conditions[chip.index]);
+            if(condition)note=ConditionNote(c,data,*condition)+"\nClick to change.";
+        }
+        WrappedTooltip(note);
+        if(chip.stat && ImGui::BeginPopup("Edit stat")) {
+            auto edited=*rule.stat;if(DrawStatConditionEditor(edited))rule.stat=edited;
+            ImGui::TextWrapped("%s",ReadStatProvider(c,data,*rule.stat).message.c_str());
+            bool replace=ImGui::Button("Use a different condition");ImGui::SameLine();
+            if(ImGui::Button("Done") || replace)ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            if(replace)OpenConditionPicker(PickList::When,-2);
+        }
+        if(removable){ImGui::SameLine(0,4);if(ImGui::SmallButton("x"))erase=chip.index;ImGui::SetItemTooltip("Remove this condition");}
+        ImGui::PopID();
+        if(chip.index<0 && chips.size()>1){ImGui::SameLine();ImGui::TextDisabled("and");}
+    }
+    if(erase!=-2){RuleEditor::RemoveChip(rule,erase);ruleNotice.clear();}
+    const bool legacy=RuleEditor::LegacyTrigger(rule);
+    if(!legacy && RuleEditor::ChipCount(rule)<(int)PaletteData::MaxRuleConditions+1) {
+        const char* add=chips.empty()?"+ Add condition":"+ and...";
+        row.Next(ButtonWidth(add));
+        if(ImGui::Button(add))OpenConditionPicker(PickList::When,kAddChip);
+        if(!chips.empty())ImGui::SetItemTooltip("Add a condition that must also hold.");
+    }
+}
+// Applies a picker choice to the chip list it was opened for.
+inline void ApplyPick(TransformSettings& rule,const RuleEditor::Option& option) {
+    std::string error;
+    if(rulePickList==PickList::When) {
+        if(rulePickIndex==kAddChip)error=RuleEditor::AddChip(rule,option);
+        else error=RuleEditor::ReplaceChip(rule,rulePickIndex==-2?-1:rulePickIndex,option);
+        if(error.empty())rule.mode=TransformMode::Automatic;
+    } else if(rule.toggle) {
+        auto& list=rulePickList==PickList::Start?rule.toggle->start:rule.toggle->stop;
+        auto copy=list;
+        if(rulePickIndex>=0 && rulePickIndex<(int)copy.size())copy.erase(copy.begin()+rulePickIndex);
+        error=RuleEditor::AddToggleCondition(copy,option);
+        if(error.empty()) {
+            if(rulePickIndex>=0 && rulePickIndex<(int)list.size()){std::rotate(copy.begin()+rulePickIndex,copy.end()-1,copy.end());}
+            list=copy;
+        }
+    }
+    ruleNotice=error;
+}
+inline void DrawWhen(const Character& c,const AppearanceContext& data,TransformSettings& rule) {
+    ImGui::SeparatorText("When");
+    rulePickerId=ImGui::GetID("Choose condition");
+    int mode=rule.toggle?1:0;
+    if(ImGui::RadioButton("While these hold",&mode,0) && rule.toggle){RuleEditor::SetToggle(rule,false);rule.mode=TransformMode::Automatic;ruleNotice.clear();}
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!rule.toggle && !ContextSupported());
+    if(ImGui::RadioButton("Toggle on and off",&mode,1) && !rule.toggle){RuleEditor::SetToggle(rule,true);rule.mode=TransformMode::Automatic;ruleNotice.clear();}
+    ImGui::EndDisabled();
+    WrappedTooltip(ContextSupported()?"Turns on when one set of conditions holds and stays on until another set holds.":"Toggles need the in-game (DLL) editor.");
+    if(rule.toggle) {
+        ImGui::TextUnformatted("Turn on when");DrawToggleList(c,data,PickList::Start,rule.toggle->start);
+        ImGui::TextUnformatted("Turn off when");RuleHelp("If both lists hold at once, off wins.");
+        DrawToggleList(c,data,PickList::Stop,rule.toggle->stop);
+        ImGui::TextUnformatted("Only while (optional)");RuleHelp("Leave empty to show the colors whenever the toggle is on. Game-state tags can only go here.");
+        DrawWhenRow(c,data,rule);
+        if(rule.toggle->start.empty() || rule.toggle->stop.empty())ImGui::TextDisabled("Add a condition to turn on and one to turn off.");
+    } else DrawWhenRow(c,data,rule);
+    if(auto picked=DrawConditionPicker(c))ApplyPick(rule,*picked);
+    if(!ruleNotice.empty())ImGui::TextColored(ImVec4(1.0f,0.75f,0.3f,1.0f),"%s",ruleNotice.c_str());
+    if(Combined(rule))rule.mode=TransformMode::Automatic;
+}
+inline void DrawSwatches(const std::vector<uint32_t>& colors) {
+    for(size_t i=0;i<colors.size() && i<8;++i) {
+        ImGui::SameLine(0,i?2:8);float rgb[3];ColorToFloats(colors[i],rgb);
+        ImGui::ColorButton(("##s"+std::to_string(i)).c_str(),ImVec4(rgb[0],rgb[1],rgb[2],1),ImGuiColorEditFlags_NoTooltip|ImGuiColorEditFlags_NoBorder,ImVec2(ImGui::GetFrameHeight()*0.6f,ImGui::GetFrameHeight()));
+    }
+    if(colors.size()>8){ImGui::SameLine(0,4);ImGui::TextDisabled("+%d",(int)colors.size()-8);}
+}
+inline void DrawThen(const Character& c,const AppearanceContext& data,TransformSettings& rule,const std::set<int>& sourceBands) {
+    ImGui::SeparatorText("Then");
+    const auto groups=RuleEditor::ChangedGroups(rule);
+    auto inScope=[&](int band){return sourceBands.empty() || sourceBands.count(band)!=0;};
+    int erase=-1,shown=0;
+    for(int band:groups) {
+        if(!inScope(band))continue;
+        ++shown;ImGui::PushID(band);
+        ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(GroupLabel(data,band).c_str());ImGui::SameLine(140);
+        const bool own=rule.fills.count(band)!=0;
+        const int from=own?0:rule.links.at(band);
+        const std::string preview=own?"Own colors":"Copy colors from: "+GroupLabel(data,from);
+        ImGui::SetNextItemWidth(230);
+        if(ImGui::BeginCombo("##how",preview.c_str())) {
+            if(ImGui::Selectable("Own colors",own) && !own){rule.links.erase(band);rule.fills[band]=GroupColors(data,band);}
+            ImGui::SetItemTooltip("Give this group its own colors while the rule is active.");
+            for(const auto& group:data.groups)if(group.band && group.count && group.band!=band)
+                if(ImGui::Selectable(("Copy colors from: "+group.label+"##"+std::to_string(group.band)).c_str(),!own && from==group.band)) {
+                    rule.links[band]=group.band;rule.fills.erase(band);rule.fillShaders.erase(band);
+                }
+            ImGui::EndCombo();
+        }
+        if(rule.fills.count(band)) {
+            auto& colors=rule.fills[band];
+            DrawSwatches(colors);ImGui::SameLine();
+            ImGui::PushID(rule.id.c_str());ImGui::PushID((int)ruleActor);ImGui::PushID((int)rulePalette);ImGui::PushID(rulePaletteNumber);ImGui::PushID((int)ruleDraftGeneration);
+            std::vector<uint32_t> current;try{current=GroupColors(data,band);}catch(...){}
+            DrawFillStudio(GroupLabel(data,band),colors,current);
+            ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();ImGui::PopID();
+        } else if(rule.links.count(band)) {
+            try{DrawSwatches(GroupColors(data,rule.links.at(band)));}catch(...){}
+        }
+        ImGui::SameLine();if(ImGui::SmallButton("x"))erase=band;
+        ImGui::SetItemTooltip("Stop changing this group");
+        ImGui::PopID();
+    }
+    if(erase!=-1){rule.links.erase(erase);rule.fills.erase(erase);rule.fillShaders.erase(erase);}
+    if(!shown)ImGui::TextDisabled(sourceBands.empty()?"Choose a group to change.":"This rule doesn't change this group yet.");
+    const int outside=(int)std::count_if(groups.begin(),groups.end(),[&](int band){return !inScope(band);});
+    if(outside)ImGui::TextDisabled("Also changes %d other group%s. Edit those in the Advanced tab.",outside,outside==1?"":"s");
+    ImGui::SetNextItemWidth(230);
+    if(ImGui::BeginCombo("##addGroup","+ Change a group",ImGuiComboFlags_HeightLarge)) {
+        for(const auto& group:data.groups)if(group.band && group.count && inScope(group.band) && !groups.count(group.band))
+            if(ImGui::Selectable((group.label+"##"+std::to_string(group.band)).c_str())) {
+                int from=0;
+                for(const auto& other:data.groups)if(other.band && other.count && other.band!=group.band){from=other.band;break;}
+                if(from)rule.links[group.band]=from;else rule.fills[group.band]=GroupColors(data,group.band);
+            }
+        ImGui::EndCombo();
+    }
+    if(!kPaintsColorFills && !rule.fills.empty())ImGui::TextDisabled("Own colors are saved with the palette and show in game with the in-game editor.");
+    ImGui::Checkbox("Super shadow trail while active (in-game)",&rule.trail);
+    WrappedTooltip("Shows the super shadow trail while this rule is active. No color change is needed. Native super trails still appear when the rule ends.");
+}
+inline void DrawMoreOptions(const Character& c,const AppearanceContext& data,TransformSettings& rule) {
+    if(!ImGui::TreeNode("More options"))return;
+    ImGui::TextUnformatted("Native shader shades");
+    RuleHelp("Which of the game's 8 native shading levels this rule's colors replace. Leave all on unless you are matching a specific shader.");
+    for(int shade=0;shade<8;++shade) {
+        if(shade)ImGui::SameLine();bool on=(rule.shadeMask&(1<<shade))!=0;
+        if(ImGui::Checkbox((std::to_string(shade+1)+"##ruleShade").c_str(),&on)){if(on)rule.shadeMask|=1<<shade;else rule.shadeMask&=~(1<<shade);}
+    }
+    for(const auto& [band,colors]:rule.fills) {
+        ImGui::PushID(band+1000);
+        int shader=rule.fillShaders.count(band)?rule.fillShaders.at(band):0;
+        ImGui::SetNextItemWidth(130);
+        if(ImGui::Combo(("Shader for "+GroupLabel(data,band)).c_str(),&shader,"Off\0Primary\0Secondary\0")) {
+            if(shader)rule.fillShaders[band]=shader;else rule.fillShaders.erase(band);
+        }
+        WrappedTooltip("Draws this group's own colors with the applied primary or secondary overlay texture while the rule is active.");
+        ImGui::PopID();
+    }
+    if(rule.mode!=TransformMode::Automatic) {
+        ImGui::TextWrapped("Imported live override: %s. Kept from an older preset; it affects the live palette, not the isolated viewer.",rule.mode==TransformMode::NormalPreview?"forced normal":"forced transformed");
+        if(ImGui::Button("Use the conditions instead"))rule.mode=TransformMode::Automatic;
+    }
+    if(TransformTrigger(c)!="preview-only" && !RuleEditor::LegacyTrigger(rule)) {
+        if(ImGui::SmallButton("Use the original character trigger")){RuleEditor::ClearPrimary(rule);rule.conditions.clear();rule.toggle.reset();rule.mode=TransformMode::Automatic;}
+        WrappedTooltip("The single trigger this character had before rules existed. Replaces this rule's conditions.");
+    }
+    ImGui::TreePop();
+}
+inline std::string Shorten(const std::string& text,size_t limit) {return text.size()<=limit?text:text.substr(0,limit-3)+"...";}
+inline TransformSettings NewRule(const RuleEditor::Option& start,const std::string& name) {
+    TransformSettings rule;rule.mode=TransformMode::Automatic;
+    if(start.stat)rule.stat=start.stat;else RuleEditor::SetPrimary(rule,start.condition);
+    int next=1;auto exists=[&](const std::string& id){return std::any_of(ruleDraft.begin(),ruleDraft.end(),[&](const auto& r){return r.id==id;});};
+    while(exists("rule-"+std::to_string(next)))++next;
+    rule.id="rule-"+std::to_string(next);rule.name=name;
+    return rule;
+}
+// The list of rules; returns false when there is no selected rule to edit.
+inline bool DrawRuleList(const Character& c,const AppearanceContext& data,const std::set<int>& sourceBands) {
+    auto touches=[&](const TransformSettings& rule) {
+        if(sourceBands.empty())return true;
+        const auto groups=RuleEditor::ChangedGroups(rule);
+        return groups.empty() || std::any_of(groups.begin(),groups.end(),[&](int band){return sourceBands.count(band)!=0;});
+    };
+    int hidden=0;
+    // Keep the selection on a rule this view lists.
+    if(!ruleShowAll && (ruleIndex<0 || ruleIndex>=(int)ruleDraft.size() || !touches(ruleDraft[ruleIndex])))
+        for(int i=0;i<(int)ruleDraft.size();++i)if(touches(ruleDraft[i])){ruleIndex=i;break;}
+    if(!ruleDraft.empty() && ImGui::BeginTable("##rules",4,ImGuiTableFlags_RowBg|ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableSetupColumn("On");ImGui::TableSetupColumn("Rule");ImGui::TableSetupColumn("When");ImGui::TableSetupColumn("Then");
+        ImGui::TableHeadersRow();
+        for(int i=0;i<(int)ruleDraft.size();++i) {
+            auto& rule=ruleDraft[i];
+            if(!ruleShowAll && !touches(rule)){++hidden;continue;}
+            ImGui::PushID(i);ImGui::TableNextRow();ImGui::TableNextColumn();
+            if(ImGui::Selectable("##row",ruleIndex==i,ImGuiSelectableFlags_SpanAllColumns|ImGuiSelectableFlags_AllowOverlap,ImVec2(0,ImGui::GetFrameHeight())))ruleIndex=i;
+            ImGui::SameLine(0,0);ImGui::Checkbox("##on",&rule.enabled);ImGui::SetItemTooltip(rule.enabled?"On. Untick to keep the rule but switch it off.":"Off");
+            const auto when=RuleEditor::WhenSummary(rule,RuleTags());
+            ImGui::TableNextColumn();ImGui::AlignTextToFramePadding();
+            if(rule.enabled)ImGui::TextUnformatted(Shorten(rule.name,28).c_str());else ImGui::TextDisabled("%s",Shorten(rule.name,28).c_str());
+            ImGui::TableNextColumn();ImGui::AlignTextToFramePadding();ImGui::TextDisabled("%s",Shorten(when,40).c_str());
+            if(when.size()>40)WrappedTooltip(when);
+            ImGui::TableNextColumn();ImGui::AlignTextToFramePadding();ImGui::TextDisabled("%s",RuleEditor::ThenSummary(rule).c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if(ruleDraft.empty())ImGui::TextDisabled("No rules yet. A rule changes colors while something happens in a match.");
+    if(ImGui::Button("+ New rule"))ImGui::OpenPopup("New rule");
+    if(ImGui::BeginPopup("New rule")) {
+        ImGui::TextDisabled("Start from");
+        for(const auto& starter:RuleEditor::Starters(c.Char_Name,RuleTags(),ContextSupported())) {
+            ImGui::BeginDisabled(starter.option.disabled || ruleDraft.size()>=32);
+            if(ImGui::Selectable(starter.label.c_str())){ruleDraft.push_back(NewRule(starter.option,starter.label));ruleIndex=(int)ruleDraft.size()-1;ruleNotice.clear();}
+            ImGui::EndDisabled();
+            if(starter.option.disabled)WrappedTooltip(starter.option.reason);
+        }
+        ImGui::TextDisabled("You can change or add conditions afterwards.");
+        ImGui::EndPopup();
+    }
+    const bool selected=ruleIndex>=0 && ruleIndex<(int)ruleDraft.size() && (ruleShowAll || touches(ruleDraft[ruleIndex]));
+    ImGui::SameLine();ImGui::BeginDisabled(!selected || ruleDraft.size()>=32);
+    if(ImGui::Button("Duplicate")) {
+        auto copy=ruleDraft[ruleIndex];auto fresh=NewRule(RuleEditor::Option{},copy.name+" copy");
+        copy.id=fresh.id;copy.name=fresh.name;ruleDraft.insert(ruleDraft.begin()+ruleIndex+1,copy);++ruleIndex;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();ImGui::BeginDisabled(!selected);
+    if(ImGui::Button("Delete")){ruleDraft.erase(ruleDraft.begin()+ruleIndex);ruleIndex=(std::max)(0,ruleIndex-1);ruleNotice.clear();}
+    ImGui::EndDisabled();
+    if(selected)ImGui::SetItemTooltip("Discard brings it back until you press Apply.");
+    if(!sourceBands.empty() && (hidden || ruleShowAll)){ImGui::SameLine();ImGui::Checkbox(((hidden?"Show all rules (+"+std::to_string(hidden)+")":std::string("Show all rules"))+"###showAll").c_str(),&ruleShowAll);}
+    if(!selected)return false;
+    auto& rule=ruleDraft[ruleIndex];
+    char name[97]{};memcpy(name,rule.name.data(),(std::min)(rule.name.size(),sizeof(name)-1));
+    ImGui::SetNextItemWidth(230);
+    if(ImGui::InputText("Name",name,sizeof(name)))rule.name=name;
+    return true;
+}
 inline void DrawTransformationEditor(const Character& c,const std::set<int>& sourceBands={}) {
     try {
         auto data=AppearanceData(c); auto live=CurrentColorAssignment(c,data);
         if(ruleDraftGeneration!=ruleGeneration || ruleActor!=data.actor || rulePalette!=data.palette || rulePaletteNumber!=c.Current_Pallete_Num || ruleObserved!=live.transformations) {
             ruleDraftGeneration=ruleGeneration;ruleActor=data.actor; rulePalette=data.palette; rulePaletteNumber=c.Current_Pallete_Num;
-            ruleObserved=ruleDraft=live.transformations; ruleIndex=0;ruleTriggerSelectionKey.clear();
+            ruleObserved=ruleDraft=live.transformations; ruleIndex=0;ruleNotice.clear();
         }
-        if(!sourceBands.empty() && !sourceBands.count(transformSource))transformSource=*sourceBands.begin();
-        ImGui::TextWrapped("Each rule owns its trigger and native band shades. Overlaps require mutually exclusive Hype levels, resource values, mapped moves or non-overlapping ranges of one battle stat. Changes are staged until Apply rules.");
-        if(ImGui::BeginCombo("Rule",ruleDraft.empty()?"No rules":ruleDraft[std::clamp(ruleIndex,0,(int)ruleDraft.size()-1)].name.c_str())) {
-            for(int i=0;i<(int)ruleDraft.size();++i)if(ImGui::Selectable((ruleDraft[i].name+"##"+ruleDraft[i].id).c_str(),ruleIndex==i))ruleIndex=i;
-            ImGui::EndCombo();
+        if(DrawRuleList(c,data,sourceBands)) {
+            auto& rule=ruleDraft[ruleIndex];
+            DrawWhen(c,data,rule);
+            DrawThen(c,data,rule,sourceBands);
+            DrawMoreOptions(c,data,rule);
         }
-        if(ImGui::Button("New rule") && ruleDraft.size()<32) {
-            TransformSettings rule;rule.mode=TransformMode::Automatic;rule.activationTag="ATTACK";
-            int next=1;auto exists=[&](const std::string& id){return std::any_of(ruleDraft.begin(),ruleDraft.end(),[&](const auto& r){return r.id==id;});};
-            while(exists("rule-"+std::to_string(next)))++next;
-            rule.id="rule-"+std::to_string(next);rule.name="Rule "+std::to_string(next);
-            ruleDraft.push_back(rule);ruleIndex=(int)ruleDraft.size()-1;
-            if(!sourceBands.empty())transformSource=*sourceBands.begin();
-        }
-        if(!ruleDraft.empty()) {
-            ruleIndex=std::clamp(ruleIndex,0,(int)ruleDraft.size()-1);auto& rule=ruleDraft[ruleIndex];
-            ImGui::SameLine();bool remove=ImGui::Button("Remove selected rule");
-            char name[97]{};memcpy(name,rule.name.data(),(std::min)(rule.name.size(),sizeof(name)-1));
-            if(ImGui::InputText("Rule name",name,sizeof(name)))rule.name=name;
-            ImGui::Checkbox("Enabled",&rule.enabled);
-            const auto move=PaletteData::FindCharacterMove(rule.moveId);
-            const auto resourceEntry=PaletteData::FindCharacterResource(rule.resourceId);
-            const auto miscMove=PaletteData::FindMiscMoveCondition(rule.moveId);
-            const int currentCategory=rule.stat?3:miscMove || (resourceEntry && resourceEntry->misc)?4:move?1:rule.hypeLevel>=0 || !rule.resourceId.empty()?2:0;
-            if(ruleTriggerSelectionKey!=rule.id){ruleTriggerSelectionKey=rule.id;ruleTriggerCategory=currentCategory;ruleMoveFilter[0]=0;ruleMoveCategory=0;}
-            const bool noPrimary=!move && !miscMove && !rule.stat && rule.hypeLevel<0 && rule.resourceId.empty() && rule.activationTag.empty() && Combined(rule);
-            const std::string triggerLabel=noPrimary?"None (conditions below)":rule.stat?PaletteData::StatConditionLabel(*rule.stat):miscMove?miscMove->label:move?move->label:rule.hypeLevel>=0?"Beowulf Hype level "+std::to_string(rule.hypeLevel):
-                !rule.resourceId.empty()?PaletteData::ResourceRuleLabel(rule.resourceId,rule.resourceValue):NativeTriggerLabel(rule.activationTag);
-            ImGui::Combo("Trigger type",&ruleTriggerCategory,"General\0Character moves\0Resources\0Battle stats\0Misc\0");
-            if(ruleTriggerCategory!=currentCategory)ImGui::TextWrapped("Current trigger: %s. Choose a replacement below.",triggerLabel.c_str());
-            if(ruleTriggerCategory==1){ImGui::Combo("Move category",&ruleMoveCategory,ruleMoveCategories,6);ImGui::InputText("Find move",ruleMoveFilter,sizeof(ruleMoveFilter));}
-            if(ruleTriggerCategory==3) {
-                if(rule.stat) {
-                    auto edited=*rule.stat;if(DrawStatConditionEditor(edited))rule.stat=edited;
-                } else {
-                    DrawStatConditionEditor(ruleStatDraft);
-                    ImGui::BeginDisabled(!ContextSupported());
-                    if(ImGui::Button("Use this condition")){rule.activationTag.clear();rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.mode=TransformMode::Automatic;rule.stat=ruleStatDraft;}
-                    ImGui::EndDisabled();
-                }
-                if(!ContextSupported())ImGui::TextDisabled("Unsupported here: battle stats require the synchronized DLL host.");
-                const auto sample=ReadStatProvider(c,data,rule.stat?*rule.stat:ruleStatDraft);ImGui::TextWrapped("%s",sample.message.c_str());
-            } else if(ImGui::BeginCombo("Trigger",ruleTriggerCategory==currentCategory?triggerLabel.c_str():"Choose trigger")) {
-                if(ruleTriggerCategory==0) {
-                    for(const auto& entry:nativeTriggers)if(ImGui::Selectable(entry.label,currentCategory==0 && rule.activationTag==entry.tag)){rule.activationTag=entry.tag;rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                    if(Combined(rule) && ImGui::Selectable("None (conditions below)",noPrimary)){rule.activationTag.clear();rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                    if(TransformTrigger(c)!="preview-only" && ImGui::Selectable("Legacy character trigger",currentCategory==0 && rule.activationTag.empty() && !noPrimary)){rule.activationTag.clear();rule.hypeLevel=-1;rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                } else if(ruleTriggerCategory==1) {
-                    bool any=false;
-                    for(const auto& entry:PaletteData::CharacterMoves())if(entry.character==c.Char_Name) {
-                        if(ruleMoveCategory && entry.category!=ruleMoveCategories[ruleMoveCategory])continue;
-                        if(ruleMoveFilter[0] && std::search(entry.label.begin(),entry.label.end(),ruleMoveFilter,ruleMoveFilter+strlen(ruleMoveFilter),[](unsigned char a,unsigned char b){return std::tolower(a)==std::tolower(b);})==entry.label.end())continue;
-                        any=true;
-                        ImGui::BeginDisabled(entry.contextual && !ContextSupported());
-                        if(ImGui::Selectable(entry.label.c_str(),rule.moveId==entry.id)){rule.moveId=entry.id;rule.activationTag.clear();rule.hypeLevel=-1;rule.resourceId.clear();rule.resourceValue=-1;rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                        ImGui::EndDisabled();
-                    }
-                    if(!any)ImGui::TextDisabled("No mapped moves match this character/filter.");
-                } else if(ruleTriggerCategory==4) {
-                    for(const auto& resource:PaletteData::CharacterResources())if(resource.misc && c.Char_Name==resource.character) {
-                        ImGui::BeginDisabled(PaletteData::ComputedResource(resource) && !ContextSupported());
-                        for(const auto& entry:resource.values) {
-                            const std::string label=std::string(resource.label)+": "+entry.label;
-                            if(ImGui::Selectable(label.c_str(),rule.resourceId==resource.id && rule.resourceValue==entry.value)){rule.resourceId=resource.id;rule.resourceValue=entry.value;rule.hypeLevel=-1;rule.activationTag.clear();rule.moveId.clear();rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                        }
-                        ImGui::EndDisabled();
-                    }
-                    for(const auto& entry:PaletteData::MiscMoveConditions())if(c.Char_Name==entry.character) {
-                        const auto target=PaletteData::FindCharacterMove(entry.moveId);if(!target)continue;
-                        ImGui::BeginDisabled(target->contextual && !ContextSupported());
-                        if(ImGui::Selectable(entry.label,rule.moveId==entry.moveId)){rule.moveId=entry.moveId;rule.activationTag.clear();rule.hypeLevel=-1;rule.resourceId.clear();rule.resourceValue=-1;rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                        ImGui::EndDisabled();
-                    }
-                    if(!PaletteData::HasMiscConditions(c.Char_Name))ImGui::TextDisabled("No misc condition is researched for this character yet.");
-                } else {
-                    bool any=c.Char_Name=="Beowulf";
-                    if(any)for(int level=0;level<4;++level)if(ImGui::Selectable(("Hype level "+std::to_string(level)).c_str(),rule.hypeLevel==level)){rule.hypeLevel=level;rule.activationTag.clear();rule.moveId.clear();rule.resourceId.clear();rule.resourceValue=-1;rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                    for(const auto& resource:PaletteData::CharacterResources())if(!resource.misc && c.Char_Name==resource.character) {
-                        any=true;
-                        const bool computed=PaletteData::ComputedResource(resource);
-                        ImGui::BeginDisabled(computed && !ContextSupported());
-                        for(const auto& entry:resource.values) {
-                            const std::string label=std::string(resource.label)+": "+entry.label;
-                            if(ImGui::Selectable(label.c_str(),rule.resourceId==resource.id && rule.resourceValue==entry.value)){rule.resourceId=resource.id;rule.resourceValue=entry.value;rule.hypeLevel=-1;rule.activationTag.clear();rule.moveId.clear();rule.stat.reset();rule.mode=TransformMode::Automatic;}
-                        }
-                        ImGui::EndDisabled();
-                    }
-                    if(!any)ImGui::TextDisabled("Unsupported: no character resource is researched for this character.");
-                }
-                ImGui::EndCombo();
-            }
-            if(ruleTriggerCategory==1) {
-                const int count=(int)std::count_if(PaletteData::CharacterMoves().begin(),PaletteData::CharacterMoves().end(),[&](const auto& entry){return entry.character==c.Char_Name;});
-                ImGui::TextDisabled("%d mapped character moves",count);
-                if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextWrapped("Roster additions await gameplay checks. Moves with shared phases require the synchronized DLL host. An unknown move origin keeps the transformation inactive.");ImGui::EndTooltip();}
-                if(move && move->contextual)ImGui::TextDisabled("%s",moveContextHooks.status?moveContextHooks.status(c.ID):"Requires synchronized DLL host");
-            }
-            if(miscMove)ImGui::TextWrapped("%s",miscMove->note);
-            if(const auto resource=resourceEntry) {
-                ImGui::TextWrapped("%s",resource->note);
-                if(PaletteData::ComputedResource(*resource) && !ContextSupported())ImGui::TextDisabled("Unsupported here: requires the synchronized DLL host.");
-            }
-            if(rule.hypeLevel>=0)ImGui::TextWrapped("Completed Hype amount only: level %d. Fractional progress stays in the lower level; this does not track a persistent boost after spending.",rule.hypeLevel);
-            if(ruleTriggerCategory==0)ImGui::TextDisabled("Tags follow authored move phases; confirm them for the chosen fighter.");
-            DrawRuleConditions(c,rule);
-            if(rule.mode!=TransformMode::Automatic) {
-                ImGui::TextWrapped("Imported live override: %s. Preserved from the old previewMode field; this affects the live palette, not the isolated viewer.",rule.mode==TransformMode::NormalPreview?"forced normal":"forced transformed");
-                if(ImGui::Button("Use trigger instead of imported override"))rule.mode=TransformMode::Automatic;
-            }
-            ImGui::Checkbox("Show super shadow trail while active (DLL)",&rule.trail);
-            if(rule.trail)ImGui::TextWrapped("No color link needed. Native super trails still appear when the rule ends.");
-            if(sourceBands.empty())AppearanceGroupCombo("Apply colors to",transformSource,data);
-            else if(ImGui::BeginCombo("Apply colors to",data.groups.at(transformSource).label.c_str())) {
-                for(int band:sourceBands)if(ImGui::Selectable(data.groups[band].label.c_str(),transformSource==band))transformSource=band;
-                ImGui::EndCombo();
-            }
-            AppearanceGroupCombo("Copy colors from",transformDestination,data);
-            if(ImGui::Button("Add / update link")) {
-                CheckAppearanceBand(data,transformSource);CheckAppearanceBand(data,transformDestination);
-                if(!sourceBands.empty() && !sourceBands.count(transformSource))throw std::runtime_error("Select a native band in this group.");
-                if(transformSource==transformDestination)throw std::runtime_error("Choose different source and destination bands.");
-                rule.links[transformSource]=transformDestination;rule.fills.erase(transformSource);rule.fillShaders.erase(transformSource);
-            }
-            ImGui::SameLine();
-            if(ImGui::Button("Set colors instead")) {
-                CheckAppearanceBand(data,transformSource);
-                if(!sourceBands.empty() && !sourceBands.count(transformSource))throw std::runtime_error("Select a native band in this group.");
-                rule.links.erase(transformSource);
-                if(!rule.fills.count(transformSource))rule.fills[transformSource]=GroupColors(data,transformSource);
-            }
-            if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted("Give the group its own colors while this rule is active, without borrowing another group.");ImGui::EndTooltip();}
-            int erase=-1;
-            for(const auto& link:rule.links) {
-                ImGui::PushID(link.first);ImGui::Text("Band %d <- band %d",link.first,link.second);ImGui::SameLine();
-                if(ImGui::SmallButton("Remove link"))erase=link.first;ImGui::PopID();
-            }
-            if(erase!=-1)rule.links.erase(erase);
-            DrawRuleFills(rule,data);
-            ImGui::TextUnformatted("Native shader shades (shared by this rule's links and set colors):");
-            for(int shade=0;shade<8;++shade) {
-                if(shade)ImGui::SameLine();bool on=(rule.shadeMask&(1<<shade))!=0;
-                if(ImGui::Checkbox((std::to_string(shade+1)+"##ruleShade").c_str(),&on)){if(on)rule.shadeMask|=1<<shade;else rule.shadeMask&=~(1<<shade);}
-            }
-            if(!sourceBands.empty() && (std::any_of(rule.links.begin(),rule.links.end(),[&](const auto& link){return !sourceBands.count(link.first);}) || std::any_of(rule.fills.begin(),rule.fills.end(),[&](const auto& fill){return !sourceBands.count(fill.first);})))ImGui::TextWrapped("This rule also affects other groups. Its trigger, enabled state and shades are shared across all its links.");
-            if(remove){ruleDraft.erase(ruleDraft.begin()+ruleIndex);ruleIndex=0;}
-        }
+        ImGui::Separator();
+        const int pending=RuleEditor::PendingRules(ruleDraft,ruleObserved);
+        ImGui::BeginDisabled(!pending);
         if(ImGui::Button("Apply rules")) {
             auto assignment=CurrentColorAssignment(c,data);assignment.transformations=ruleDraft;
             CommitRuleDraft(c,data,assignment);
         }
-        ImGui::SameLine();if(ImGui::Button("Discard rule edits")){ruleDraft=ruleObserved;ruleIndex=0;transformStatus.clear();}
-        ImGui::TextWrapped("%s",transformStatus.c_str());
-        if(c.Char_Name=="Beowulf"){const auto hype=ReadHypeProvider(c,data);ImGui::TextWrapped("Hype provider: %s",hype.message.c_str());}
-        for(const auto& resource:PaletteData::CharacterResources())if(c.Char_Name==resource.character) {
-            const auto sample=ReadResourceProvider(c,data,resource.id);ImGui::TextWrapped("%s: %s",resource.label,sample.message.c_str());
-        }
+        ImGui::SameLine();if(ImGui::Button("Discard")){ruleDraft=ruleObserved;ruleIndex=0;transformStatus.clear();ruleNotice.clear();}
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if(pending)ImGui::TextColored(ImVec4(1.0f,0.75f,0.3f,1.0f),"%d rule%s not applied yet",pending,pending==1?"":"s");
+        else ImGui::TextDisabled("All rules applied");
+        RuleHelp("Edits wait here until Apply rules. Rules that change the same group must never be active together: use different Hype levels, states or moves, or non-overlapping ranges of one battle stat.");
+        if(!transformStatus.empty())ImGui::TextWrapped("%s",transformStatus.c_str());
     } catch(const std::exception& e){transformStatus=e.what();ImGui::TextWrapped("%s",transformStatus.c_str());}
 }
 inline void DrawTransformation(const Character& c) {
