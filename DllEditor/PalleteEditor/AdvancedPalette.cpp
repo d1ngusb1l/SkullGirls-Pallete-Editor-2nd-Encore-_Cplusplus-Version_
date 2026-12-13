@@ -811,10 +811,10 @@ void DrawSuperShadow(const Character& c) {
     }
     ImGui::EndDisabled();
     ImGui::SliderInt("Hue shift",&draft.hueDegrees,0,359,"%d deg");
-    if(ImGui::Button("Star Power-style preset")) {
+    if(ImGui::Button("Rainbow trail preset")) {
         draft=PaletteData::SuperShadow{"",1,0,0,120,true};
     }
-    ImGui::Checkbox("Star Power-style rainbow (spread hue across shadows)",&draft.rainbowTrail);
+    ImGui::Checkbox("Rainbow trail (spread hue across afterimages)",&draft.rainbowTrail);
     if(draft.rainbowTrail)ImGui::TextWrapped("Use saturated shadow colors. Gray shadows have no hue to rotate.");
     ImGui::SliderInt("Hue cycle speed",&draft.hueSpeed,-720,720,"%d deg/s");
     const bool changed=!applied || *applied!=draft;
