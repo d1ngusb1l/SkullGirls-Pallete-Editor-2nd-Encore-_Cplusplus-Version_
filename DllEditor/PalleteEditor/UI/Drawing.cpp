@@ -103,6 +103,9 @@ static void CommitTarget() {
 void Drawing::Draw()
 {
     if(!MainThread::Ready)return;
+    if(keyboardNavigation<0)keyboardNavigation=config::get_bool("keyboardNavigation",false)?1:0;
+    if(keyboardNavigation)ImGui::GetIO().ConfigFlags|=ImGuiConfigFlags_NavEnableKeyboard;
+    else ImGui::GetIO().ConfigFlags&=~ImGuiConfigFlags_NavEnableKeyboard;
     MainLoop();
     AdvancedPalette::Tick();
     static unsigned long long editGeneration=0;
@@ -697,6 +700,13 @@ void Drawing::DrawOptionsTabItem()
 		MainThread::b_DisplaySuperShadows.store(Drawing_DisplaySuperShadows); //And now, we save this in our atomic bool
 	}
 	ImGui::Checkbox("Simple Color Edit", &bDrawSimpleColorEdit);
+    ImGui::SeparatorText("Controls");
+    bool navigation=keyboardNavigation==1;
+    if(ImGui::Checkbox("Keyboard navigation in the editor",&navigation)) {
+        keyboardNavigation=navigation?1:0;
+        config::set_json("keyboardNavigation",navigation); // saved off the render thread
+    }
+    if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::PushTextWrapPos(ImGui::GetFontSize()*30);ImGui::TextUnformatted("Lets arrow keys, Space and Enter move through and press the editor's controls while its window is focused. Leave it off if you play with a keyboard, so those keys stay with the game. Typing into a text box works either way.");ImGui::PopTextWrapPos();ImGui::EndTooltip();}
     ImGui::SeparatorText("Online palette sharing");
     ImGui::TextWrapped("Disabled in this build. Palettes and shader settings stay local.");
 
