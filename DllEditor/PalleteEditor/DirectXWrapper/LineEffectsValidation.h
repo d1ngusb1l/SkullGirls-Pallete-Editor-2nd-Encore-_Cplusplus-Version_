@@ -84,7 +84,9 @@ inline void FinishWatch() {
     watchDeadline=0;watched.clear();watchEvents=Json::array();watchDropped=0;
 }
 
+inline std::optional<Json> deferred;
 inline void Reset() {
+    deferred.reset();
     deadline=0;linesShader.Reset();dualShader.Reset();unlitShader.Reset();lineTexture.Reset();
     owners.clear();identities.clear();targetSlot=-1;
 }
@@ -146,15 +148,10 @@ inline unsigned Owner(IDirect3DBaseTexture9* base) {
 }
 
 inline ComPtr<IDirect3DPixelShader9> LoadShader(IDirect3DDevice9* device,const char* path) {
-    std::ifstream file(path,std::ios::binary|std::ios::ate);
-    const auto size=file.tellg();
-    if(size<8 || size>65536 || static_cast<size_t>(size)%4)throw std::runtime_error(std::string("Missing or invalid ")+path);
-    std::vector<DWORD> tokens(static_cast<size_t>(size)/4);
-    file.seekg(0);
-    if(!file.read(reinterpret_cast<char*>(tokens.data()),size) || tokens.front()!=D3DPS_VERSION(3,0) || tokens.back()!=0xffff)
-        throw std::runtime_error(std::string("Expected ps_3_0 bytecode in ")+path);
+    const auto* tokens=OverlayDrawValidation::ShaderBytes(path);
     ComPtr<IDirect3DPixelShader9> shader;
-    if(FAILED(device->CreatePixelShader(tokens.data(),shader.GetAddressOf())))throw std::runtime_error(std::string("Device rejected ")+path);
+    if(!tokens || FAILED(device->CreatePixelShader(tokens->data(),shader.GetAddressOf())))
+        throw std::runtime_error(std::string("Device rejected ")+path);
     return shader;
 }
 
@@ -194,13 +191,18 @@ inline void Tick(IDirect3DDevice9* device) {
             PaletteData::AtomicWriteText("line-effects-result.json",summary.dump(2));
         }
     }
-    const std::filesystem::path request="line-effects.request.json";
-    if(!std::filesystem::exists(request))return;
+    static OverlayDrawValidation::RequestReader reader;
     try {
-        if(std::filesystem::file_size(request)>2048)throw std::runtime_error("Request too large.");
-        Json data;
-        {std::ifstream input(request);input>>data;}
-        std::filesystem::remove(request);
+        if(!deferred)deferred=reader.Poll("line-effects.request.json",2048);
+        if(!deferred)return;
+        auto data=std::move(*deferred);
+        deferred.reset();
+        if(data.value("action","start")=="start" && (!OverlayDrawValidation::ShaderBytes("line-shader/lines.bin") ||
+            !OverlayDrawValidation::ShaderBytes("line-shader/lines-dual.bin") ||
+            !OverlayDrawValidation::ShaderBytes("line-shader/lines-nolight.bin") ||
+            (data.contains("texture") && !OverlayDrawValidation::OverlayBytes(data.at("texture").get<std::string>())))) {
+            deferred=std::move(data);return;
+        }
         if(data.value("action",std::string("start"))=="stop") {
             const auto summary=Summary(true);Reset();
             PaletteData::AtomicWriteText("line-effects-result.json",summary.dump(2));

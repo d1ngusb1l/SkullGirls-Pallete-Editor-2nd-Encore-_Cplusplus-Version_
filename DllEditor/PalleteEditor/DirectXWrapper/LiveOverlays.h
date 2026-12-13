@@ -18,7 +18,7 @@ struct Request {
     std::function<void()> stageMarker;
     std::function<void(const std::string&)> finish;
     std::function<bool()> active;
-    std::function<PaletteTextureMatch::Rows()> currentColors;
+    std::function<void(PaletteTextureMatch::Rows&)> currentColors;
 };
 inline constexpr char WaitingForDraw[]="Waiting for fighter to be visible (tag in).";
 bool WatchingVisibility();

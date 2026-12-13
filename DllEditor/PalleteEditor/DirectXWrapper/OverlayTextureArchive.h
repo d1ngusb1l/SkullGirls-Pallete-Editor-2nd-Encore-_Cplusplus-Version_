@@ -1,8 +1,11 @@
 #pragma once
+#include "../PaletteJobs.h"
+#include <fstream>
+#include <chrono>
 
 namespace RendererTrace::OverlayDrawValidation {
 // Read only the requested texture from the installed game archive.
-inline ComPtr<IDirect3DTexture9> LoadOverlayTexture(IDirect3DDevice9* device,const std::string& name) {
+inline std::vector<unsigned char> ReadOverlayBytes(const std::string& name) {
     if(name.empty() || name.size()>15 || name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")!=std::string::npos)
         throw std::runtime_error("Invalid overlay resource name.");
     std::ifstream file("data01/sprites.gfs",std::ios::binary|std::ios::ate);
@@ -50,20 +53,58 @@ inline ComPtr<IDirect3DTexture9> LoadOverlayTexture(IDirect3DDevice9* device,con
             throw std::runtime_error("Expected a single-level 2D DXT5 overlay.");
         const size_t rowBytes=((width+3)/4)*16,rows=(height+3)/4;
         if(dds.size()!=128+rowBytes*rows)throw std::runtime_error("Invalid overlay pixel data length.");
-        ComPtr<IDirect3DTexture9> texture;
-        if(FAILED(device->CreateTexture(width,height,1,0,D3DFMT_DXT5,D3DPOOL_MANAGED,texture.GetAddressOf(),nullptr)))
-            throw std::runtime_error("Direct3D rejected the overlay texture.");
-        D3DLOCKED_RECT lock{};
-        if(FAILED(texture->LockRect(0,&lock,nullptr,0)))throw std::runtime_error("Could not upload overlay texture.");
-        if(lock.Pitch<0 || static_cast<size_t>(lock.Pitch)<rowBytes || !lock.pBits) {
-            texture->UnlockRect(0);
-            throw std::runtime_error("Invalid overlay texture pitch.");
-        }
-        for(size_t row=0;row<rows;row++)
-            memcpy(static_cast<unsigned char*>(lock.pBits)+row*lock.Pitch,dds.data()+128+row*rowBytes,rowBytes);
-        if(FAILED(texture->UnlockRect(0)))throw std::runtime_error("Could not complete overlay texture upload.");
-        return texture;
+        return dds;
     }
     throw std::runtime_error("Overlay texture is absent from the installed sprite archive.");
+}
+
+// Only the device thread touches these maps. Workers own paths and plain bytes.
+// Keep validated bytes across device resets. Only installed, allowlisted assets
+// are requested. An unfinished request leaves the native draw untouched.
+using PaletteJobs::Resource;
+
+inline const std::vector<DWORD>* ShaderBytes(const char* file) {
+    static std::map<std::string,Resource<std::vector<DWORD>>,std::less<>> shaders;
+    auto it=shaders.find(file);
+    if(it==shaders.end())it=shaders.try_emplace(file).first;
+    // Paths come exclusively from static variant names and the overlay literal.
+    return it->second.Poll([file] {
+        std::ifstream input(file,std::ios::binary|std::ios::ate);
+        const auto size=input.tellg();
+        if(size<8 || size>65536 || static_cast<size_t>(size)%4)
+            throw std::runtime_error(std::string("Missing or invalid shader: ")+file);
+        std::vector<DWORD> tokens(static_cast<size_t>(size)/4);
+        input.seekg(0);
+        if(!input.read(reinterpret_cast<char*>(tokens.data()),size) ||
+           tokens.front()!=D3DPS_VERSION(3,0) || tokens.back()!=0xffff)
+            throw std::runtime_error(std::string("Invalid shader file: ")+file);
+        return tokens;
+    });
+}
+
+inline const std::vector<unsigned char>* OverlayBytes(const std::string& name) {
+    static std::map<std::string,Resource<std::vector<unsigned char>>> textures;
+    return textures[name].Poll([name]{return ReadOverlayBytes(name);});
+}
+
+inline ComPtr<IDirect3DTexture9> LoadOverlayTexture(IDirect3DDevice9* device,const std::string& name) {
+    auto* pixels=OverlayBytes(name);
+    if(!pixels)return {};
+    const auto& dds=*pixels;
+    const auto width=Word(dds,16),height=Word(dds,12);
+    const size_t rowBytes=((width+3)/4)*16,rows=(height+3)/4;
+    ComPtr<IDirect3DTexture9> texture;
+    if(FAILED(device->CreateTexture(width,height,1,0,D3DFMT_DXT5,D3DPOOL_MANAGED,texture.GetAddressOf(),nullptr)))
+        throw std::runtime_error("Direct3D rejected the overlay texture.");
+    D3DLOCKED_RECT lock{};
+    if(FAILED(texture->LockRect(0,&lock,nullptr,0)))throw std::runtime_error("Could not upload overlay texture.");
+    if(lock.Pitch<0 || static_cast<size_t>(lock.Pitch)<rowBytes || !lock.pBits) {
+        texture->UnlockRect(0);
+        throw std::runtime_error("Invalid overlay texture pitch.");
+    }
+    for(size_t row=0;row<rows;row++)
+        memcpy(static_cast<unsigned char*>(lock.pBits)+row*lock.Pitch,dds.data()+128+row*rowBytes,rowBytes);
+    if(FAILED(texture->UnlockRect(0)))throw std::runtime_error("Could not complete overlay texture upload.");
+    return texture;
 }
 }

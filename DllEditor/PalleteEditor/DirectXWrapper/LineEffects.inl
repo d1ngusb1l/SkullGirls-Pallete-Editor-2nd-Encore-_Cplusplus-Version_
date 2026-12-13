@@ -68,14 +68,9 @@ inline IDirect3DPixelShader9* Replacement(IDirect3DDevice9* device,int variant) 
     if(!shaderError.empty())return nullptr;
     try {
         const char* path=kVariants[variant].file;
-        std::ifstream file(path,std::ios::binary|std::ios::ate);
-        const auto size=file.tellg();
-        if(size<8 || size>65536 || static_cast<size_t>(size)%4)throw std::runtime_error(std::string("Missing ")+path+". Install the line-shader folder included with the DLL.");
-        std::vector<DWORD> tokens(static_cast<size_t>(size)/4);
-        file.seekg(0);
-        if(!file.read(reinterpret_cast<char*>(tokens.data()),size) || tokens.front()!=D3DPS_VERSION(3,0) || tokens.back()!=0xffff)
-            throw std::runtime_error(std::string("Invalid shader file ")+path+".");
-        if(FAILED(device->CreatePixelShader(tokens.data(),shader.ReleaseAndGetAddressOf())))
+        const auto* tokens=RendererTrace::OverlayDrawValidation::ShaderBytes(path);
+        if(!tokens)return nullptr;
+        if(FAILED(device->CreatePixelShader(tokens->data(),shader.ReleaseAndGetAddressOf())))
             throw std::runtime_error(std::string("The graphics device rejected ")+path+".");
     }catch(const std::exception& e){shaderError=e.what();replacements.erase(variant);return nullptr;}
     return shader.Get();
@@ -119,7 +114,7 @@ inline int ResolveOwner(IDirect3DBaseTexture9* base) {
         if(hits*10<rows.size()*9)continue;
         if(match<0){match=i;continue;}
         const auto& first=slots[match];
-        if(first.effect!=slot.effect || first.rules!=slot.rules || first.localTexture!=slot.localTexture || first.primary!=slot.primary || first.secondary!=slot.secondary)return -1;   // ambiguous with different effects
+        if(first.effect!=slot.effect || (first.rules!=slot.rules && (!first.rules || !slot.rules || *first.rules!=*slot.rules)) || first.localTexture!=slot.localTexture || first.primary!=slot.primary || first.secondary!=slot.secondary)return -1;   // ambiguous with different effects
     }
     owner.slot=match;
     return match;
@@ -156,11 +151,11 @@ inline bool RuleActive(const std::vector<uint32_t>& texels,const RuleInput& rule
 
 inline std::optional<PaletteData::LineEffects> EffectFor(IDirect3DDevice9* device,int slot) {
     const auto& input=slots[slot];
-    if(!input.rules.empty()) {
+    if(input.rules) {
         ComPtr<IDirect3DBaseTexture9> feature;
         if(SUCCEEDED(device->GetTexture(2,feature.GetAddressOf())) && feature)
             if(const auto* texels=ReadFeatureRows(feature.Get()))
-                for(const auto& rule:input.rules)if(RuleActive(*texels,rule))return rule.effect;
+                for(const auto& rule:*input.rules)if(RuleActive(*texels,rule))return rule.effect;
     }
     return input.effect;
 }
@@ -207,14 +202,15 @@ void Update(const std::array<SlotInput,6>& input) {
         const auto& a=slots[i];const auto& b=input[i];
         if(a.present!=b.present || a.colors!=b.colors || a.effect!=b.effect || a.rules!=b.rules || a.localTexture!=b.localTexture || a.primary!=b.primary || a.secondary!=b.secondary)changed=true;
     }
+    ++frame;
+    if(!changed)return;
     slots=input;
     hasLocalOverlay=false;
     for(const auto& slot:slots)
         if(!slot.primary.empty() || !slot.secondary.empty())hasLocalOverlay=true;
-    ++frame;
-    if(changed)owners.clear();
+    owners.clear();
     anyEffect=false;
-    for(const auto& slot:slots)if(slot.present && (slot.effect || !slot.rules.empty()))anyEffect=true;
+    for(const auto& slot:slots)if(slot.present && (slot.effect || slot.rules))anyEffect=true;
 }
 
 void Clear() {

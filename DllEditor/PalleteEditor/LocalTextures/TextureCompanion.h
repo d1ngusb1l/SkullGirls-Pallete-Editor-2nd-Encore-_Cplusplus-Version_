@@ -123,6 +123,17 @@ inline Loaded Load(const Path& path,bool enabled) {
     return result;
 }
 
+// Called only on the file worker. A colors-only save must not silently
+// overwrite advanced settings, including legacy files with an animation.
+inline void CheckColorsOnlyTarget(const Path& target) {
+    if(Exists(Beside(target)))
+        throw std::runtime_error("A texture companion exists. Save colors to a new filename.");
+    if(!Exists(target))return;
+    auto existing=PaletteData::ReadFile(target);
+    if(!existing.legacy || existing.legacyHueSpeed)
+        throw std::runtime_error("This file has effects. Save colors to a new filename.");
+}
+
 // Only replace/remove an existing companion that matches the previous palette. Commit
 // the palette first so an interrupted pair update fails closed via the fingerprint.
 inline void Save(const Path& path,const PaletteData::Document& d,bool legacy,bool enabled,const Choices& choices) {

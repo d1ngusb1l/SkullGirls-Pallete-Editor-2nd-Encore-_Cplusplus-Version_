@@ -45,6 +45,7 @@ inline std::map<std::string,PaletteData::LineEffects> AppliedRuleLineEffects(con
 // Line effect drawn while the rule with this ID is active; the rule's own settings are untouched.
 inline void SetRuleLineEffects(const Character& c,const std::string& id,const std::optional<PaletteData::LineEffects>& value) {
     auto key=LineEffectsKey(c,AppearanceData(c));
+    ++colorAssignmentRevision;
     if(value) { PaletteData::ValidateLineEffects(*value); ruleLineAssignments[key][id]=*value; return; }
     auto found=ruleLineAssignments.find(key);
     if(found==ruleLineAssignments.end())return;
@@ -176,12 +177,14 @@ inline void ApplyPalette(Character& c,const PaletteData::Document& document,bool
             else lineEffectAssignments.erase(LineEffectsKey(c,data));
             std::map<std::string,PaletteData::LineEffects> ruleLines;
             for(const auto& rule:document.transformations) if(rule.lineEffects) ruleLines[rule.id]=*rule.lineEffects;
+            ++colorAssignmentRevision;
             if(ruleLines.empty()) ruleLineAssignments.erase(LineEffectsKey(c,data)); else ruleLineAssignments[LineEffectsKey(c,data)]=std::move(ruleLines);
         } else {
             // A colors-only file has no rules, so the palette's rules (and their line
             // effects) are removed. Its other effects stay: recoloring keeps them.
             auto assignment=CurrentColorAssignment(c,data);
             if(!assignment.transformations.empty()){assignment.transformations.clear();CommitColorAssignment(c,data,assignment);}
+            ++colorAssignmentRevision;
             ruleLineAssignments.erase(LineEffectsKey(c,data));
             if(document.legacyHueSpeed) {
                 rainbowBands.clear(); for(auto& group:data.groups) if(group.band && group.count) rainbowBands.insert(group.band);

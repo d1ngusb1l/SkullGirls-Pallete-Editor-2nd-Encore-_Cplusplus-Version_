@@ -90,7 +90,15 @@ inline Bytes Read(DWORD address, size_t count) {
         throw std::runtime_error("Could not read game data.");
     return b;
 }
-inline DWORD Word(DWORD a) { auto b = Read(a, 4); DWORD v; memcpy(&v,b.data(),4); return v; }
+// Fixed-size samples on the render path should not allocate an owning byte vector.
+template<class T> inline T SampleValue(DWORD address) {
+    static_assert(std::is_trivially_copyable_v<T>);
+    T value{}; SIZE_T n=0;
+    if(!ReadProcessMemory(process,reinterpret_cast<void*>(address),&value,sizeof(value),&n) || n!=sizeof(value))
+        throw std::runtime_error("Could not read game data.");
+    return value;
+}
+inline DWORD Word(DWORD a) {return SampleValue<DWORD>(a);}
 inline void Put(Bytes& b, size_t off, DWORD v) { memcpy(b.data()+off,&v,4); }
 inline void Write(DWORD a, const Bytes& b) {
     SIZE_T n=0;

@@ -7,6 +7,8 @@
 #include "LocalTextures/LocalTextureFiles.h"
 #include "UI/SpritePng.h"
 #include "LocalTextures/TextureCompanion.h"
+#include "PaletteMode.h"
+#include "PaletteJobs.h"
 
 namespace fs=std::filesystem;
 using namespace LocalTextureFiles;
@@ -26,7 +28,27 @@ void Write(const fs::path& path,const std::vector<unsigned char>& bytes) {
     std::ofstream output(path,std::ios::binary);output.write(reinterpret_cast<const char*>(bytes.data()),std::streamsize(bytes.size()));
 }
 
+void TestResourcePolling() {
+    PaletteJobs::Resource<DWORD> job;
+    const auto caller=GetCurrentThreadId();
+    std::promise<void> release;
+    auto gate=release.get_future().share();
+    auto load=[gate]{gate.wait();return GetCurrentThreadId();};
+    Check(!job.Poll(load) && !job.Poll(load),"Pending resource blocked or completed early");
+    release.set_value();
+    Check(job.pending.wait_for(std::chrono::seconds(5))==std::future_status::ready,"Resource worker timeout");
+    const auto* result=job.Poll(load);
+    Check(result && *result!=caller && job.Poll(load)==result && !job.pending.valid(),"Resource was not cached off-thread");
+
+    PaletteJobs::Resource<int> missing;
+    auto fail=[]()->int {throw std::runtime_error("missing");};
+    Check(!missing.Poll(fail),"Cold error poll");
+    Check(missing.pending.wait_for(std::chrono::seconds(5))==std::future_status::ready,"Failure worker timeout");
+    Check(Rejects([&]{missing.Poll(fail);}) && Rejects([&]{missing.Poll(fail);}) &&
+          !missing.pending.valid(),"Missing resource retried on draw");
+}
 int main(int argc,char** argv) {try {
+    TestResourcePolling();
     Check(argc==2,"Supply an empty scratch directory");
     const auto root=fs::absolute(argv[1])/"local-textures";
     Check(fs::create_directories(root),"Scratch folder already exists");
@@ -100,7 +122,19 @@ int main(int argc,char** argv) {try {
         const C::Choices choices={{Target::Primary,"Galaxy"},{Target::Secondary,"Stars"},
             {Target::Lines,"Pink"},{Target::Trail,"Blue"}};
         Check(C::Hash({'a','b','c'})=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256");
+        C::CheckColorsOnlyTarget(path);
         C::Save(path,d,false,true,choices);
+        Check(Rejects([&]{C::CheckColorsOnlyTarget(path);}),"Legacy mode would overwrite a texture pair");
+        auto source=C::Load(path,false).document;
+        source.legacyHueSpeed=3;source.legacyHueInterval=8;
+        source.transformations.emplace_back();
+        const auto plain=PaletteMode::ColorsOnly(source);
+        Check(plain.legacy && plain.colors==source.colors && plain.character==source.character &&
+            plain.lineColor==source.lineColor && plain.shadow1==source.shadow1 && plain.shadow2==source.shadow2,
+            "Colors-only mode changed a base color");
+        Check(!plain.overlay && !plain.secondOverlay && !plain.lineEffects && !plain.superShadow &&
+            !plain.rainbow && !plain.colorLinks && plain.transformations.empty() && !plain.legacyHueSpeed &&
+            !plain.legacyHueInterval,"Colors-only mode retained effects");
         Check(C::ReadBytes(path)==bytes && C::Load(path,true).choices==choices,"Pair round trip");
         Check(C::Load(path,false).choices.empty(),"Disabled load");
         auto original=C::ReadText(side);
@@ -112,7 +146,9 @@ int main(int argc,char** argv) {try {
         Check(C::Load(copy,true).choices==fewer && C::ReadText(side)==original,"Save As / clear one");
         C::Save(copy,d,false,true,{});
         Check(!fs::exists(C::Beside(copy)) && C::Load(copy,true).choices.empty(),"Clear last");
+        Check(Rejects([&]{C::CheckColorsOnlyTarget(copy);}),"Unpaired advanced file was not protected");
         C::Save(copy,d,true,true,choices);
+        C::CheckColorsOnlyTarget(copy);
         Check(!fs::exists(C::Beside(copy)) && C::Load(copy,true).document.legacy,"Legacy export");
         auto malformed=[&](std::string text){
             PaletteData::AtomicWriteText(side,text);
