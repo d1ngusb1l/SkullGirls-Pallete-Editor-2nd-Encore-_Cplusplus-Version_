@@ -6,6 +6,7 @@
 #include "../../PalleteEditor/Data/PaletteDocument.h"
 namespace AdvancedPalette {
     extern std::string Status;
+    bool LegacyOnly();
     inline unsigned long long MatchGeneration=0;
     inline bool OpenAdvanced=false;
     inline bool RevealNativeBands=false;

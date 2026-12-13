@@ -563,7 +563,7 @@ inline void DrawCanvas() {
     ImGui::EndChild();
 }
 
-inline void Draw(int targetSlot,int targetPalette,const char* character,const std::vector<ImU32>& liveColors,ImU32 targetLineColor,const std::vector<int>& layout,const ColorGroup& group,const std::set<int>& bands,const std::vector<PaletteData::Transformation>& rules={}) {
+inline void Draw(int targetSlot,int targetPalette,const char* character,const std::vector<ImU32>& liveColors,ImU32 targetLineColor,const std::vector<int>& layout,const ColorGroup& group,const std::set<int>& bands,const std::vector<PaletteData::Transformation>& rules={},bool showRules=true) {
     ImGui::TextWrapped("Isolated preview. Extra artwork layers and shader effects are not previewed.");
     if(!error.empty() || PreparationRunning())ImGui::SetNextItemOpen(true);
     if(ImGui::CollapsingHeader("Prepare local sprite assets")) {
@@ -647,7 +647,7 @@ inline void Draw(int targetSlot,int targetPalette,const char* character,const st
     if(ImGui::Button("Snapshot match colors")){original=edited=liveColors;originalLineColor=liveLineColor;}
     ImGui::SameLine();ImGui::Checkbox("Original / Edited",&showOriginal);
     ImGui::TextDisabled(showOriginal?"Original snapshot":"Local swatches with current match line color");
-    if(ImGui::CollapsingHeader("Simulate transformation rules locally")) {
+    if(showRules && ImGui::CollapsingHeader("Simulate transformation rules locally")) {
         ImGui::TextWrapped("Manual full-band color borrowing and set colors only. Pose selection does not activate tags or moves. Native conditions, shade masks, static/native redirects and shader effects are not emulated.");
         if(ImGui::Button("Refresh rule snapshot")){simulatedRules=rules;simulatedActive.clear();simulatedHypeLevel=-1;simulatedMoveId.clear();simulatedResources.clear();}
         ImGui::BeginDisabled(showOriginal);

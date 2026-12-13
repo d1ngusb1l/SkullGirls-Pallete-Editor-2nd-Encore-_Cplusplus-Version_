@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "AdvancedPalette.h"
+#include "PaletteMode.h"
 #include "PlayableCharactersManager.h"
 #include "ProcessManager.h"
 #include "AutoLoadPalette.h"
@@ -26,24 +27,7 @@ struct Character {
 struct GroupColorGroup {
     inline static const auto& characterGroups=GroupColorManager::GetInstance().GetAllGroups();
 };
-namespace PaletteJobs {
-template<class Task> DWORD WINAPI RunFileTask(void* data) {
-    std::unique_ptr<Task> task(static_cast<Task*>(data));
-    (*task)();
-    return 0;
-}
-template<class F> auto FileWork(F fn) {
-    using Task=std::packaged_task<decltype(fn())()>;
-    auto task=std::make_unique<Task>(std::move(fn));
-    auto result=task->get_future();
-    auto* work=task.release();
-    if(!QueueUserWorkItem(RunFileTask<Task>,work,WT_EXECUTEDEFAULT)) {
-        delete work;
-        throw std::runtime_error("Could not schedule palette file operation.");
-    }
-    return result;
-}
-}
+#include "PaletteJobs.h"
 #define SGPE_DLL_HOST
 #include "../../PalleteEditor/OverlayEditor.h"
 #include "../../PalleteEditor/Data/AtomicFile.h"
@@ -63,8 +47,15 @@ void CancelOverlayDrawPreview();
 
 namespace AdvancedPalette {
 std::string Status;
+bool LegacyOnly() {
+    // First read occurs after config initialization. Live assignments outlast
+    // individual matches, so changing this option takes effect on restart.
+    static const bool active=config::get_bool("legacyOnly",false);
+    return active;
+}
 namespace {
-std::vector<DWORD> identity;
+using MatchIdentity=std::array<DWORD,13>; // root plus actor and palette for each slot
+MatchIdentity identity{};
 std::map<std::string,std::string> attempted;
 std::map<std::string,std::string> attemptResults;
 std::map<std::string,std::string> preparedColors;
@@ -87,13 +78,18 @@ struct AutoFile {
     ULONGLONG next=0;
 };
 std::map<std::string,AutoFile> parsedFiles;
+Companion::Loaded LoadForMode(const std::filesystem::path& path,bool enabled) {
+    auto loaded=Companion::Load(path,enabled);
+    if(LegacyOnly())loaded.document=PaletteMode::ColorsOnly(std::move(loaded.document));
+    return loaded;
+}
 const AutoResult* PollFile(const std::string& path) {
     if(parsedFiles.size()>=64 && !parsedFiles.count(path))parsedFiles.clear();
     auto& file=parsedFiles[path];
     if(Ready(file.pending))file.current=file.pending.get();
     if(!file.pending.valid() && GetTickCount64()>=file.next) {
         file.next=GetTickCount64()+500;
-        file.pending=FileWork([path,enabled=LocalTextures::Enabled(),previous=file.current] {
+        file.pending=FileWork([path,enabled=!LegacyOnly() && LocalTextures::Enabled(),previous=file.current] {
             AutoResult result;
             try {
                 auto p=std::filesystem::absolute(PaletteData::PathFromText(path));
@@ -106,7 +102,7 @@ const AutoResult* PollFile(const std::string& path) {
                 result.fingerprint=path+stamp(p);
                 if(enabled)result.fingerprint+=stamp(Companion::Beside(p));
                 if(previous.loaded && previous.fingerprint==result.fingerprint)return previous;
-                result.loaded=std::make_shared<Companion::Loaded>(Companion::Load(p,enabled));
+                result.loaded=std::make_shared<Companion::Loaded>(LoadForMode(p,enabled));
             }catch(const std::exception& e){result.error=e.what();}
             return result;
         });
@@ -148,13 +144,13 @@ void Sync() {
 // Live fighters, read once per frame by Tick: actor, palette object and palette number per slot.
 struct SlotActor {DWORD actor=0,palette=0;int number=0;bool valid=false;};
 using SlotActors=std::array<SlotActor,6>;
-SlotActors ReadSlotActors(const std::vector<DWORD>& current) {
+SlotActors ReadSlotActors(const MatchIdentity& current) {
     SlotActors actors{};
     for(int slot=0;slot<6;slot++) {
         auto& value=actors[slot];
         value.actor=current[1+2*slot];value.palette=current[2+2*slot];
         if(!value.actor || !value.palette)continue;
-        try {value.number=OverlayEditor::Read(value.actor+0x330,1)[0];value.valid=true;}catch(...) {}
+        try {value.number=OverlayEditor::SampleValue<BYTE>(value.actor+0x330);value.valid=true;}catch(...) {}
     }
     return actors;
 }
@@ -166,7 +162,7 @@ SlotNames ReadSlotNames(const SlotActors& actors) {
     for(int slot=0;slot<6;slot++) {
         if(!actors[slot].valid)continue;
         try {
-            const auto name=OverlayEditor::Read(actors[slot].actor+0x310,16);
+            const auto name=OverlayEditor::SampleValue<std::array<char,16>>(actors[slot].actor+0x310);
             const auto end=std::find(name.begin(),name.end(),0);
             if(end!=name.end())names[slot].assign(name.begin(),end);
         }catch(...) {}
@@ -180,6 +176,10 @@ std::string LocalTexture(const SlotNames& names,const SlotActors& actors,int slo
 }
 // Per slot: an outline rule is active (read with the trail triggers, drawn by StarOutline).
 std::array<StarOutline::Activity,6> outlineActive{};
+bool HeaderMatches(DWORD address,const OverlayEditor::Bytes& expected) {
+    auto header=OverlayEditor::SampleValue<std::array<BYTE,12>>(address);
+    return expected.size()==header.size() && std::equal(header.begin(),header.end(),expected.begin());
+}
 // Trail emission follows the fighter entity, independent of shadow color matching.
 void PushTrailTriggers(DWORD root,const SlotActors& actors) {
     using namespace OverlayEditor;
@@ -194,7 +194,7 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         const auto& binding=found->second;
         if((binding.trailOffsets.empty() && binding.outlineOffsets.empty()) || binding.original.actor!=fighter.actor ||
            binding.original.slot!=slot || binding.original.palette!=fighter.palette ||
-           binding.paletteIndex!=fighter.number || Read(header,12)!=binding.installedHeader)continue;
+           binding.paletteIndex!=fighter.number || !HeaderMatches(header,binding.installedHeader))continue;
         DWORD entity=0;
         for(int n=0;n<6;++n) {
             const DWORD candidate=Word(root+0x1d4+4*n);
@@ -207,7 +207,7 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         const auto side=MoveContextHost::Sample(entity,0x19);
         if(!side || !std::isfinite(*side))continue;
         const DWORD begin=Word(header),end=Word(header+4);
-        auto on=[&](size_t offset){return begin && end>begin && offset+1<end-begin && Read(begin+offset+(*side!=1.f),1)[0]==1;};
+        auto on=[&](size_t offset){return begin && end>begin && offset+1<end-begin && SampleValue<BYTE>(begin+offset+(*side!=1.f))==1;};
         for(auto offset:binding.trailOffsets)if(on(offset)){active[slot]=entity;break;}
         auto& outline=outlineActive[slot];
         for(const auto& [offset,still]:binding.outlineOffsets)
@@ -215,7 +215,7 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         // Annie's own Star Power timer (var 0x63, 100 down to 0) drives the native-style motion
         // while her install is on, so a rule on Star Power stays in step with the game's outline.
         if(outline.active && MoveContextHost::Flag(entity,25).value_or(false)) {
-            const auto name=Read(fighter.actor+0x310,6);
+            const auto name=SampleValue<std::array<char,6>>(fighter.actor+0x310);
             if(!memcmp(name.data(),"Annie",6))
                 if(const auto timer=MoveContextHost::Sample(entity,0x63);timer && std::isfinite(*timer))outline.timer=*timer;
         }
@@ -249,8 +249,18 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
     using namespace OverlayEditor;
     struct Cache {std::vector<unsigned char> raw;std::shared_ptr<const ::LineEffects::ColorSet> colors;};
     static std::array<Cache,6> cache;
-    std::array<::LineEffects::SlotInput,6> input{};
+    static std::array<::LineEffects::SlotInput,6> input{};
+    static std::array<unsigned char,4096*4> scratch{};
+    struct Rules {
+        DWORD key=0,actor=0,palette=0;
+        unsigned long long revision=0;
+        std::shared_ptr<const ::LineEffects::RuleList> rows;
+    };
+    static std::array<Rules,6> ruleCache{};
     for(int slot=0;slot<6;slot++) {
+        auto& value=input[slot];
+        value.present=false;value.colors.reset();value.effect.reset();value.rules.reset();
+        value.primary.clear();value.secondary.clear();value.localTexture.clear();
         try {
             if(!actors[slot].valid)continue;
             const DWORD palette=actors[slot].palette;
@@ -258,18 +268,19 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
             const DWORD count=Word(palette+0x4);
             const DWORD colors=Word(Word(palette+0x8)+4*number);
             if(!colors || count<2 || count>4096)continue;
-            auto raw=Read(colors,4*count);
+            const size_t length=4*count;
+            SIZE_T bytes=0;
+            if(!ReadProcessMemory(process,reinterpret_cast<void*>(colors),scratch.data(),length,&bytes) || bytes!=length)continue;
             auto& entry=cache[slot];
-            if(raw!=entry.raw || !entry.colors) {
+            if(!entry.colors || entry.raw.size()!=length || memcmp(scratch.data(),entry.raw.data(),length)) {
                 auto set=std::make_shared<::LineEffects::ColorSet>();
                 for(size_t i=1;i<count;i++) {
-                    uint32_t c;memcpy(&c,raw.data()+4*i,4);
+                    uint32_t c;memcpy(&c,scratch.data()+4*i,4);
                     set->insert(c&0xffffff);
                     set->insert((c&0x00ff00)|((c&0xff)<<16)|((c>>16)&0xff));
                 }
-                entry.raw=std::move(raw);entry.colors=std::move(set);
+                entry.raw.assign(scratch.begin(),scratch.begin()+length);entry.colors=std::move(set);
             }
-            auto& value=input[slot];
             value.present=true;value.colors=entry.colors;
             const DWORD key=Word(palette+0x38)+4*number;
             const auto found=lineEffectAssignments.find(key);
@@ -283,14 +294,13 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
                     value.secondary=LocalTexture(names,actors,slot,LocalTextures::Target::Secondary);
                 }
             }
-            // Rule-linked effects: refresh rule geometry (first link, shades) every 250 ms.
-            static std::array<std::pair<ULONGLONG,std::vector<::LineEffects::RuleInput>>,6> ruleCache{};
             const auto ruleLines=ruleLineAssignments.find(key);
-            if(ruleLines==ruleLineAssignments.end()){ruleCache[slot]={};}
+            auto& cached=ruleCache[slot];
+            if(ruleLines==ruleLineAssignments.end())cached.key=0;
             else {
-                auto& cached=ruleCache[slot];
-                if(GetTickCount64()>=cached.first) {
-                    cached.first=GetTickCount64()+250;cached.second.clear();
+                if(cached.key!=key || cached.actor!=actors[slot].actor || cached.palette!=palette ||
+                   cached.revision!=colorAssignmentRevision) {
+                    auto rows=std::make_shared<::LineEffects::RuleList>();
                     const auto document=CapturePalette(Model(slot));
                     const auto fillRows=PaletteData::AssignFillRows(document.transformations,(int)document.groupSizes.size());
                     for(int index=0;index<(int)document.transformations.size();++index) {
@@ -298,11 +308,13 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
                         const auto effect=ruleLines->second.find(rule.id);
                         if(effect==ruleLines->second.end() || !rule.enabled || rule.previewMode==1)continue;
                         // A rule that only sets colors is detected by its first fill's spare row.
-                        if(!rule.links.empty())cached.second.push_back({rule.links.begin()->first,rule.links.begin()->second,rule.shadeMask,effect->second});
-                        else for(const auto& fill:fillRows)if(fill.rule==index){cached.second.push_back({fill.band,fill.row,rule.shadeMask,effect->second});break;}
+                        if(!rule.links.empty())rows->push_back({rule.links.begin()->first,rule.links.begin()->second,rule.shadeMask,effect->second});
+                        else for(const auto& fill:fillRows)if(fill.rule==index){rows->push_back({fill.band,fill.row,rule.shadeMask,effect->second});break;}
                     }
+                    if(rows->empty())rows.reset();
+                    cached={key,actors[slot].actor,palette,colorAssignmentRevision,std::move(rows)};
                 }
-                value.rules=cached.second;
+                value.rules=cached.rows;
             }
         }catch(...) {input[slot]=::LineEffects::SlotInput{};}
     }
@@ -414,7 +426,7 @@ struct NativeOverlayOverride {
 std::map<DWORD,NativeOverlayOverride> nativeDualOverlays;
 std::map<DWORD,NativeOverlayOverride> retiredDualOverlays;
 
-void RestoreRetiredOverlays(const std::vector<DWORD>& match) {
+void RestoreRetiredOverlays(const MatchIdentity& match) {
     using namespace OverlayEditor;
     bool restored=false;
     for(const auto& [address,entry]:retiredDualOverlays) {
@@ -451,7 +463,7 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
     const auto previousEntry=nativeDualOverlays.find(address);
     const auto previous=previousEntry==nativeDualOverlays.end()?std::optional<NativeOverlayOverride>{}:previousEntry->second;
     auto current=[owner,c]() {
-        try {return Valid(owner) && Read(owner.actor+0x330,1)[0]==c.Current_Pallete_Num;}
+        try {return Valid(owner) && SampleValue<BYTE>(owner.actor+0x330)==c.Current_Pallete_Num;}
         catch(...) {return false;}
     };
     auto replace=[owner](const Bytes& header) {PausedWrite(owner.address,header);Refresh();};
@@ -497,12 +509,21 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
             }
         },
         [current,owner,applied]() {
-            try {return current() && !applied->empty() && Read(owner.address,12)==*applied;}
+            try {return current() && !applied->empty() && HeaderMatches(owner.address,*applied);}
             catch(...) {return false;}
         },
-        [c]() {
-            auto live=OverlayEditor::CapturePalette(c);
-            return PaletteTextureMatch::Build(live.colors,live.groupSizes);
+        [palette=data.palette,number=c.Current_Pallete_Num,layout=baseline.groupSizes,
+         previous=std::vector<uint32_t>{},scratch=std::vector<uint32_t>(baseline.colors.size())]
+        (PaletteTextureMatch::Rows& rows) mutable {
+            // active() already checked the actor, palette object and installed header.
+            // Re-read the table pointer since the engine may replace color storage.
+            const DWORD address=Word(Word(palette+8)+4*number);
+            if(Word(palette+4)!=scratch.size() || !address ||
+               !ReadFillData(address,scratch.data(),scratch.size()*sizeof(uint32_t)))
+                throw std::runtime_error("Could not sample overlay colors.");
+            if(previous==scratch)return;
+            rows=PaletteTextureMatch::Build(scratch,layout);
+            previous=scratch;
         }
     };
     LiveOverlays::Start(std::move(request));
@@ -516,7 +537,8 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
 using namespace OverlayControls;
 void ForgetMatch() {
     ++MatchGeneration;
-    reading={};parsedFiles.clear();LocalTextures::ClearAll();
+    reading={};parsedFiles.clear();
+    if(!LegacyOnly())LocalTextures::ClearAll();
     SpriteViewer::ForgetMatch();
 #ifdef SGPE_DLL_VALIDATION
     CancelOverlayDrawPreview();
@@ -531,7 +553,7 @@ void ForgetMatch() {
         retiredDualOverlays.insert_or_assign(address,std::move(entry));
     nativeDualOverlays.clear();
     overlayDrafts.clear();
-    OverlayEditor::ForgetMatch();identity.clear();attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();nextCheck=0;
+    OverlayEditor::ForgetMatch();identity={};attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();nextCheck=0;
 }
 void ResetAutoLoad() {attempted.clear();attemptResults.clear();preparedColors.clear();retryAfter.clear();parsedFiles.clear();nextCheck=0;}
 void PaletteChanged() {
@@ -546,8 +568,8 @@ bool Load(const std::string& path) {
         if(Filing() || LiveOverlays::Busy())throw std::runtime_error("Wait for the current operation.");
         auto c=Current();
         request={path,c.Char_Name,c.ID,c.Current_Pallete_Num,LocalTextures::Generation(),MatchGeneration};
-        reading=FileWork([path,enabled=LocalTextures::Enabled()] {
-            return Companion::Load(PaletteData::PathFromText(path),enabled);
+        reading=FileWork([path,enabled=!LegacyOnly() && LocalTextures::Enabled()] {
+            return LoadForMode(PaletteData::PathFromText(path),enabled);
         });
         Status="Reading palette.";
         return true;
@@ -555,12 +577,15 @@ bool Load(const std::string& path) {
 }
 bool Save(const std::string& path,bool legacy,bool assign) {
     try {
+        if(LegacyOnly())legacy=true;
         if(Filing() || LiveOverlays::Busy())throw std::runtime_error("Wait for the current operation.");
         auto c=Current();
         request={path,c.Char_Name,c.ID,c.Current_Pallete_Num,LocalTextures::Generation(),MatchGeneration,assign,legacy};
-        writing=FileWork([path,legacy,d=OverlayEditor::CapturePalette(c),enabled=LocalTextures::Enabled(),
-                          choices=LocalTextures::Snapshot(c.Char_Name,c.Current_Pallete_Num)] {
-            Companion::Save(PaletteData::PathFromText(path),d,legacy,enabled,choices);
+        writing=FileWork([path,legacy,d=OverlayEditor::CapturePalette(c),enabled=!LegacyOnly() && LocalTextures::Enabled(),
+                          choices=LegacyOnly()?Companion::Choices{}:LocalTextures::Snapshot(c.Char_Name,c.Current_Pallete_Num)] {
+            const auto target=PaletteData::PathFromText(path);
+            if(LegacyOnly())Companion::CheckColorsOnlyTarget(target);
+            Companion::Save(target,d,legacy,enabled,choices);
         });
         Status="Saving palette.";
         return true;
@@ -600,31 +625,73 @@ void FinishFileWork() {
             return;
         }
         OverlayEditor::ApplyPalette(c,d);
-        LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,loaded.choices,request.generation);
+        if(!LegacyOnly())LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,loaded.choices,request.generation);
         Sync();
         overlayDrafts.erase(DraftKey(c));
-        Status=d.legacy?"Legacy colors loaded; existing advanced assignments preserved.":"Colors and applied shader settings loaded."+loaded.warning;
+        Status=LegacyOnly()?"Loaded colors only.":d.legacy?"Legacy colors loaded; existing advanced assignments preserved.":"Colors and applied shader settings loaded."+loaded.warning;
     }catch(const std::exception& e){Status=std::string("Load failed: ")+e.what();}
 }
+// Keep predicate polling at game speed, but do not scan palette colors or
+// shadows unless a consumer exists. Clear previously published state once.
+void UpdateEffects(DWORD root,const SlotActors& actors) {
+    using namespace OverlayEditor;
+    static bool hadTriggers=false,hadTrails=false,hadLines=false;
+    static unsigned long long revision=~0ull;
+    static bool triggerRules=false;
+    if(revision!=colorAssignmentRevision) {
+        revision=colorAssignmentRevision;
+        triggerRules=std::any_of(colorAssignments.begin(),colorAssignments.end(),[](const auto& item){
+            return !item.second.trailOffsets.empty() || !item.second.outlineOffsets.empty();
+        });
+    }
+    const bool triggers=triggerRules || MainThread::b_DisplaySuperShadows.load();
+    if(triggers) {
+        try {PushTrailTriggers(root,actors);}
+        catch(const std::exception& e){NativePaletteObserver::ClearTrails();outlineActive={};Status=e.what();}
+    } else if(hadTriggers) {
+        NativePaletteObserver::ClearTrails();
+        outlineActive={};
+    }
+    hadTriggers=triggers;
+    const bool trails=!superShadowAssignments.empty();
+    const bool lines=!lineEffectAssignments.empty() || !ruleLineAssignments.empty() ||
+        LocalTextures::HasBindings() || std::any_of(outlineActive.begin(),outlineActive.end(),
+            [](const auto& activity){return activity.active;});
+    if(trails || lines) {
+        const auto names=ReadSlotNames(actors);
+        if(trails)PushTrailEffects(actors,names);
+        if(lines)PushLineEffects(actors,names);
+    }
+    if(!trails && hadTrails)TrailShadowEffects::Clear();
+    if(!lines && hadLines){::LineEffects::Clear();StarOutline::Clear();}
+    hadTrails=trails;hadLines=lines;
+    PushColorFills(actors);
+}
+
 void Tick() {
     if(writing.valid())FinishFileWork();
     // The hook table never changes, so build it once instead of on every frame.
     static bool hostRegistered=false;
-    if(!hostRegistered){MoveContextHost::Register();hostRegistered=true;}
+    if(!hostRegistered && !LegacyOnly()){MoveContextHost::Register();hostRegistered=true;}
     try {
         auto& process=ProcessManager::instance();if(!process.s_SG_Process)return;
         OverlayEditor::Bind(process.s_SG_Process,process.s_BaseAddress);OverlayEditor::Tick();
         DWORD root=OverlayEditor::Word(process.s_BaseAddress+0x85ea4c);
-        if(!root || OverlayEditor::Word(root+0x168)!=4) {if(!identity.empty())ForgetMatch();return;}
-        std::vector<DWORD> current{root};
-        for(int slot=0;slot<6;slot++) {auto actor=OverlayEditor::Word(root+0x5e8+4*slot);current.push_back(actor);current.push_back(actor?OverlayEditor::Word(actor+0x328):0);}
+        if(!root || OverlayEditor::Word(root+0x168)!=4) {if(identity[0])ForgetMatch();return;}
+        MatchIdentity current{root};
+        for(int slot=0;slot<6;slot++) {
+            const DWORD actor=OverlayEditor::Word(root+0x5e8+4*slot);
+            current[1+2*slot]=actor;
+            current[2+2*slot]=actor?OverlayEditor::Word(actor+0x328):0;
+        }
         if(identity!=current) {
             ForgetMatch();
             RestoreRetiredOverlays(current);
             identity=current;
         }
+        const auto actors=ReadSlotActors(current);
         int selected=PlayableCharactersManager::GetCurrentCharacterIndex();
-        if(selected>=0 && Model(selected).Current_Pallete_Num!=PlayableCharactersManager::GetCurrentCharacter().Current_Palette_Num) {
+        if(selected>=0 && selected<6 && actors[selected].valid && actors[selected].number!=PlayableCharactersManager::GetCurrentCharacter().Current_Palette_Num) {
             PaletteChanged();
             Sync();
         }
@@ -633,13 +700,7 @@ void Tick() {
         if(cachedGeneration!=LocalTextures::Generation()) {
             parsedFiles.clear();cachedGeneration=LocalTextures::Generation();
         }
-        const auto actors=ReadSlotActors(current);
-        const auto names=ReadSlotNames(actors);
-        try {PushTrailTriggers(root,actors);}
-        catch(const std::exception& e){NativePaletteObserver::ClearTrails();outlineActive={};Status=e.what();}
-        PushTrailEffects(actors,names);
-        PushLineEffects(actors,names);
-        PushColorFills(actors);
+        if(!LegacyOnly())UpdateEffects(root,actors);
         auto now=GetTickCount64();if(now<nextCheck)return;nextCheck=now+250;
 #ifdef SGPE_DLL_VALIDATION
         if(!LiveOverlays::Busy() && TickOverlayProbe())return;
@@ -661,13 +722,24 @@ void Tick() {
 #endif
         if(Filing())return;
         std::set<std::pair<std::string,int>> entries;
+        // Reuse the frame snapshot across assignments, including duplicate characters.
+        std::array<Character,6> models{};
+        for(int slot=0;slot<6 && !AutoPalette::Auto_Pals.empty();++slot) {
+            if(!actors[slot].valid)continue;
+            const auto name=OverlayEditor::SampleValue<std::array<char,16>>(actors[slot].actor+0x310);
+            const auto end=std::find(name.begin(),name.end(),0);
+            if(end==name.end())continue;
+            auto& model=models[slot];
+            model.ID=slot;model.Current_Pallete_Num=actors[slot].number;
+            model.Char_Name.assign(name.begin(),end);
+        }
         for(auto& entry:AutoPalette::Auto_Pals) {
             if(!entry.Enabled) {entry.Status="Disabled";continue;}
             if(!entries.insert({entry.CharName,entry.PalNum}).second){entry.Status="Duplicate assignment";continue;}
             bool found=false;
             for(int slot=0;slot<6;slot++) {
-                if(!current[1+2*slot])continue;
-                auto c=Model(slot);if(c.Char_Name!=entry.CharName || c.Current_Pallete_Num!=entry.PalNum)continue;
+                auto& c=models[slot];
+                if(c.Char_Name.empty() || c.Char_Name!=entry.CharName || c.Current_Pallete_Num!=entry.PalNum)continue;
                 found=true;
                 auto key=std::to_string(current[2+2*slot])+":"+std::to_string(entry.PalNum);
                 try {
@@ -724,16 +796,21 @@ void Tick() {
                     if(LiveOverlays::Busy())continue;
                     attempted[key]=fingerprint;
                     OverlayEditor::ApplyPalette(c,document);
-                    LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,choices,generation);
+                    if(!LegacyOnly())LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,choices,generation);
                     overlayDrafts.erase(DraftKey(c));
-                    if(slot==selected)Sync();entry.Status="Loaded colors and shader settings."+warning;attemptResults[key]=entry.Status;
+                    if(slot==selected)Sync();
+                    entry.Status=LegacyOnly()?"Loaded colors only.":"Loaded colors and shader settings."+warning;attemptResults[key]=entry.Status;
                 } catch(const std::exception& e) {entry.Status=std::string("Auto-load failed: ")+e.what();attemptResults[key]=entry.Status;}
             }
             if(!found)entry.Status="Waiting for this character and palette number.";
         }
     } catch(const std::exception& e) {NativePaletteObserver::ClearTrails();Status=e.what();}
 }
-std::vector<int> PreviewLayout() { return OverlayEditor::CapturePalette(Current()).groupSizes; }
+std::vector<int> PreviewLayout() {
+    std::vector<int> layout;
+    for(const auto& group:OverlayEditor::AppearanceData(Current()).groups)layout.push_back(group.count);
+    return layout;
+}
 std::set<int> PreviewBands(const ColorGroup& group) { return GroupBands(OverlayEditor::AppearanceData(Current()),group); }
 bool Busy() { return Filing() || LiveOverlays::Busy(); }
 namespace {
@@ -746,6 +823,7 @@ PaletteData::Document PendingDocument() {
 }
 }
 bool HasPending() {
+    if(LegacyOnly())return false;
     try {
         auto c=Current();if(!overlayDrafts.count(DraftKey(c)))return false;
         auto live=OverlayEditor::CapturePalette(c);auto staged=PendingDocument();
@@ -770,7 +848,7 @@ void ApplyPending() {
         }
     }catch(const std::exception& e){Status=std::string("Apply failed: ")+e.what();}
 }
-std::vector<PaletteData::Transformation> PreviewRules() {return OverlayEditor::CapturePalette(Current()).transformations;}
+std::vector<PaletteData::Transformation> PreviewRules() {if(LegacyOnly())return {};return OverlayEditor::CapturePalette(Current()).transformations;}
 std::string GroupEffects(const ColorGroup& group) {
     try {
         auto c=Current();
@@ -1006,7 +1084,7 @@ void DrawCustomTextures(const Character& c) {
     SectionUi::Section section("Custom textures (this PC only)");if(!section)return;
     ImGui::TextWrapped("Use your own PNG or DDS images in place of a palette's built-in overlay, line or trail texture. "
         "Save Palette stores choices beside the .pal in a .pal.textures.json file. Keep the pair together. The .pal alone uses built-in textures.");
-    bool enabled=LocalTextures::Enabled();
+    bool enabled=!LegacyOnly() && LocalTextures::Enabled();
     if(ImGui::Checkbox("Use custom textures",&enabled)) {
         LocalTextures::SetEnabled(enabled);
         Status=enabled?"Custom textures turned on.":"Custom textures off. Saved companions are preserved.";

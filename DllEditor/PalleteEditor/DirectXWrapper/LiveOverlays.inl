@@ -15,7 +15,7 @@ struct RenderEffect {
     ComPtr<IDirect3DPixelShader9> shader;
     ComPtr<IDirect3DTexture9> bands;
     std::function<bool()> active;
-    std::function<PaletteTextureMatch::Rows()> currentColors;
+    std::function<void(PaletteTextureMatch::Rows&)> currentColors;
     bool visible = false;
 };
 struct Pending {
@@ -35,16 +35,16 @@ inline std::optional<Pending> pending;
 inline std::map<std::pair<int,int>, RenderEffect> effects;
 
 inline PaletteTextureMatch::VisibilityHistory visibility;
-inline bool watchVisibility=false;
+inline ULONGLONG visibilityUntil=0;
 // Palette textures already recorded this frame. A fighter's palette is drawn many times per frame
 // with the same contents, so it is read and recorded once per frame instead of on every draw.
 inline std::vector<IDirect3DBaseTexture9*> recordedThisFrame;
-bool WatchingVisibility(){return watchVisibility;}
+bool WatchingVisibility(){return visibilityUntil!=0;}
 bool VisiblePalette(const PaletteTextureMatch::Rows& expected) {
-    watchVisibility=true;return visibility.Contains(expected);
+    visibilityUntil=GetTickCount64()+750;return visibility.Contains(expected);
 }
 void RecordPalette(IDirect3DBaseTexture9* base) {
-    if(!watchVisibility || !base || base->GetType()!=D3DRTYPE_TEXTURE)return;
+    if(!WatchingVisibility() || !base || base->GetType()!=D3DRTYPE_TEXTURE)return;
     if(std::find(recordedThisFrame.begin(),recordedThisFrame.end(),base)!=recordedThisFrame.end())return;
     recordedThisFrame.push_back(base);
     auto* texture=static_cast<IDirect3DTexture9*>(base);D3DSURFACE_DESC desc{};
@@ -93,17 +93,20 @@ void Cancel() {
 }
 void Clear() {
     Cancel();
-    visibility.Clear();watchVisibility=false;recordedThisFrame.clear();
+    visibility.Clear();visibilityUntil=0;recordedThisFrame.clear();
     effects.clear();
 }
 
 inline void Tick(IDirect3DDevice9* device) {
+    // Autoload polls at 250 ms. Stop locking textures after the last waiter.
+    if(visibilityUntil && GetTickCount64()>=visibilityUntil){visibilityUntil=0;visibility.Clear();}
+    if(!visibilityUntil && effects.empty() && !pending)return;
     visibility.Advance();
     recordedThisFrame.clear();
     for(auto& [slot,effect]:effects) {
         try {
             effect.visible=effect.active();
-            if(effect.visible)effect.colors=effect.currentColors();
+            if(effect.visible)effect.currentColors(effect.colors);
         }catch(...) {effect.visible=false;}
     }
     if(!pending)return;
@@ -114,6 +117,12 @@ inline void Tick(IDirect3DDevice9* device) {
         auto& task=*pending;
         if(task.marker.empty()) {
             if(task.observed.empty())return;
+            // Keep observing the marker until both DDS files and the shader are ready.
+            namespace Resources=RendererTrace::OverlayDrawValidation;
+            const auto* first=Resources::OverlayBytes(task.request.primary.texture);
+            const auto* second=Resources::OverlayBytes(task.request.secondary.texture);
+            const auto* shader=Resources::ShaderBytes("overlay-shader/prototype.bin");
+            if(!first || !second || !shader){task.observed.clear();return;}
             task.effect.primary=RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,task.request.primary.texture);
             task.effect.secondary=RendererTrace::OverlayDrawValidation::LoadOverlayTexture(device,task.request.secondary.texture);
             RendererTrace::OverlayDrawValidation::BuildResources(device,task.request.secondary.bands,

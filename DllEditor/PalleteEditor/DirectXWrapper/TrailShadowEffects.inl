@@ -194,8 +194,9 @@ void Update(const std::array<SlotInput,6>& input) {
         const auto& a=slots[i];const auto& b=input[i];
         if(a.present!=b.present || a.shadow1!=b.shadow1 || a.shadow2!=b.shadow2 || a.effect!=b.effect || a.localTexture!=b.localTexture)changed=true;
     }
+    if(!changed)return;
     slots=input;
-    if(changed)owners.clear();
+    owners.clear();
     anyEffect=false;sharedConflict=false;
     for(const auto& slot:slots)if(slot.present && slot.effect)anyEffect=true;
     for(size_t i=0;i<slots.size();i++)for(size_t j=i+1;j<slots.size();j++) {

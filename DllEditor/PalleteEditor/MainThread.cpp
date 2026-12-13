@@ -160,15 +160,13 @@ void OptionsProcessing() {
 }
 
 int MainLoop() {
-	int s_GameStatus;
-	MemoryWorker::ReadProcessMemoryWithOffsets(
-		ProcessManager::instance().s_SG_Process,
-		ProcessManager::instance().s_BaseAddress, 
-		{
-		static_cast<uintptr_t>(AddressTable::Base_Adress()),
-		static_cast<uintptr_t>(AddressTable::Offset_GameStatus())  // Приведение к нужному типу
-		},
-		&s_GameStatus);
+    static const std::vector<uintptr_t> statusOffsets{
+        static_cast<uintptr_t>(AddressTable::Base_Adress()),
+        static_cast<uintptr_t>(AddressTable::Offset_GameStatus())
+    };
+    int s_GameStatus=0;
+    if(!MemoryWorker::ReadProcessMemoryWithOffsets(ProcessManager::instance().s_SG_Process,
+        ProcessManager::instance().s_BaseAddress,statusOffsets,&s_GameStatus))return 0;
 
 	if (s_GameStatus == GAME_STATUS_MATCH_STARTED && !MainThread::Match_Readed) {
 		LOG_LOCAL_INFO(MainThreadLogger, "We are start a new match");

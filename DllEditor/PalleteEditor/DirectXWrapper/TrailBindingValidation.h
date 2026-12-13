@@ -164,7 +164,9 @@ inline void DumpTexture(IDirect3DBaseTexture9* palette,const char* kind) {
     dumpTextures[id]={{"kind",kind},{"readable",texels.has_value()},{"ownerMask",texels?OwnerMask(*texels):0u},{"nonEmptyRows",rows}};
 }
 
+inline std::optional<Json> deferred;
 inline void Reset() {
+    deferred.reset();
     owners.clear();targetSlot=-1;
     deadline=0;pairing.clear();frameTrails.clear();frameSources.clear();
     trailTexture.Reset();trailTable.Reset();
@@ -220,13 +222,16 @@ inline void Tick(IDirect3DDevice9* device) {
             PaletteData::AtomicWriteText("trail-binding-result.json",summary.dump(2));
         }
     }
-    const std::filesystem::path request="trail-binding.request.json";
-    if(!std::filesystem::exists(request))return;
+    static OverlayDrawValidation::RequestReader reader;
     try {
-        if(std::filesystem::file_size(request)>1024)throw std::runtime_error("Request too large.");
-        Json data;
-        {std::ifstream input(request);input>>data;}
-        std::filesystem::remove(request);
+        if(!deferred)deferred=reader.Poll("trail-binding.request.json",1024);
+        if(!deferred)return;
+        auto data=std::move(*deferred);
+        deferred.reset();
+        if(data.value("action","start")=="start" && (
+            (data.contains("texture") && !OverlayDrawValidation::OverlayBytes(data.at("texture").get<std::string>())))) {
+            deferred=std::move(data);return;
+        }
         if(data.value("action",std::string("start"))=="dump") {
             ReadSlots();slotsTick=GetTickCount64();
             dumpTextures=Json::object();dumpFrames=2;

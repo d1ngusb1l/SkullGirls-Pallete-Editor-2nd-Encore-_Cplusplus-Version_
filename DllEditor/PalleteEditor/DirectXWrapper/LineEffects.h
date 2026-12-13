@@ -18,11 +18,12 @@ struct RuleInput {
     PaletteData::LineEffects effect;
     bool operator==(const RuleInput&) const=default;
 };
+using RuleList=std::vector<RuleInput>;
 struct SlotInput {
     bool present=false;
     std::shared_ptr<const ColorSet> colors;   // replaced only when the slot's palette colors change
     std::optional<PaletteData::LineEffects> effect;   // base effect
-    std::vector<RuleInput> rules;                     // first active rule wins over the base
+    std::shared_ptr<const RuleList> rules;                     // first active rule wins over the base
     std::string primary,secondary;
     std::string localTexture;                         // custom texture drawn instead of any built-in line texture (this PC only)
 };

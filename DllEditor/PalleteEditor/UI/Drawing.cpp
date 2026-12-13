@@ -174,7 +174,7 @@ void Drawing::Draw()
 					DrawPaletteTabItem();
 					ImGui::EndTabItem();
 				}
-                if (ImGui::BeginTabItem("Advanced",nullptr,openAdvanced?ImGuiTabItemFlags_SetSelected:0)) {
+                if (!AdvancedPalette::LegacyOnly() && ImGui::BeginTabItem("Advanced",nullptr,openAdvanced?ImGuiTabItemFlags_SetSelected:0)) {
                     openAdvanced=false;
                     if (!MainThread::Match_Readed) {
                         ImGui::TextUnformatted("Start a match to use advanced settings.");
@@ -239,7 +239,7 @@ void Drawing::DrawMenuBar() {
 
 			}
 			else {
-				if (ImGui::MenuItem("Save Palette"))
+				if (ImGui::MenuItem(AdvancedPalette::LegacyOnly()?"Save colors only":"Save Palette"))
 				{
                     saveAndAssign=false;saveLegacy=false;
 					IGFD::FileDialogConfig config;
@@ -248,12 +248,12 @@ void Drawing::DrawMenuBar() {
 					ImGuiFileDialog::Instance()->OpenDialog("SavePaletteFile", "Save Palette File", ".pal", config);
 				}
 
-                if(ImGui::MenuItem("Save palette and auto-load")) {
+                if(ImGui::MenuItem(AdvancedPalette::LegacyOnly()?"Save colors and auto-load":"Save palette and auto-load")) {
                     saveAndAssign=true;saveLegacy=false;
                     IGFD::FileDialogConfig cfg;cfg.path=".";cfg.flags=ImGuiFileDialogFlags_ConfirmOverwrite;
                     ImGuiFileDialog::Instance()->OpenDialog("SavePaletteFile","Save palette and auto-load",".pal",cfg);
                 }
-                if(ImGui::MenuItem("Export legacy colors only")) {
+                if(!AdvancedPalette::LegacyOnly() && ImGui::MenuItem("Export legacy colors only")) {
                     saveAndAssign=false;saveLegacy=true;
                     IGFD::FileDialogConfig cfg;cfg.path=".";cfg.flags=ImGuiFileDialogFlags_ConfirmOverwrite;
                     ImGuiFileDialog::Instance()->OpenDialog("SavePaletteFile","Export legacy colors only",".pal",cfg);
@@ -320,6 +320,7 @@ void Drawing::DrawPaletteTabItem() {
 
 	ImGui::Spacing();
 
+    if(AdvancedPalette::LegacyOnly())ImGui::TextDisabled("Legacy only - colors, lines and shadows");
     if (!AdvancedPalette::Status.empty())
         ImGui::TextWrapped("%s", AdvancedPalette::Status.c_str());
 
@@ -463,14 +464,15 @@ void Drawing::DrawCharacterColors() {
         ImGui::BeginChild("Color groups",ImVec2(0,0),true);
         const auto& style=ImGui::GetStyle();
         auto buttonWidth=[&](const char* label){return std::ceil(ImGui::CalcTextSize(label).x+style.FramePadding.x*2+4);};
-        const float studioWidth=buttonWidth("Color Studio"),effectsWidth=buttonWidth("Effects");
+        const bool showEffects=!AdvancedPalette::LegacyOnly();
+        const float studioWidth=buttonWidth("Color Studio"),effectsWidth=showEffects?buttonWidth("Effects"):0;
         const float copyWidth=buttonWidth("Copy"),pasteWidth=buttonWidth("Paste matching");
         const float minimumWidth=studioWidth+effectsWidth+copyWidth+pasteWidth+style.CellPadding.x*10+ImGui::GetFrameHeight()*2;
         const float tableWidth=std::max(minimumWidth,ImGui::GetContentRegionAvail().x-style.ScrollbarSize);
-        if(ImGui::BeginTable("Grouped palette rows",5,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_ScrollX|ImGuiTableFlags_ScrollY,ImVec2(0,0),tableWidth)) {
+        if(ImGui::BeginTable(showEffects?"Grouped palette rows":"Legacy palette rows",showEffects?5:4,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_ScrollX|ImGuiTableFlags_ScrollY,ImVec2(0,0),tableWidth)) {
             ImGui::TableSetupColumn("Swatches",ImGuiTableColumnFlags_WidthStretch);
             ImGui::TableSetupColumn("Color Studio",ImGuiTableColumnFlags_WidthFixed,studioWidth);
-            ImGui::TableSetupColumn("Effects",ImGuiTableColumnFlags_WidthFixed,effectsWidth);
+            if(showEffects)ImGui::TableSetupColumn("Effects",ImGuiTableColumnFlags_WidthFixed,effectsWidth);
             ImGui::TableSetupColumn("Copy",ImGuiTableColumnFlags_WidthFixed,copyWidth);
             ImGui::TableSetupColumn("Paste",ImGuiTableColumnFlags_WidthFixed,pasteWidth);
             for(int n=0;n<int(groups.size());++n) {
@@ -486,23 +488,27 @@ void Drawing::DrawCharacterColors() {
                 }
                 ImGui::TableSetColumnIndex(1);
                 if(ImGui::Button("Color Studio",ImVec2(studioWidth,0))){selected=n;ColorWheel::Open(group);}
-                ImGui::TableSetColumnIndex(2);
-                if(ImGui::Button("Effects",ImVec2(effectsWidth,0))){selected=n;ImGui::OpenPopup("Group tools");}
-                if(ImGui::BeginPopup("Group tools")) {
-                    ImGui::TextUnformatted(group.groupName.c_str());AdvancedPalette::DrawGroup(group);
-                    if(AdvancedPalette::OpenAdvanced){openAdvanced=true;AdvancedPalette::OpenAdvanced=false;}
-                    ImGui::EndPopup();
+                if(showEffects) {
+                    ImGui::TableSetColumnIndex(2);
+                    if(ImGui::Button("Effects",ImVec2(effectsWidth,0))){selected=n;ImGui::OpenPopup("Group tools");}
+                    if(ImGui::BeginPopup("Group tools")) {
+                        ImGui::TextUnformatted(group.groupName.c_str());AdvancedPalette::DrawGroup(group);
+                        if(AdvancedPalette::OpenAdvanced){openAdvanced=true;AdvancedPalette::OpenAdvanced=false;}
+                        ImGui::EndPopup();
+                    }
                 }
-                ImGui::TableSetColumnIndex(3);
+                ImGui::TableSetColumnIndex(showEffects?3:2);
                 if(ImGui::Button("Copy",ImVec2(copyWidth,0)))CopyGroupColors(group);
-                ImGui::TableSetColumnIndex(4);ImGui::BeginDisabled(s_ClipboardColors.empty());
+                ImGui::TableSetColumnIndex(showEffects?4:3);ImGui::BeginDisabled(s_ClipboardColors.empty());
                 const bool matches=s_ClipboardColors.size()==group.count;
                 if(ImGui::Button(matches?"Paste###PasteGroup":"Paste matching###PasteGroup",ImVec2(pasteWidth,0)))PasteGroupColors(group);
                 if(!matches && ImGui::IsItemHovered())ImGui::SetTooltip("Paste matching swatches: %u of %d",unsigned(std::min(s_ClipboardColors.size(),size_t(group.count))),group.count);
                 ImGui::EndDisabled();
-                const auto effects=AdvancedPalette::GroupEffects(group);
-                if(effects!="No applied effects") {
-                    ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);ImGui::TextWrapped("%s",effects.c_str());
+                if(showEffects) {
+                    const auto effects=AdvancedPalette::GroupEffects(group);
+                    if(effects!="No applied effects") {
+                        ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);ImGui::TextWrapped("%s",effects.c_str());
+                    }
                 }
                 ImGui::PopID();
             }
@@ -559,7 +565,7 @@ void Drawing::DrawSpritePreviewWindow() {
                 try {
                     auto layout=AdvancedPalette::PreviewLayout();std::set<int> bands;
                     int first=0;for(int band=0;band<layout.size();++band){if(first<group.startIndex+group.count && first+layout[band]>group.startIndex)bands.insert(band);first+=layout[band];}
-                    SpriteViewer::Draw(PlayableCharactersManager::GetCurrentCharacterIndex(),target.Current_Palette_Num,target.Char_Name,target.Character_Colors,target.LineColor,layout,group,bands,AdvancedPalette::PreviewRules());
+                    SpriteViewer::Draw(PlayableCharactersManager::GetCurrentCharacterIndex(),target.Current_Palette_Num,target.Char_Name,target.Character_Colors,target.LineColor,layout,group,bands,AdvancedPalette::PreviewRules(),!AdvancedPalette::LegacyOnly());
                 }catch(const std::exception& e){ImGui::TextWrapped("Preview unavailable: %s",e.what());}
             }else ImGui::TextWrapped("No color groups available for this fighter.");
         }
@@ -695,11 +701,17 @@ void Drawing::DrawOptionsTabItem()
 	if (ImGui::Checkbox("Don't display shadows", &Drawing_NODisplayShadows)) {
 		MainThread::b_NODisplayShadows.store(Drawing_NODisplayShadows); //And now, we save this in our atomic bool
 	}
-	bool Drawing_DisplaySuperShadows = MainThread::b_DisplaySuperShadows.load();
-	if (ImGui::Checkbox("Display super shadow", &Drawing_DisplaySuperShadows)) {
-		MainThread::b_DisplaySuperShadows.store(Drawing_DisplaySuperShadows); //And now, we save this in our atomic bool
-	}
+    if(!AdvancedPalette::LegacyOnly()) {
+        bool preview=MainThread::b_DisplaySuperShadows.load();
+        if(ImGui::Checkbox("Display super shadow",&preview))MainThread::b_DisplaySuperShadows.store(preview);
+    }
 	ImGui::Checkbox("Simple Color Edit", &bDrawSimpleColorEdit);
+    ImGui::SeparatorText("Palette mode");
+    static bool legacy=AdvancedPalette::LegacyOnly();
+    if(ImGui::Checkbox("Legacy only",&legacy))config::set_json("legacyOnly",legacy);
+    ImGui::TextWrapped("Keep color editing, Color Studio and auto-load. Ignore rules, overlays, rainbow, trails, outlines and custom textures. Saves contain colors only.");
+    if(legacy!=AdvancedPalette::LegacyOnly())
+        ImGui::TextWrapped("Restart Skullgirls to switch modes. The current match keeps its settings.");
     ImGui::SeparatorText("Controls");
     bool navigation=keyboardNavigation==1;
     if(ImGui::Checkbox("Keyboard navigation in the editor",&navigation)) {

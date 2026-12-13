@@ -37,7 +37,45 @@ inline void ReleaseDevice(){targetShaders.clear();}
 namespace RendererTrace::OverlayDrawValidation {
 
 #ifdef SGPE_DLL_VALIDATION
+// Diagnostic builds also defer request reads, including optional palette
+// parsing. Polling an empty directory must not queue a job on every draw.
+class RequestReader {
+    std::future<std::optional<Json>> pending;
+    ULONGLONG next=0;
+public:
+    std::optional<Json> Poll(const char* filename,size_t limit,bool resolveOverlay=false) {
+        if(pending.valid()) {
+            if(pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return {};
+            return pending.get();
+        }
+        const auto now=GetTickCount64();
+        if(now<next)return {};
+        next=now+100;
+        pending=PaletteJobs::FileWork([path=std::string(filename),limit,resolveOverlay]() -> std::optional<Json> {
+            if(!std::filesystem::exists(path))return {};
+            if(std::filesystem::file_size(path)>limit)throw std::runtime_error("Request too large.");
+            Json data;
+            {std::ifstream input(path);input>>data;}
+            std::filesystem::remove(path);
+            if(resolveOverlay && data.value("action","")=="preview" && data.contains("paletteFile")) {
+                const auto file=PaletteData::PathFromText(data.at("paletteFile").get<std::string>());
+                if(file.extension()!=L".pal")throw std::runtime_error("Expected a .pal preview file.");
+                const auto document=PaletteData::ReadFile(file);
+                if(!document.secondOverlay)throw std::runtime_error("Preview file requires two overlays.");
+                const auto& assignment=*document.secondOverlay;
+                data["secondTexture"]=assignment.texture;
+                data["secondTintBand"]=assignment.tintBand;
+                data["secondBands"]=assignment.bands;
+                data.erase("paletteFile");
+            }
+            return data;
+        });
+        return {};
+    }
+};
+inline std::optional<Json> deferred;
 inline void Reset() {
+    deferred.reset();
     if(deadline)AdvancedPalette::FinishOverlayPreview();
     deadline=0;
     captureSlot=0;
@@ -48,13 +86,8 @@ inline void Reset() {
 
 inline void BuildResources(IDirect3DDevice9* device,const std::set<int>& bands,unsigned primaryTint,
     unsigned secondaryTint,ComPtr<IDirect3DPixelShader9>& shaderOut,ComPtr<IDirect3DTexture9>& bandMap) {
-    std::ifstream shader("overlay-shader/prototype.bin",std::ios::binary|std::ios::ate);
-    const auto size=shader.tellg();
-    if(size<8 || size>65536 || static_cast<size_t>(size)%4)throw std::runtime_error("Invalid prototype file.");
-    std::vector<DWORD> tokens(static_cast<size_t>(size)/4);
-    shader.seekg(0);
-    if(!shader.read(reinterpret_cast<char*>(tokens.data()),size) || tokens.front()!=D3DPS_VERSION(3,0) ||
-       tokens.back()!=0xffff || FAILED(device->CreatePixelShader(tokens.data(),shaderOut.ReleaseAndGetAddressOf())))
+    const auto* tokens=ShaderBytes("overlay-shader/prototype.bin");
+    if(!tokens || FAILED(device->CreatePixelShader(tokens->data(),shaderOut.ReleaseAndGetAddressOf())))
         throw std::runtime_error("Could not create the prototype shader.");
     if(FAILED(device->CreateTexture(1,256,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,bandMap.ReleaseAndGetAddressOf(),nullptr)))
         throw std::runtime_error("Could not create the band selector.");
@@ -75,13 +108,18 @@ inline void Tick(IDirect3DDevice9* device) {
         Reset();
         PaletteData::AtomicWriteText("overlay-draw-result.json",Json{{"drawsReplaced",count},{"finished",true}}.dump(2));
     }
-    const std::filesystem::path request="overlay-draw.request.json";
-    if(!std::filesystem::exists(request))return;
+    static OverlayDrawValidation::RequestReader reader;
     try {
-        if(std::filesystem::file_size(request)>1024)throw std::runtime_error("Request too large.");
-        Json data;
-        {std::ifstream input(request);input>>data;}
-        std::filesystem::remove(request);
+        if(!deferred)deferred=reader.Poll("overlay-draw.request.json",1024,true);
+        if(!deferred)return;
+        auto data=std::move(*deferred);
+        deferred.reset();
+        if(data.value("action","")=="preview") {
+            if(!ShaderBytes("overlay-shader/prototype.bin") ||
+               (data.contains("secondTexture") && !OverlayBytes(data.at("secondTexture").get<std::string>()))) {
+                deferred=std::move(data);return;
+            }
+        }
         const auto action=data.at("action").get<std::string>();
         if(action=="capture-first" || action=="capture-second") {
             if(deadline)throw std::runtime_error("Draw test already active.");
@@ -92,16 +130,7 @@ inline void Tick(IDirect3DDevice9* device) {
         if(action!="preview" || deadline || !first || !feature)
             throw std::runtime_error("Capture the target draw before starting the preview.");
         std::set<int> bands;
-        if(data.contains("paletteFile")) {
-            const auto path=PaletteData::PathFromText(data.at("paletteFile").get<std::string>());
-            if(path.extension()!=L".pal")throw std::runtime_error("Expected a .pal preview file.");
-            const auto document=PaletteData::ReadFile(path);
-            if(!document.secondOverlay)throw std::runtime_error("Preview file requires two overlays.");
-            const auto& assignment=*document.secondOverlay;
-            second=LoadOverlayTexture(device,assignment.texture);
-            tint[1]=static_cast<unsigned>(assignment.tintBand);
-            bands=assignment.bands;
-        } else if(data.contains("secondTexture")) {
+        if(data.contains("secondTexture")) {
             const int index=data.value("secondTintBand",0);
             if(index<0 || index>255)throw std::runtime_error("Invalid second overlay tint band.");
             second=LoadOverlayTexture(device,data.at("secondTexture").get<std::string>());

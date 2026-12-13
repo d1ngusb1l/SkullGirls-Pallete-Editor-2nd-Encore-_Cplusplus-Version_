@@ -22,6 +22,16 @@ Keep the editor running for auto-loading. Advanced overrides are restored on nor
 
 ## In-game DLL
 
+### Legacy only
+
+In **Options → Palette mode**, enable **Legacy only** and restart Skullgirls. The default is off. Restart again after switching it off to restore the full editor.
+
+- Keep color editing, line and shadow colors, Color Studio, sprite viewing and Autoload. The Advanced tab, group Effects buttons, rule simulator and super shadow preview are hidden.
+- Manual loads and Autoload use base colors from supported palettes. Rules, color links, animated hue, overlays, line and trail effects, outlines and custom texture choices stay inactive.
+- Saves use the colors-only format. Pick a new filename when an existing palette has effects or a companion file. Loading never converts a file on disk.
+
+### Full editor
+
 - The DLL tracks shared move phases per fighter so a transformation can continue through its associated loops, landings, and recovery. Load palettes manually for each player, even when both players use the same palette number.
 - Save palettes with two overlay textures. The standalone editor previews the primary texture and preserves both assignments. The DLL renders both supported overlays with the bundled shader.
 - Search color groups and switch targets from the shared Palette and Advanced controls. Paste matching swatches between different-sized groups, undo a paste in one step, or stage linked ramp edits in Color Studio.
