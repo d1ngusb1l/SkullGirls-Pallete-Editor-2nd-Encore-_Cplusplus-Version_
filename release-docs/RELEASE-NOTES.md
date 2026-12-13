@@ -1,4 +1,4 @@
-# Skullgirls Palette Editor V1 — 1.3.0 draft
+# Skullgirls Palette Editor V1 — 1.3.0
 
 ## Build rules with When and Then
 
