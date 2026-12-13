@@ -98,6 +98,18 @@ int main() {
             auto fullTextMode=plain; fullTextMode.insert(fullTextMode.begin()+30,{0x0D,0x0A});
             Reject([&]{DecodePal(fullTextMode);},"Line-ending repair applied to a full legacy palette.");
         }
+        {
+            // Older color counts: Annie files from before "star" and "star vfx4" hold 225 of 239 colors.
+            const std::vector<int> live={3,5,5,6,8};
+            Document old; old.legacy=true; old.colors.assign(13,0);
+            Require(CheckColorLayout(old,live),"Older legacy color count was rejected.");
+            old.colors.assign(27,0); Require(!CheckColorLayout(old,live),"Current legacy color count was flagged as older.");
+            old.colors.assign(15,0); Reject([&]{CheckColorLayout(old,live);},"Legacy count inside a group accepted.");
+            old.colors.assign(28,0); Reject([&]{CheckColorLayout(old,live);},"Larger color count accepted.");
+            Document extended; extended.colors.assign(19,0); extended.groupSizes={3,5,5,6};
+            Require(CheckColorLayout(extended,live),"Older extended layout was rejected.");
+            extended.groupSizes={3,5,11}; Reject([&]{CheckColorLayout(extended,live);},"Mismatched older layout accepted.");
+        }
         auto bad=json; bad["version"]=8; Reject([&]{Decode(bad);},"Unknown schema version accepted.");
         bad=json; bad["colors"][1]=-1; Reject([&]{Decode(bad);},"Negative packed color accepted.");
         bad=json; bad["colors"][1]=4294967296ULL; Reject([&]{Decode(bad);},"Overflowing packed color accepted.");
