@@ -185,13 +185,17 @@ establish correlation with flag 25, not that writing it is safe or necessary.
 A rule can check **Show Star Power outline while active (DLL)**. The rule's predicate is read
 like a trail rule (zero-shade record, cache byte by var 0x19). For each active fighter,
 `DirectXWrapper/StarOutline.inl` draws the fighter's own geometry with the game's SuperOutline
-shader before its normal draw, offset 4 world units in eight directions, and restores the
+shader before its normal draw, shifted behind and above it, and restores the
 pixel shader, its six constants and gModelToWorld. The shader object is captured when the game
 creates it, so nothing is loaded from disk. Colours cycle through seven stops at about 1.44
 stops per second; five match the captures above, yellow and blue are estimates.
 
-Unverified: whether the game creates SuperOutline at startup (if it is created lazily, the
-outline appears only after some fighter has used it), the gModelToWorld upload layout (the code
-detects column or row translation and skips otherwise), the native outline width (the native
-pass's vertex constants were not captured), and identical-palette mirrors (a palette texture
+Checked in Training: the shader exists before Star Power is used, mirrors, tag, round and
+display mode changes. Identical-palette mirrors (a palette texture
 that matches several fighters is outlined only when all of them are active).
+
+Native transform (capture 2026-12-13, vertex constants): the SuperOutline pass reuses the
+fighter's gModelToWorld (translation in register 3) moved by (-14,+7) world units at timer 100,
+(-13,+6) at 81, (-12,+6) at 77 and (-9,+4..+2) at 42 for unmirrored P1. There is no scale. The
+rule version uses 4 + 10 x (1 - t/12 s) back and half that up, with t = time since the rule
+turned on, flipped in x when gMirrored is set.

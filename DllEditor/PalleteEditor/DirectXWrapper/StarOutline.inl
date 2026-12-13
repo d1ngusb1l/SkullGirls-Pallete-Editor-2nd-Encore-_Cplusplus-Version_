@@ -4,9 +4,13 @@
 // SuperOutline pixel shader (8c95b44c6347e0ca), whose colour is lerp(gPaletteFXColor1Pct,
 // gPaletteFXColor3Pct, gSuperOutline.z) masked by the sprite's alpha, then normally. Same sprite,
 // palette, feature texture and vertex shader. This module reproduces that pass for any fighter
-// whose outline rule is active: before the fighter's main draw it draws the same geometry with the
-// game's SuperOutline shader, shifted a few world units in eight directions so the colour shows
-// around the silhouette, then restores every state it changed and draws the fighter.
+// whose outline rule is active: before the fighter's main draw it draws the same geometry once with
+// the game's SuperOutline shader, shifted behind and above the fighter, then restores every state it
+// changed and draws the fighter. Native capture (Dec 13): the outline pass uses the fighter's own
+// gModelToWorld with only the translation moved, by about (-14,+7) world units at Star Power timer 100
+// shrinking to (-9,+4) at timer 42, i.e. ~4 + 10*timer/100 back and half that up. Rules have no
+// timer, so the offset shrinks from 14 to 4 units over 12 s after the rule turns on (Star Power's
+// timer falls ~8 units/s).
 //
 // The SuperOutline shader object is taken from the game when it creates it (OnPixelShaderCreated);
 // nothing is read from disk. The colour cycle follows the captured native values: 7 pastel stops,
@@ -28,12 +32,14 @@ constexpr UINT kOutlineSize=3904;
 constexpr const char* kOutlineShader="8c95b44c6347e0ca";
 struct Main {UINT size;const char* identity;};
 constexpr Main kMainShaders[]={{10812,"4f2d54bdda78e7fd"},{11556,"f50754ec8baa626f"},{7592,"f2ea7116985d8e29"}};
-constexpr float kThickness=4.0f;   // world units per offset
+constexpr float kNear=4.0f,kFar=14.0f;   // world units behind the fighter
+constexpr double kShrinkSeconds=12.0;
 constexpr uint32_t kStops[]={0xFF6F7A,0xFFBC6F,0xFFF06F,0x6FFF85,0x63D3FF,0x8F8FFF,0xFF9BFF};
 constexpr double kStopsPerSecond=1.44;
 
 inline std::array<SlotInput,6> slots;
 inline bool anyActive=false;
+inline std::array<ULONGLONG,6> activeSince{};
 inline ComPtr<IDirect3DPixelShader9> outline;
 using Registers=std::map<std::string,int>;          // float4 constant name -> register
 inline Registers outlineRegisters;
@@ -153,6 +159,12 @@ void Update(const std::array<SlotInput,6>& input) {
     bool changed=false;
     for(size_t i=0;i<input.size();i++)
         if(slots[i].present!=input[i].present || slots[i].colors!=input[i].colors)changed=true;
+    const auto now=GetTickCount64();
+    for(size_t i=0;i<input.size();i++) {
+        const bool on=input[i].present && input[i].active;
+        if(!on)activeSince[i]=0;
+        else if(!activeSince[i])activeSince[i]=now;
+    }
     slots=input;
     if(changed)owners.clear();
     anyActive=false;
@@ -161,7 +173,7 @@ void Update(const std::array<SlotInput,6>& input) {
 
 void Clear() {
     using namespace detail;
-    slots={};anyActive=false;owners.clear();
+    slots={};anyActive=false;activeSince={};owners.clear();
 }
 
 void ReleaseDevice() {
@@ -211,22 +223,20 @@ HRESULT Run(IDirect3DDevice9* device,Draw draw) {
     const float blend[4]={0,0,static_cast<float>(position-std::floor(position)),0};
     std::copy(blend,blend+4,values+4*(outlineRegisters.at("gSuperOutline")-low));
 
-    // gModelToWorld is used as mul(M, v). Its translation is either register 3 (xyz, w = 1) or the
-    // w components of registers 0 and 1, depending on how the game uploads it.
-    const bool columns=savedModel[15]==1.0f && savedModel[3]==0.0f && savedModel[7]==0.0f && savedModel[11]==0.0f;
-    const bool rows=savedModel[12]==0.0f && savedModel[13]==0.0f && savedModel[14]==0.0f && savedModel[15]==1.0f;
-    if(columns==rows)return draw();   // identity-like or unknown layout: skip rather than guess
-    const float x[3]={-1,0,1},y[3]={-1,0,1};
-    bool ok=SUCCEEDED(device->SetPixelShader(outline.Get())) &&
-            SUCCEEDED(device->SetPixelShaderConstantF(low,values,high-low+1));
-    for(float dx:x)for(float dy:y) {
-        if(!ok)break;
-        if(!dx && !dy)continue;
-        float shifted[16];std::copy(savedModel,savedModel+16,shifted);
-        if(columns){shifted[12]+=dx*kThickness;shifted[13]+=dy*kThickness;}
-        else {shifted[3]+=dx*kThickness;shifted[7]+=dy*kThickness;}
-        ok=SUCCEEDED(device->SetVertexShaderConstantF(model,shifted,4)) && SUCCEEDED(draw());
-    }
+    // gModelToWorld is uploaded with its translation in register 3 (x = [12], y = [13]; captured).
+    if(savedModel[15]!=1.0f || savedModel[3]!=0.0f || savedModel[7]!=0.0f || savedModel[11]!=0.0f)return draw();
+    // Behind the fighter: native P1 (unmirrored) shifts -x. A mirrored fighter shifts +x.
+    float mirrored[4]{};
+    const auto mirror=main->find("gMirrored");
+    if(mirror!=main->end())device->GetPixelShaderConstantF(mirror->second,mirrored,1);
+    const double age=(GetTickCount64()-activeSince[owned.front()])/1000.0;
+    const float offset=kNear+(kFar-kNear)*static_cast<float>((std::max)(0.0,1.0-age/kShrinkSeconds));
+    float shifted[16];std::copy(savedModel,savedModel+16,shifted);
+    shifted[12]+=mirrored[0]>0.5f?offset:-offset;
+    shifted[13]+=offset/2;
+    if(SUCCEEDED(device->SetPixelShader(outline.Get())) &&
+       SUCCEEDED(device->SetPixelShaderConstantF(low,values,high-low+1)) &&
+       SUCCEEDED(device->SetVertexShaderConstantF(model,shifted,4)))draw();
     device->SetVertexShaderConstantF(model,savedModel,4);
     device->SetPixelShaderConstantF(low,savedPixel,high-low+1);
     device->SetPixelShader(pixel.Get());
