@@ -19,7 +19,7 @@ public:
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered,WithAlpha(text,0.13f));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,WithAlpha(text,0.18f));
         ImGui::PushStyleColor(ImGuiCol_Text,WithAlpha(text,1.0f));
-        ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*1.25f);
+        ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*1.10f);
         open=ImGui::CollapsingHeader(label,flags);
         ImGui::PopFont();ImGui::PopStyleColor(4);
         const ImVec2 min=ImGui::GetItemRectMin(),max=ImGui::GetItemRectMax();
@@ -39,7 +39,7 @@ inline void Title(const char* label) {
     ImGui::PushStyleColor(ImGuiCol_Text,Accent());
     ImGui::PushStyleColor(ImGuiCol_Separator,WithAlpha(Accent(),0.8f));
     ImGui::PushStyleVar(ImGuiStyleVar_SeparatorTextBorderSize,2.0f);
-    ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*1.1f);
+    ImGui::PushFont(nullptr,ImGui::GetStyle().FontSizeBase*1.04f);
     ImGui::SeparatorText(label);
     ImGui::PopFont();ImGui::PopStyleVar();ImGui::PopStyleColor(2);
 }
