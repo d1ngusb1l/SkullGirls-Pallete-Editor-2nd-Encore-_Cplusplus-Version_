@@ -18,7 +18,7 @@
 # 0x2F-0x33 and the flag words at +0x2C4) instead of the candidate list. Use it when the
 # archive gives no lead; keep runs short, since frame timers make most samples change.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','Parasoul')][string]$Character,
+    [Parameter(Mandatory=$true)][ValidateSet('Squigly','BlackDahlia','Valentine','Beowulf','Annie','Painwheel','MsFortune','RoboFortune','BigBand','Cerebella','Peacock','Parasoul','Eliza','Marie')][string]$Character,
     [ValidateRange(0,120)][int]$Seconds=0,
     [switch]$Scan,
     [string]$OutputPath='',
@@ -42,6 +42,13 @@ $candidates=@{
     # Tears: own 0x63 = running toss counter, 0x64 = slot ring 0-6 (live capture); 0x8E pulse; tear helpers
     # reached through context pointers flip 0xFD/0xFE 0->1->0 when Napalm Pillar detonates them.
     Parasoul    =@{self=@(0x63,0x64,0x8E);context=@{'0x2D4'=@(0xFD,0xFE);'0x2D8'=@(0xFD,0xFE);'0x2DC'=@(0xFD,0xFE);'0x2E0'=@(0xFD,0xFE);'0x2E4'=@(0xFD,0xFE)}}
+    # Lingering taunt effects: flag words are always recorded; add -Scan for variables.
+    # Leads per character come from scripts/find-taunt-leads.py.
+    BigBand     =@{self=@();context=@{}}                                        # Lvl 1 Blockbuster extra hits; Taunt_End sets flags 25/68
+    Cerebella   =@{self=@();context=@{}}                                        # next Lock n' Load cat chance
+    Peacock     =@{self=@();context=@{}}                                        # next full Shadow of Impending Doom drops Tenrai Ha
+    Eliza       =@{self=@();context=@{}}                                        # Sekhmet boost; Lady of Slaughter heal
+    Marie       =@{self=@();context=@{}}                                        # bunny buff; Taunt_End sets flag 16, s.Taunt writes 0x9A-0x9D
 }
 $selected=$candidates[$Character]
 if($Scan){$selected=@{self=@(0x34..0xB0);context=$selected.context}}   # BlackDahlia empower, Beowulf chair: use -Scan

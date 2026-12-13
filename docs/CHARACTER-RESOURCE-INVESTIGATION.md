@@ -20,7 +20,8 @@ Build 26588330 (PE timestamp `6AF3723F`, image size `0x8BD000`) throughout.
 | Tool | Purpose |
 | --- | --- |
 | `scripts/investigate-foit-resources.py GAME OUT --all` | Per-character expression inventory: archive identity, every decoded expression with its table path, and a per-table variable summary. Output stays in ignored `build/`. |
-| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, MsFortune, RoboFortune, Parasoul; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/read-character-resources.ps1 -Character NAME -Seconds N [-Scan] [-GamePath EXE]` | Read-only runtime sampler (Squigly, BlackDahlia, Valentine, Annie, Painwheel, MsFortune, RoboFortune, BigBand, Cerebella, Peacock, Parasoul, Eliza, Marie; Beowulf as control). `-Scan` records every own variable `0x34`–`0xB0` instead of the candidate list. Opens the game copy given by `-GamePath` (or `SGPE_GAME_PATH`, or the only running game) with read access only and writes nothing to it. |
+| `scripts/find-taunt-leads.py INVENTORY [character ...]` | Offline: from the inventory above, every flag and own variable that a taunt animation (or taunt child table) writes, with the other moves that read or clear it. Prints a short report and writes `taunt-leads.json` beside the inventory. |
 
 Changes from the Beowulf-only collector, each found while running it:
 
@@ -728,10 +729,103 @@ to Not holding; the dummy Peacock stayed independent. The two-punch assist is un
 **Tool:** `scripts/find-charge-fields.py MATCH CHARACTER` ranks level, timer and flag
 candidates in a `log-matches.ps1` match file.
 
-## Umbrella: Hunger and the Hungern shaders (research in progress)
+## Lingering taunt effects (awaiting archive leads and captures)
+
+Requested: a rule that is active while a character's taunt effect lasts after the taunt
+animation ends, not only during the taunt (the whole-move Taunt trigger already covers the
+animation). Known lingering effects in 2nd Encore (community documentation, not verified
+here):
+
+| Character | Effect after a completed taunt | Expected end |
+| --- | --- | --- |
+| Big Band | Extra hits on Level 1 Blockbusters | Next Level 1 Blockbuster |
+| Robo-Fortune | Headrone Salvo fires twice the missiles | Next Headrone Salvo |
+| Squigly | Shun Goku Satsu becomes available | Use of the super (to check) |
+| Cerebella | Higher cat chance on the next Lock n' Load | Next Lock n' Load |
+| Peacock | Next full Shadow of Impending Doom drops a Tenrai Ha | Next full Lvl 3 item |
+| Parasoul | Next Egret Call line changes | Next Egret Call |
+| Eliza | Sekhmet boost; Lady of Slaughter restores HP | To check |
+| Marie | Changes her bunny (maintainer, Dec 2026) | To check |
+
+Not lingering, so out of scope: Annie (counter stance during the taunt), Ms. Fortune and
+Valentine (heal on completion), Double and Fukua (give the opponent meter), Filia and
+Painwheel (a hit). Beowulf's taunt raises Hype, which already has a resource trigger.
+Marie's taunt changes her bunny (maintainer). Black Dahlia and Umbrella are not covered by
+the source; the archive step below checks them too.
+
+**Archive leads** (`find-taunt-leads.py`, run on the maintainer's copy of build 26588330,
+Dec 2026). "Other tables" counts reads of the same ID from a child table or another context.
+
+| Character | Written by the taunt | Read elsewhere | Assessment |
+| --- | --- | --- | --- |
+| Peacock | own `0x63` = 1/0 in `s.Taunt` | `s.ItemDrop_ForReal` (root, kind 0x91) and one child state | Strong: the taunt writes it, the dropped item reads it. **Entry added; passed in Training.** |
+| Big Band | flags 68 and 25 in `Taunt_End` | `s.Horncrush`, `j.Timpani(_End)` | Flag 25 confirmed by the scan below; flag 68 never set. |
+| Cerebella | flag 25 in `s.Taunt` | 2 root reads, 1 write | Possible. |
+| Robo-Fortune | flag 20 in `s.Taunt` | no root reader; two child states | Flag 20 confirmed by the scan below. |
+| Parasoul | flags 21 and 30 in `s.Taunt` | 21: `j.MK_Float(_Loop)`; 30: one intro child | Not the Egret Call effect. |
+| Squigly | flag 30 in `s.Taunt` | 756 reads | Generic state. |
+| Eliza | flag 23, `0xA9` in `s.Taunt` | 218 / 115 reads | Generic state. |
+| Marie | flag 16 in `Taunt_End`; own `0x9A`–`0x9D` in `s.Taunt` | none in root | Bunny buff per the maintainer; capture decides. |
+| Black Dahlia, Umbrella | taunt-only writes | none | No known lingering effect; dropped. |
+
+IDs `0x38`, `0x3A`–`0x3D`, `0x84`, `0x85`, `0x9E`–`0xA0`, `0xA8` and `0xAA` appear in nearly
+every taunt and are generic.
+
+The Peacock entry `peacock/taunt-tenrai-ha` (own `0x63`, Count, 0 = Not ready, 1 = Ready)
+passed in Training (2026-12-12, combined test pass, P1 on palette 1): off at idle; stays
+off when the taunt is interrupted by a hit; on after a completed taunt; held through
+normals, specials, blocking and hits; off once the fully charged item drops. The readout
+shows "Taunt buff (Tenrai Ha): Ready/Not ready". Not yet run: player 2 alone in a mirror.
+
+**Big Band runtime evidence** (`-Scan`, Training mirror, 2026-12-12). Root flag 25 is the
+buff: after a completed taunt (`s.Taunt` 200 → `Taunt_Loop` 201 → `Taunt_End` 202) it goes
+0 → 1 when he returns to stand, holds through normals, jumps and blocking, and goes 1 → 0
+exactly when `Horncrush_TubaTubaTuba` (207) starts. Player 2's own flag 25 rose on its own
+taunt and held through hits while player 1's did not move. Flag 68 never appeared. Own `0x98`
+is noisy and `0x85` moves only at the end of Horncrush. Entry `bigband/taunt-blockbuster`
+(flag 25) added; the rule passed in Training on 2026-12-13 (idle, taunt hit out, completed
+taunt, normals and block, Level 1 Blockbuster, player 2 alone).
+
+**Robo-Fortune runtime evidence** (`-Scan`, Training, 2026-12-12). Root flag 20 is the buff:
+0 at idle and walking; stayed 0 through two taunts hit out (`s.Taunt` 212 → hit 234–237); set
+after a completed taunt; held through normals; cleared when Headrone Salvo (175) starts, and a
+second Salvo ran with it at 0. Own `0x6A` (head count) and flag 23 cycle with the heads and are
+not the buff. Entry `robofortune/taunt-salvo` (flag 20) added; the rule passed in Training on 2026-12-13,
+including player 2 alone.
+
+**Hypothesis.** A completed taunt sets a flag (or variable) on the fighter's own entity;
+the move it changes reads it and clears it. If so, each effect becomes a one-value Flag
+entry in `PalleteEditor/Data/CharacterResources.h` (like the install supers), with no new
+runtime code. An effect stored on a helper, or only as a counter the fighter never
+clears, stops at the ownership or meaning check instead.
+
+**Step 1, offline archive leads** (no game process needed):
+
+```
+python scripts/investigate-foit-resources.py GAME build/foit-inventory bigband robofortune squigly cerebella peacock parasoul eliza marie blackdahlia umbrella
+python scripts/find-taunt-leads.py build/foit-inventory
+```
+
+A good lead is written at the end of the taunt and read by only a few other moves,
+including the one the effect changes (for example Headrone Salvo for Robo-Fortune).
+
+**Step 2, sampler runs** (Training, mirror match, 30–40 s each;
+`read-character-resources.ps1 -Character NAME -Seconds 40 -Scan`):
+
+1. Idle baseline; a few normals and specials: the candidate stays unchanged.
+2. Interrupt a taunt by getting hit (if possible): the candidate stays unchanged.
+3. Complete the taunt: the candidate changes when the taunt completes.
+4. Act normally, block and get hit: it keeps its value.
+5. Use the move the effect changes: it returns to baseline (or record that it does not).
+6. Player 2 alone repeats step 3: only that fighter's candidate changes.
+
+Promote a candidate only once runs 1–6 match. Still to check afterwards: tag out and back,
+round and match reset.
+
+## Umbrella: Hunger and the Hungern shaders
 
 Requested together: a rule condition on Umbrella's Hunger, and a fix for palette
-overlays hiding the shaders the game itself puts on Hungern. Nothing is enabled yet.
+overlays hiding the shaders the game itself puts on Hungern. Both are enabled; see below.
 
 **Archive leads.** Children `Hunger_Manager_Loop` and `Hungern_Stand_Idle_Satiated/Starving`;
 root moves `HungernRush_Ascend_Empty/Full/Overstuffed` and `j.HP_Overstuffed_Loop`. The
