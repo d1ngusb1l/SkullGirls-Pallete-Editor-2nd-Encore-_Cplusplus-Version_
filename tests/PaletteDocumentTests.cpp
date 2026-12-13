@@ -2,6 +2,10 @@
 #include "Data/AtomicFile.h"
 #include "Data/NativeRedirectPlan.h"
 #include "Data/BeowulfHype.h"
+#include <unordered_map>
+#include "Data/ResourceGateService.h"
+#include "Data/HelperCount.h"
+#include "Data/MiscConditions.h"
 #include <limits>
 #include <iostream>
 #include <functional>
@@ -221,6 +225,163 @@ int main() {
         auto squigly=multiple;squigly.character="Squigly";squigly.transformations={resourceRule("punch","squigly/punch-charge",1,{{1,2}}),resourceRule("kick","squigly/kick-charge",1,{{1,2}})};
         Reject([&]{Encode(squigly);},"Independent Squigly charges overlapped on one band.");
         squigly.transformations[1].links={{2,1}};Require(Encode(DecodePal(EncodePal(squigly)))==Encode(squigly),"Squigly charges did not round-trip.");
+        // Misc section: Parasoul tear detonation is a move-backed entry (no misc resource yet).
+        Require(HasMiscConditions("Parasoul") && !HasMiscConditions("Marie"),"Misc availability is wrong.");
+        for(const auto& resource:CharacterResources())Require(!resource.misc || HasMiscConditions(resource.character),"Misc resource not listed.");
+        for(const auto& condition:MiscMoveConditions()) {
+            const auto target=FindCharacterMove(condition.moveId);
+            Require(target && target->character==condition.character,"Misc move condition names a missing or foreign move.");
+        }
+        auto parasoul=multiple;parasoul.character="Parasoul";
+        Transformation detonate{{{1,2}},255,0,"","","detonate","Detonate",true,-1,FindMiscMoveCondition("parasoul/quake")->moveId};
+        parasoul.transformations={detonate};
+        const auto parasoulJson=Encode(parasoul);
+        Require(parasoulJson["version"]==5 && Encode(DecodePal(EncodePal(parasoul)))==parasoulJson,"Tear detonation did not round-trip.");
+        auto badDetonation=parasoulJson;badDetonation["character"]="Valentine";
+        Reject([&]{Decode(badDetonation);},"Tear detonation applied to another fighter.");
+        // Tears on screen: misc, DLL-computed helper count.
+        const auto& tears=*FindCharacterResource("parasoul/tears-on-screen");
+        Require(tears.misc && ComputedResource(tears) && tears.variable>=0 && tears.variable<(int)HelperKinds.size() && std::string(HelperKinds[tears.variable].character)=="Parasoul","Tear count is not a misc helper count.");
+        for(const auto& resource:CharacterResources())if(resource.encoding==ResourceEncoding::ComputedHelperCount)
+            Require(resource.variable>=0 && resource.variable<(int)HelperKinds.size() && std::string(HelperKinds[resource.variable].character)==resource.character,"Helper count names a missing or foreign helper kind.");
+        auto tearRules=parasoul;tearRules.transformations={resourceRule("tears-0","parasoul/tears-on-screen",0,{{1,2}}),resourceRule("tears-3","parasoul/tears-on-screen",3,{{1,2}}),detonate};
+        tearRules.transformations[2].links={{2,1}};
+        const auto tearJson=Encode(tearRules);
+        Require(tearJson["version"]==8 && Encode(DecodePal(EncodePal(tearRules)))==tearJson,"Tear count rules did not round-trip.");
+        auto badTears=tearJson;badTears["effects"]["transformations"][0]["predicate"]["value"]=6;
+        Reject([&]{Decode(badTears);},"Tear count outside its domain accepted.");
+        badTears=tearJson;badTears["character"]="Peacock";
+        Reject([&]{Decode(badTears);},"Tear count applied to another fighter.");
+        auto overlapTears=tearRules;overlapTears.transformations[2].links={{1,2}};
+        Reject([&]{Encode(overlapTears);},"Tear count and detonation overlapped on one band.");
+        Require(ResourceCountValue(tears,0)==0 && ResourceCountValue(tears,3)==3 && !ResourceCountValue(tears,6) && !ResourceCountValue(tears,1.5f) && !ResourceCountValue(tears,-1),"Tear count sample domain failed.");
+        Require(ComputedResourceActive(tears,2,2) && !ComputedResourceActive(tears,2,3) && !ComputedResourceActive(tears,0,std::numeric_limits<float>::quiet_NaN()),"Tear count gate failed.");
+        {   // Pool walk over fake memory: fighters in slots 0-5, Parasoul at pool slot 4.
+            std::unordered_map<uintptr_t,uint32_t> memory;
+            const uintptr_t base=0x09AAAFA0,parasoulEntity=base+4*EntityStride;
+            auto setFloat=[&](uintptr_t address,float value){uint32_t word;memcpy(&word,&value,4);memory[address]=word;};
+            auto readWord=[&](uintptr_t address,uint32_t& value){auto found=memory.find(address);value=found==memory.end()?0:found->second;return true;};
+            auto readFloat=[&](uintptr_t address,float& value){uint32_t word=0;readWord(address,word);memcpy(&value,&word,4);return true;};
+            std::array<uintptr_t,6> fighters{base+5*EntityStride,base,base+EntityStride,base+2*EntityStride,base+3*EntityStride,parasoulEntity};
+            auto tear=[&](int index,int spawn){const uintptr_t slot=base+index*EntityStride;memory[slot+OwnerContext]=(uint32_t)parasoulEntity;
+                setFloat(slot+4*0x7C,(float)(spawn+2));setFloat(slot+4*0x86,(float)((spawn-1)%7));memory[slot+0x298]=1;setFloat(slot+0x9C,6);};
+            setFloat(parasoulEntity+4*0x63,0);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==0,"Empty pool counted tears.");
+            setFloat(parasoulEntity+4*0x63,12);tear(14,10);tear(20,11);tear(21,12);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"Three live tears were not counted.");
+            tear(22,4);   // too old for the ring: stale
+            const uintptr_t other=base+23*EntityStride;memory[other+OwnerContext]=(uint32_t)parasoulEntity;setFloat(other+4*0x7C,13);setFloat(other+4*0x86,2); // slot disagrees
+            const uintptr_t foreign=base+24*EntityStride;memory[foreign+OwnerContext]=(uint32_t)fighters[0];setFloat(foreign+4*0x7C,14);setFloat(foreign+4*0x86,4);
+            const uintptr_t future=base+25*EntityStride;memory[future+OwnerContext]=(uint32_t)parasoulEntity;setFloat(future+4*0x7C,15);setFloat(future+4*0x86,5); // spawn 13 > serial
+            const uintptr_t outside=base+EntityPoolSlots*EntityStride;memory[outside+OwnerContext]=(uint32_t)parasoulEntity;setFloat(outside+4*0x7C,14);setFloat(outside+4*0x86,4);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"Stale, mismatched, foreign, future or out-of-pool slots were counted.");
+            // A tear that has gone off stays in its slot, owned and unchanged, until the slot is reused.
+            setFloat(base+20*EntityStride+0x9C,8);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An ignited (dormant) air tear was counted.");
+            setFloat(base+20*EntityStride+0x9C,13);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An ignited ground tear was counted.");
+            setFloat(base+20*EntityStride+0x9C,7);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"A tear that vanished when Parasoul was hit was counted.");
+            setFloat(base+20*EntityStride+0x9C,40);
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An unknown tear animation was counted.");
+            setFloat(base+20*EntityStride+0x9C,std::numeric_limits<float>::quiet_NaN());
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"A NaN tear animation was counted.");
+            setFloat(base+20*EntityStride+0x9C,9);memory[base+20*EntityStride+0x298]=0;
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==2,"An inactive tear was counted.");
+            memory[base+20*EntityStride+0x298]=1;
+            Require(CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat)==3,"A set ground tear was not counted.");
+            auto misaligned=fighters;misaligned[2]+=4;
+            Require(!CountOwnedHelpers(misaligned,parasoulEntity,ParasoulTear,readWord,readFloat),"Unknown pool layout was trusted.");
+            auto missing=fighters;missing[5]=0;
+            Require(!CountOwnedHelpers(missing,parasoulEntity,ParasoulTear,readWord,readFloat),"Owner outside the fighter table was trusted.");
+            setFloat(parasoulEntity+4*0x63,std::numeric_limits<float>::quiet_NaN());
+            Require(!CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,readWord,readFloat),"Invalid owner serial produced a count.");
+            auto unreadable=[&](uintptr_t,uint32_t&){return false;};
+            setFloat(parasoulEntity+4*0x63,12);
+            Require(!CountOwnedHelpers(fighters,parasoulEntity,ParasoulTear,unreadable,readFloat),"Unreadable pool produced a count.");
+        }
+        // Peacock Item Drop charge: DLL-read held level from her charge helper.
+        const auto& charge=*FindCharacterResource("peacock/item-drop-level");
+        Require(!charge.misc && ComputedResource(charge) && charge.encoding==ResourceEncoding::ComputedHelperCount && std::string(HelperKinds[charge.variable].character)=="Peacock" &&
+            HelperKinds[charge.variable].measure==HelperMeasure::HeldCharge,"Item Drop charge is not a held-charge helper value.");
+        Require(ResourceCountValue(charge,0)==0 && ResourceCountValue(charge,3)==3 && !ResourceCountValue(charge,4) && ComputedResourceActive(charge,2,2) && !ComputedResourceActive(charge,1,2),"Item Drop charge domain failed.");
+        {
+            auto peacock=multiple;peacock.character="Peacock";
+            peacock.transformations={resourceRule("drop-1","peacock/item-drop-level",1,{{1,2}}),resourceRule("drop-3","peacock/item-drop-level",3,{{2,1}})};
+            const auto json=Encode(peacock);
+            Require(Encode(DecodePal(EncodePal(peacock)))==json,"Item Drop charge rules did not round-trip.");
+            auto bad=json;bad["effects"]["transformations"][0]["predicate"]["value"]=4;
+            Reject([&]{Decode(bad);},"Item Drop level outside its domain accepted.");
+            bad=json;bad["character"]="Parasoul";
+            Reject([&]{Decode(bad);},"Item Drop charge applied to another fighter.");
+        }
+        {   // Pool walk over fake memory: Peacock at pool slot 2; slots are never cleared after use.
+            std::unordered_map<uintptr_t,uint32_t> memory;
+            const uintptr_t base=0x09AAAFA0,peacockEntity=base+2*EntityStride;
+            auto setFloat=[&](uintptr_t address,float value){uint32_t word;memcpy(&word,&value,4);memory[address]=word;};
+            auto readWord=[&](uintptr_t address,uint32_t& value){auto found=memory.find(address);value=found==memory.end()?0:found->second;return true;};
+            auto readFloat=[&](uintptr_t address,float& value){uint32_t word=0;readWord(address,word);memcpy(&value,&word,4);return true;};
+            std::array<uintptr_t,6> fighters{base,base+EntityStride,peacockEntity,base+3*EntityStride,base+4*EntityStride,base+5*EntityStride};
+            const auto& kind=PeacockItemCharge;
+            auto object=[&](int index,uintptr_t owner,float animation,float holding,float level,float ramp){const uintptr_t slot=base+index*EntityStride;memory[slot+OwnerContext]=(uint32_t)owner;
+                setFloat(slot+0x9C,animation);setFloat(slot+4*0x96,holding);setFloat(slot+4*0xAC,level);setFloat(slot+4*0xB0,ramp);};
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==0,"Empty pool reported a held item.");
+            object(12,peacockEntity,4,0,2,1.004f);   // an earlier item, released at full charge: stale
+            object(11,peacockEntity,0,0,0,1);        // the summon marker
+            object(10,peacockEntity,2,0,0,0);        // a dropped item
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==0,"Released or unrelated helpers reported a held item.");
+            object(19,peacockEntity,1,1,0,0.05f);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==1,"Fresh hold was not level 1.");
+            setFloat(base+19*EntityStride+4*0xAC,1);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==2,"Stored level 1 was not level 2.");
+            setFloat(base+19*EntityStride+4*0xAC,2);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==3,"Stored level 2 was not level 3.");
+            object(20,fighters[0],1,1,1,0.5f);       // another fighter's charge object
+            object(EntityPoolSlots,peacockEntity,1,1,1,0.5f); // outside the pool
+            object(21,peacockEntity,1,1,7,0.5f);     // anim 1 helper with a foreign value
+            setFloat(base+19*EntityStride+4*0xAC,0);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==1,"Foreign, out-of-pool or out-of-domain slots changed the level.");
+            setFloat(base+19*EntityStride+0x9C,4);setFloat(base+19*EntityStride+4*0x96,0);
+            Require(HeldChargeLevel(fighters,peacockEntity,kind,readWord,readFloat)==0,"Released item kept its level.");
+            Require(ReadHelperValue(fighters,peacockEntity,HelperKinds[charge.variable],readWord,readFloat)==0,"Helper value dispatch did not read the held charge.");
+            auto misaligned=fighters;misaligned[1]+=4;
+            Require(!HeldChargeLevel(misaligned,peacockEntity,kind,readWord,readFloat),"Unknown pool layout was trusted.");
+            auto unreadable=[&](uintptr_t,uint32_t&){return false;};
+            Require(!HeldChargeLevel(fighters,peacockEntity,kind,unreadable,readFloat),"Unreadable pool produced a level.");
+        }
+        {   // Gate service: helper counts come from the host's frame, never from an entity variable.
+            ResourceGateService service;std::map<uintptr_t,float> gates;
+            ResourceBinding binding;binding.actor=0x1000;binding.palette=0x2000;binding.headerAddress=0x3000;binding.slot=4;binding.paletteIndex=0;binding.character="Parasoul";
+            binding.gates={{0x5000,"parasoul/tears-on-screen",0},{0x5004,"parasoul/tears-on-screen",2}};
+            service.Replace({binding});
+            auto badBinding=binding;badBinding.character="Peacock";
+            Reject([&]{ResourceGateService other;other.Replace({badBinding});},"Helper count gate bound to another character.");
+            auto sample=[](uintptr_t,int)->std::optional<float>{return 2.f;}; // must be ignored
+            auto live=[](uintptr_t,const std::array<unsigned char,12>&){return true;};
+            auto write=[&](uintptr_t address,float value){gates[address]=value;return true;};
+            ResourceFrame frame{0x1000,0x2000,0x4000,4,0,"Parasoul"};
+            service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==0 && gates[0x5004]==0,"Missing helper count opened a gate.");
+            frame.helperCounts[0]=0;service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==1 && gates[0x5004]==0,"Zero tears did not open only the zero gate.");
+            frame.helperCounts[0]=2;service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==0 && gates[0x5004]==1,"Two tears did not move the gate.");
+            frame.helperCounts[0]=9;service.Observe(frame,sample,live,write);
+            Require(gates[0x5000]==0 && gates[0x5004]==0,"Out-of-domain count left a gate open.");
+            // A toggle on a helper count reads the same host value, never entity variable 0.
+            ResourceGateService toggles;std::map<uintptr_t,float> latch;
+            ResourceBinding toggleBinding=binding;ResourceGate toggleGate;toggleGate.address=0x6000;
+            toggleGate.toggle=Toggle{{ResourceCondition("parasoul/tears-on-screen",3)},{ResourceCondition("parasoul/tears-on-screen",0)}};
+            toggleBinding.gates={toggleGate};toggles.Replace({toggleBinding});
+            auto writeLatch=[&](uintptr_t address,float value){latch[address]=value;return true;};
+            auto flagBit=[](uintptr_t,int)->std::optional<bool>{return false;};
+            auto observe=[&](std::optional<int> count){frame.helperCounts[0]=count;toggles.Observe(frame,sample,flagBit,live,writeLatch);};
+            observe(1);Require(latch[0x6000]==0,"Helper toggle opened before its start count.");
+            observe(3);Require(latch[0x6000]==1,"Helper toggle did not start at three tears.");
+            observe(1);Require(latch[0x6000]==1,"Helper toggle dropped its latch before the stop count.");
+            observe(std::nullopt);Require(latch[0x6000]==0,"Unreadable helper count left the toggle gate open.");
+            observe(0);Require(latch[0x6000]==0,"Helper toggle did not stop at zero tears.");
+        }
         // Install supers: single-value flags owned by their own fighter.
         for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
             const auto install=FindCharacterResource(id);
@@ -243,6 +404,69 @@ int main() {
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
         }
+        // Schema 9: combined (AND) conditions and toggle rules.
+        {
+            auto combined=valentine;combined.transformations={Transformation{{{1,2}},255,0,"ATTACK","","attack-vial","Attack with vial",true}};
+            combined.transformations[0].conditions={ResourceCondition("valentine/vial-count",3)};
+            auto toggled=Transformation{{{2,1}},255,0,"","","stance","Stance",true};
+            toggled.toggle=Toggle{{ResourceCondition("valentine/vial-count",3)},{ResourceCondition("valentine/vial-count",0)}};
+            toggled.conditions={TagCondition("JUMPING")};
+            combined.transformations.push_back(toggled);
+            const auto combinedJson=Encode(combined);
+            Require(combinedJson["version"]==9 && Encode(DecodePal(EncodePal(combined)))==combinedJson,"Combined and toggle rules did not round-trip as V9.");
+            const auto decoded=Decode(combinedJson);
+            Require(decoded.transformations[0].conditions==combined.transformations[0].conditions && decoded.transformations[1].toggle==combined.transformations[1].toggle,"V9 conditions changed in a round trip.");
+            Require(combinedJson["effects"]["transformations"][0]["conditions"]==Json::array({Json{{"provider","character-resource"},{"resource","valentine/vial-count"},{"value",3}}}),"V9 condition shape changed.");
+            Require(combinedJson["effects"]["transformations"][1]["toggle"]["stop"][0]["value"]==0 && !combinedJson["effects"]["transformations"][1].contains("predicate"),"V9 toggle shape changed.");
+            Require(Encode(valentine)["version"]==8,"A file without combined rules was written as V9.");
+            auto bad=combinedJson;bad["version"]=8;Reject([&]{Decode(bad);},"Combined conditions silently downgraded to V8.");
+            auto noCombined=Encode(valentine);noCombined["version"]=9;Reject([&]{Decode(noCombined);},"V9 without a combined rule accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"]=Json::array();Reject([&]{Decode(bad);},"Empty condition list accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]["variable"]=0x63;Reject([&]{Decode(bad);},"Extra condition field accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","animation-tag"},{"tag","FLYING"}};Reject([&]{Decode(bad);},"Unknown condition tag accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","animation-tag"},{"tag","ATTACK"}};Reject([&]{Decode(bad);},"Repeated condition accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","animation-tag"},{"tag","SUPER"}};Reject([&]{Decode(bad);},"Two tags in one chain accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","beowulf-hype"},{"level",1}};Reject([&]{Decode(bad);},"Another character's condition accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","character-resource"},{"resource","black-dahlia/rounds"},{"value",1}};Reject([&]{Decode(bad);},"Another character's resource accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"]=Json::array({combinedJson["effects"]["transformations"][0]["conditions"][0],Json{{"provider","character-resource"},{"resource","valentine/vial-count"},{"value",2}}});
+            Reject([&]{Decode(bad);},"Contradictory values of one resource accepted.");
+            bad=combinedJson;for(int i=0;i<4;++i)bad["effects"]["transformations"][0]["conditions"].push_back(Json{{"provider","character-resource"},{"resource","valentine/loaded-vial"},{"value",1+i%3}});
+            Reject([&]{Decode(bad);},"More than four conditions accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["previewMode"]=2;Reject([&]{Decode(bad);},"Combined rule with a live override accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["start"][0]={{"provider","animation-tag"},{"tag","SUPER"}};Reject([&]{Decode(bad);},"Tag toggle start accepted without a DLL evaluator.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"].erase("stop");Reject([&]{Decode(bad);},"Toggle without stop accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["stop"]=bad["effects"]["transformations"][1]["toggle"]["start"];Reject([&]{Decode(bad);},"Identical toggle start and stop accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["extra"]=1;Reject([&]{Decode(bad);},"Extra toggle field accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1].erase("toggle");bad["effects"]["transformations"][1].erase("conditions");Reject([&]{Decode(bad);},"Rule without any trigger accepted.");
+            // Overlap: one exclusive pair in the AND sets keeps two rules apart; otherwise reject.
+            auto overlap=combined;overlap.transformations[1].links={{1,2}};overlap.transformations[1].toggle.reset();
+            overlap.transformations[1].conditions={ResourceCondition("valentine/vial-count",2)};overlap.transformations[1].activationTag="JUMPING";
+            Require(Encode(overlap)["version"]==9,"Rules with exclusive extra conditions could not share a source.");
+            overlap.transformations[1].conditions={ResourceCondition("valentine/loaded-vial",1)};
+            Reject([&]{Encode(overlap);},"Overlapping rules without an exclusive condition accepted.");
+            overlap=combined;overlap.transformations[1].links={{1,2}};Reject([&]{Encode(overlap);},"Toggle state was treated as exclusive.");
+            // Plan: a move in the extra conditions still multiplies records by its ranges.
+            const CharacterMove* multiRange=nullptr;
+            for(const auto& move:CharacterMoves())if(move.ranges.size()>1 && !move.contextual){multiRange=&move;break;}
+            Require(multiRange!=nullptr,"No multi-range move to test.");
+            Transformation moveRule{{{1,2}},255,0,"ATTACK","","move","Move",true};moveRule.conditions={MoveCondition(multiRange->id)};
+            Require(BuildRedirectPlan({},{},255,{moveRule}).size()==multiRange->ranges.size(),"Move ranges in extra conditions lost their records.");
+            // DLL toggle evaluation matches the native encodings.
+            std::map<int,float> vars;std::set<int> flags;
+            auto variable=[&](int id)->std::optional<float>{auto found=vars.find(id);if(found==vars.end())return std::nullopt;return found->second;};
+            auto flag=[&](int bit)->std::optional<bool>{return flags.count(bit)>0;};
+            vars[0x63]=3;Require(*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag),"Count condition missed its value.");
+            vars[0x63]=2.5f;Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag) && *EvaluateCondition(ResourceCondition("valentine/vial-count",2),variable,flag),"Count condition bounds differ from native.");
+            vars[0x63]=std::numeric_limits<float>::quiet_NaN();Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"NaN matched a count.");
+            flags={24};Require(*EvaluateCondition(ResourceCondition("valentine/loaded-vial",2),variable,flag) && !*EvaluateCondition(ResourceCondition("valentine/loaded-vial",1),variable,flag),"Flag condition read the wrong bit.");
+            vars[0x64]=3;Require(*EvaluateCondition(HypeCondition(3),variable,flag) && !*EvaluateCondition(HypeCondition(2),variable,flag),"Hype 3 condition failed.");
+            vars[0x64]=1.5f;Require(*EvaluateCondition(HypeCondition(1),variable,flag),"Fractional Hype left its level.");
+            vars[0x27]=(float)multiRange->ranges.back().first;Require(*EvaluateCondition(MoveCondition(multiRange->id),variable,flag),"Move condition missed a range.");
+            vars[0x27]=-1;Require(!*EvaluateCondition(MoveCondition(multiRange->id),variable,flag),"Move condition matched outside its ranges.");
+            vars.erase(0x63);Require(!EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"Unreadable sample reported a value.");
+            Require(!EvaluateCondition(TagCondition("ATTACK"),variable,flag),"DLL claimed to evaluate a tag.");
+            Require(NextLatch(false,true,false) && NextLatch(true,false,false) && !NextLatch(true,false,true) && !NextLatch(false,true,true) && !NextLatch(false,false,false),"Latch transitions changed.");
+        }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
@@ -264,6 +488,15 @@ int main() {
         Require(ResourceCountValue(chair,-1)==1 && ResourceCountValue(chair,0)==0 && ResourceCountValue(chair,-0.f)==0,"Chair domain failed.");
         for(float invalid:{1.f,-2.f,-0.5f})Require(!ResourceCountValue(chair,invalid),"Invalid chair sample reported a value.");
         Require(ResourceComparisons(chair,1)[0].rhs==-1 && ResourceComparisons(chair,1)[1].rhs==0 && ResourceComparisons(chair,0)[0].rhs==0 && ResourceComparisons(chair,0)[1].rhs==1,"Chair comparison bounds failed.");
+        {
+            float chairSample=-1;
+            auto variable=[&](int)->std::optional<float>{return chairSample;};
+            auto flag=[](int)->std::optional<bool>{return std::nullopt;};
+            const auto away=ResourceCondition("beowulf/chairless",1),held=ResourceCondition("beowulf/chairless",0);
+            Require(*EvaluateCondition(away,variable,flag) && !*EvaluateCondition(held,variable,flag),"Toggle evaluator missed the negative-scale chair-away value.");
+            chairSample=0;
+            Require(!*EvaluateCondition(away,variable,flag) && *EvaluateCondition(held,variable,flag),"Toggle evaluator missed the held-chair value.");
+        }
         {
             auto away=hype;away.transformations={resourceRule("chair","beowulf/chairless",1,{{1,2}})};
             Require(Encode(DecodePal(EncodePal(away)))==Encode(away),"Chair rule did not round-trip.");

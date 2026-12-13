@@ -46,10 +46,19 @@ V8), from read-only runtime correlation in both mirror directions; see
 | Beowulf: Chair | Held, Away (chairless) |
 | Robo-Fortune: Heads available | No heads, 1–4 heads |
 | Black Dahlia: Empowered | Empowered |
+| Peacock: Item Drop charge | Not holding, Level 1–3 (DLL host only) |
 
 Star Power and Hatred Install follow the recorded install flag (flag 25), and Det Mode
 follows flag 29. See
 "Install supers" in the investigation.
+
+The **Misc** trigger type groups conditions that are not meters or plain move picks.
+See the Parasoul section of the resource investigation.
+
+| Misc trigger | Values |
+| --- | --- |
+| Parasoul: Tears on screen | No tears, 1–5 tears (DLL host only) |
+| Parasoul: Tear detonation (Napalm Pillar) | Active during Napalm Pillar |
 
 "Next round in chamber" is computed by the DLL and needs the synchronized DLL host.
 Each trigger was validated in game (build 26588330) with a test palette per character: every
