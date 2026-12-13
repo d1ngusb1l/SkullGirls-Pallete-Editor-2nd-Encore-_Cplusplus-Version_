@@ -368,6 +368,19 @@ int main() {
             Require(gates[0x5000]==0 && gates[0x5004]==1,"Two tears did not move the gate.");
             frame.helperCounts[0]=9;service.Observe(frame,sample,live,write);
             Require(gates[0x5000]==0 && gates[0x5004]==0,"Out-of-domain count left a gate open.");
+            // A toggle on a helper count reads the same host value, never entity variable 0.
+            ResourceGateService toggles;std::map<uintptr_t,float> latch;
+            ResourceBinding toggleBinding=binding;ResourceGate toggleGate;toggleGate.address=0x6000;
+            toggleGate.toggle=Toggle{{ResourceCondition("parasoul/tears-on-screen",3)},{ResourceCondition("parasoul/tears-on-screen",0)}};
+            toggleBinding.gates={toggleGate};toggles.Replace({toggleBinding});
+            auto writeLatch=[&](uintptr_t address,float value){latch[address]=value;return true;};
+            auto flagBit=[](uintptr_t,int)->std::optional<bool>{return false;};
+            auto observe=[&](std::optional<int> count){frame.helperCounts[0]=count;toggles.Observe(frame,sample,flagBit,live,writeLatch);};
+            observe(1);Require(latch[0x6000]==0,"Helper toggle opened before its start count.");
+            observe(3);Require(latch[0x6000]==1,"Helper toggle did not start at three tears.");
+            observe(1);Require(latch[0x6000]==1,"Helper toggle dropped its latch before the stop count.");
+            observe(std::nullopt);Require(latch[0x6000]==0,"Unreadable helper count left the toggle gate open.");
+            observe(0);Require(latch[0x6000]==0,"Helper toggle did not stop at zero tears.");
         }
         // Install supers: single-value flags owned by their own fighter.
         for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
@@ -391,6 +404,69 @@ int main() {
             auto outOfRange=active;outOfRange.transformations[0].resourceValue=2;
             Reject([&]{Encode(outOfRange);},"Candidate state value outside its domain accepted.");
         }
+        // Schema 9: combined (AND) conditions and toggle rules.
+        {
+            auto combined=valentine;combined.transformations={Transformation{{{1,2}},255,0,"ATTACK","","attack-vial","Attack with vial",true}};
+            combined.transformations[0].conditions={ResourceCondition("valentine/vial-count",3)};
+            auto toggled=Transformation{{{2,1}},255,0,"","","stance","Stance",true};
+            toggled.toggle=Toggle{{ResourceCondition("valentine/vial-count",3)},{ResourceCondition("valentine/vial-count",0)}};
+            toggled.conditions={TagCondition("JUMPING")};
+            combined.transformations.push_back(toggled);
+            const auto combinedJson=Encode(combined);
+            Require(combinedJson["version"]==9 && Encode(DecodePal(EncodePal(combined)))==combinedJson,"Combined and toggle rules did not round-trip as V9.");
+            const auto decoded=Decode(combinedJson);
+            Require(decoded.transformations[0].conditions==combined.transformations[0].conditions && decoded.transformations[1].toggle==combined.transformations[1].toggle,"V9 conditions changed in a round trip.");
+            Require(combinedJson["effects"]["transformations"][0]["conditions"]==Json::array({Json{{"provider","character-resource"},{"resource","valentine/vial-count"},{"value",3}}}),"V9 condition shape changed.");
+            Require(combinedJson["effects"]["transformations"][1]["toggle"]["stop"][0]["value"]==0 && !combinedJson["effects"]["transformations"][1].contains("predicate"),"V9 toggle shape changed.");
+            Require(Encode(valentine)["version"]==8,"A file without combined rules was written as V9.");
+            auto bad=combinedJson;bad["version"]=8;Reject([&]{Decode(bad);},"Combined conditions silently downgraded to V8.");
+            auto noCombined=Encode(valentine);noCombined["version"]=9;Reject([&]{Decode(noCombined);},"V9 without a combined rule accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"]=Json::array();Reject([&]{Decode(bad);},"Empty condition list accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]["variable"]=0x63;Reject([&]{Decode(bad);},"Extra condition field accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","animation-tag"},{"tag","FLYING"}};Reject([&]{Decode(bad);},"Unknown condition tag accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","animation-tag"},{"tag","ATTACK"}};Reject([&]{Decode(bad);},"Repeated condition accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","animation-tag"},{"tag","SUPER"}};Reject([&]{Decode(bad);},"Two tags in one chain accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","beowulf-hype"},{"level",1}};Reject([&]{Decode(bad);},"Another character's condition accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"][0]={{"provider","character-resource"},{"resource","black-dahlia/rounds"},{"value",1}};Reject([&]{Decode(bad);},"Another character's resource accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["conditions"]=Json::array({combinedJson["effects"]["transformations"][0]["conditions"][0],Json{{"provider","character-resource"},{"resource","valentine/vial-count"},{"value",2}}});
+            Reject([&]{Decode(bad);},"Contradictory values of one resource accepted.");
+            bad=combinedJson;for(int i=0;i<4;++i)bad["effects"]["transformations"][0]["conditions"].push_back(Json{{"provider","character-resource"},{"resource","valentine/loaded-vial"},{"value",1+i%3}});
+            Reject([&]{Decode(bad);},"More than four conditions accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][0]["previewMode"]=2;Reject([&]{Decode(bad);},"Combined rule with a live override accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["start"][0]={{"provider","animation-tag"},{"tag","SUPER"}};Reject([&]{Decode(bad);},"Tag toggle start accepted without a DLL evaluator.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"].erase("stop");Reject([&]{Decode(bad);},"Toggle without stop accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["stop"]=bad["effects"]["transformations"][1]["toggle"]["start"];Reject([&]{Decode(bad);},"Identical toggle start and stop accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["extra"]=1;Reject([&]{Decode(bad);},"Extra toggle field accepted.");
+            bad=combinedJson;bad["effects"]["transformations"][1].erase("toggle");bad["effects"]["transformations"][1].erase("conditions");Reject([&]{Decode(bad);},"Rule without any trigger accepted.");
+            // Overlap: one exclusive pair in the AND sets keeps two rules apart; otherwise reject.
+            auto overlap=combined;overlap.transformations[1].links={{1,2}};overlap.transformations[1].toggle.reset();
+            overlap.transformations[1].conditions={ResourceCondition("valentine/vial-count",2)};overlap.transformations[1].activationTag="JUMPING";
+            Require(Encode(overlap)["version"]==9,"Rules with exclusive extra conditions could not share a source.");
+            overlap.transformations[1].conditions={ResourceCondition("valentine/loaded-vial",1)};
+            Reject([&]{Encode(overlap);},"Overlapping rules without an exclusive condition accepted.");
+            overlap=combined;overlap.transformations[1].links={{1,2}};Reject([&]{Encode(overlap);},"Toggle state was treated as exclusive.");
+            // Plan: a move in the extra conditions still multiplies records by its ranges.
+            const CharacterMove* multiRange=nullptr;
+            for(const auto& move:CharacterMoves())if(move.ranges.size()>1 && !move.contextual){multiRange=&move;break;}
+            Require(multiRange!=nullptr,"No multi-range move to test.");
+            Transformation moveRule{{{1,2}},255,0,"ATTACK","","move","Move",true};moveRule.conditions={MoveCondition(multiRange->id)};
+            Require(BuildRedirectPlan({},{},255,{moveRule}).size()==multiRange->ranges.size(),"Move ranges in extra conditions lost their records.");
+            // DLL toggle evaluation matches the native encodings.
+            std::map<int,float> vars;std::set<int> flags;
+            auto variable=[&](int id)->std::optional<float>{auto found=vars.find(id);if(found==vars.end())return std::nullopt;return found->second;};
+            auto flag=[&](int bit)->std::optional<bool>{return flags.count(bit)>0;};
+            vars[0x63]=3;Require(*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag),"Count condition missed its value.");
+            vars[0x63]=2.5f;Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",3),variable,flag) && *EvaluateCondition(ResourceCondition("valentine/vial-count",2),variable,flag),"Count condition bounds differ from native.");
+            vars[0x63]=std::numeric_limits<float>::quiet_NaN();Require(!*EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"NaN matched a count.");
+            flags={24};Require(*EvaluateCondition(ResourceCondition("valentine/loaded-vial",2),variable,flag) && !*EvaluateCondition(ResourceCondition("valentine/loaded-vial",1),variable,flag),"Flag condition read the wrong bit.");
+            vars[0x64]=3;Require(*EvaluateCondition(HypeCondition(3),variable,flag) && !*EvaluateCondition(HypeCondition(2),variable,flag),"Hype 3 condition failed.");
+            vars[0x64]=1.5f;Require(*EvaluateCondition(HypeCondition(1),variable,flag),"Fractional Hype left its level.");
+            vars[0x27]=(float)multiRange->ranges.back().first;Require(*EvaluateCondition(MoveCondition(multiRange->id),variable,flag),"Move condition missed a range.");
+            vars[0x27]=-1;Require(!*EvaluateCondition(MoveCondition(multiRange->id),variable,flag),"Move condition matched outside its ranges.");
+            vars.erase(0x63);Require(!EvaluateCondition(ResourceCondition("valentine/vial-count",0),variable,flag),"Unreadable sample reported a value.");
+            Require(!EvaluateCondition(TagCondition("ATTACK"),variable,flag),"DLL claimed to evaluate a tag.");
+            Require(NextLatch(false,true,false) && NextLatch(true,false,false) && !NextLatch(true,false,true) && !NextLatch(false,true,true) && !NextLatch(false,false,false),"Latch transitions changed.");
+        }
         // Resource sample domains: values outside the evidence are unavailable, not inactive.
         const auto& rounds=*FindCharacterResource("black-dahlia/rounds");const auto& next=*FindCharacterResource("black-dahlia/next-round");const auto& vials=*FindCharacterResource("valentine/vial-count");
         Require(ResourceCountValue(rounds,6654321)==6 && ResourceCountValue(rounds,654321)==0 && !ResourceCountValue(rounds,7000000),"Rounds-left sample domain failed.");
@@ -412,6 +488,15 @@ int main() {
         Require(ResourceCountValue(chair,-1)==1 && ResourceCountValue(chair,0)==0 && ResourceCountValue(chair,-0.f)==0,"Chair domain failed.");
         for(float invalid:{1.f,-2.f,-0.5f})Require(!ResourceCountValue(chair,invalid),"Invalid chair sample reported a value.");
         Require(ResourceComparisons(chair,1)[0].rhs==-1 && ResourceComparisons(chair,1)[1].rhs==0 && ResourceComparisons(chair,0)[0].rhs==0 && ResourceComparisons(chair,0)[1].rhs==1,"Chair comparison bounds failed.");
+        {
+            float chairSample=-1;
+            auto variable=[&](int)->std::optional<float>{return chairSample;};
+            auto flag=[](int)->std::optional<bool>{return std::nullopt;};
+            const auto away=ResourceCondition("beowulf/chairless",1),held=ResourceCondition("beowulf/chairless",0);
+            Require(*EvaluateCondition(away,variable,flag) && !*EvaluateCondition(held,variable,flag),"Toggle evaluator missed the negative-scale chair-away value.");
+            chairSample=0;
+            Require(!*EvaluateCondition(away,variable,flag) && *EvaluateCondition(held,variable,flag),"Toggle evaluator missed the held-chair value.");
+        }
         {
             auto away=hype;away.transformations={resourceRule("chair","beowulf/chairless",1,{{1,2}})};
             Require(Encode(DecodePal(EncodePal(away)))==Encode(away),"Chair rule did not round-trip.");
