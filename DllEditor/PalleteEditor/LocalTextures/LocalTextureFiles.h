@@ -214,34 +214,11 @@ struct Settings {
 inline bool ValidCharacter(const std::string& name) {
     return !name.empty() && name.size()<16 && std::all_of(name.begin(),name.end(),[](char c){return c>' ' && c<0x7f;});
 }
-// Invalid entries are dropped rather than failing the whole file.
+// Slot bindings belong to the active match. Ignore old per-slot configuration.
 inline Settings FromJson(const nlohmann::json& value) {
     Settings settings;
-    if(!value.is_object())return settings;
-    if(value.contains("enabled") && value["enabled"].is_boolean())settings.enabled=value["enabled"].get<bool>();
-    if(!settings.enabled || !value.contains("bindings") || !value["bindings"].is_array())return settings;
-    for(const auto& entry:value["bindings"]) {
-        if(settings.bindings.size()>=MaxBindings)break;
-        if(!entry.is_object())continue;
-        auto field=[&](const char* name){return entry.contains(name)?entry[name]:nlohmann::json();};
-        const auto character=field("character"),palette=field("palette"),target=field("target"),texture=field("texture");
-        if(!character.is_string() || !palette.is_number_integer() || !target.is_string() || !texture.is_string())continue;
-        if(palette<0 || palette>255)continue;
-        Key key{character.get<std::string>(),palette.get<int>(),Target::Lines};
-        const auto targetName=target.get<std::string>();
-        if(targetName=="primary")key.target=Target::Primary;
-        else if(targetName=="secondary")key.target=Target::Secondary;
-        else if(targetName=="trail")key.target=Target::Trail; else if(targetName!="lines")continue;
-        const auto name=texture.get<std::string>();
-        if(!ValidCharacter(key.character) || key.palette<0 || key.palette>255 || !ValidName(name))continue;
-        settings.bindings.insert_or_assign(key,name);
-    }
+    if(value.is_object() && value.contains("enabled") && value["enabled"].is_boolean())
+        settings.enabled=value["enabled"].get<bool>();
     return settings;
-}
-inline nlohmann::json ToJson(const Settings& settings) {
-    auto bindings=nlohmann::json::array();
-    for(const auto& [key,name]:settings.bindings)
-        bindings.push_back({{"character",key.character},{"palette",key.palette},{"target",TargetName(key.target)},{"texture",name}});
-    return {{"enabled",settings.enabled},{"bindings",bindings}};
 }
 }

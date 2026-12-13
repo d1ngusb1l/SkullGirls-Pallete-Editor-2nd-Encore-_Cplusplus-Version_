@@ -113,11 +113,6 @@ json config::get_json(const std::string& key, const json& default_val) {
     }
 }
 
-void config::set_json(const std::string& key, const json& value) {
-    data[key] = value;
-    save();
-}
-
 #include <mutex>
 #include <thread>
 #include <atomic>
@@ -126,8 +121,12 @@ std::mutex settingsWrite;
 std::atomic<unsigned> revision{0};
 }
 void config::set_local_textures(const json& value) {
-    if(value.is_null())data.erase("localTextures");
-    else data["localTextures"]=value;
+    set_json("localTextures",value);
+}
+
+void config::set_json(const std::string& key,const json& value) {
+    if(value.is_null())data.erase(key);
+    else data[key]=value;
     if(!writable)return;
     try {std::thread([path=config_path,snapshot=data,id=++revision] {
         std::lock_guard lock(settingsWrite);

@@ -9,16 +9,20 @@ struct IDirect3DTexture9;
 
 // Custom textures from the local custom-textures folder: an explicit, off-by-default advanced
 // option. A choice is stored per character, palette number and target (overlay, line effects or the
-// super-shadow trail) in the editor's local settings, never in a palette file. It replaces the
+// super-shadow trail) in memory and optional companion files, never in a palette file. It replaces the
 // palette's built-in texture on this PC only; the built-in texture stays what is saved and shared.
 //
-// Every function runs on the render thread. Files are listed decoded and uploaded on a worker thread; the
+// Every function runs on the render thread. Files are listed, decoded and uploaded on a worker thread; the
 // draw path only looks up textures that are ready.
 // Implementation: LocalTextures.inl (D3D9 proxy translation unit).
 namespace LocalTextures {
 using LocalTextureFiles::Target;
 
 bool Enabled();
+unsigned Generation();
+using Choices=std::map<Target,std::string>;
+Choices Snapshot(const std::string& character,int palette);
+void Replace(const std::string& character,int palette,const Choices& choices,unsigned generation);
 // Turning the option off removes every choice and releases every loaded texture.
 void SetEnabled(bool enabled);
 bool HasBindings();

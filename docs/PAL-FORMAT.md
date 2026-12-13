@@ -308,6 +308,6 @@ serialized. Evidence: BATTLE-STAT-INVESTIGATION.md.
 
 ## Local custom textures
 
-Custom textures (CUSTOM-TEXTURES.md) are never serialized. A palette that shows a custom
+Custom choices are saved separately in optional `.pal.textures.json` companions (see CUSTOM-TEXTURES.md). A palette that shows a custom
 image on its author's PC saves its built-in `texture` name unchanged, which is what every other
 reader draws. No schema version, field or envelope changes.

@@ -28,6 +28,7 @@ struct Shared {
 inline std::shared_ptr<Shared> shared=std::make_shared<Shared>();
 
 // Render thread only.
+inline unsigned generation=0;
 inline bool loaded=false;
 inline LocalTextureFiles::Settings settings;
 inline Catalog catalog;
@@ -41,10 +42,11 @@ inline std::string Key(const std::string& name){return LocalTextureFiles::Lower(
 inline void EnsureLoaded() {
     if(loaded)return;
     loaded=true;
-    settings=LocalTextureFiles::FromJson(config::get_json(SettingsKey,nlohmann::json::object()));
-    if(!settings.enabled)settings.bindings.clear();
+    const auto value=config::get_json(SettingsKey,nlohmann::json::object());
+    settings=LocalTextureFiles::FromJson(value);
+    if(value.contains("bindings"))config::set_local_textures(settings.enabled?nlohmann::json{{"enabled",true}}:nlohmann::json(nullptr));
 }
-inline void Save() {config::set_local_textures(settings.enabled?LocalTextureFiles::ToJson(settings):nlohmann::json(nullptr));}
+inline void Save() {config::set_local_textures(settings.enabled?nlohmann::json{{"enabled",true}}:nlohmann::json(nullptr));}
 
 inline void Forget(const std::string& name) {
     const auto key=Key(name);
@@ -123,6 +125,7 @@ void SetEnabled(bool enabled) {
     using namespace detail;
     EnsureLoaded();
     if(settings.enabled==enabled)return;
+    ++generation;
     settings.enabled=enabled;
     settings.bindings.clear();
     ForgetAll();
@@ -161,15 +164,31 @@ void SetBinding(const std::string& character,int palette,Target target,const std
         errors.erase(Key(name));   // retry a texture that failed earlier
     }
     if(!previous.empty() && !InUse(previous))Forget(previous);
-    Save();
+}
+
+unsigned Generation(){return detail::generation;}
+
+Choices Snapshot(const std::string& character,int palette) {
+    Choices result;
+    if(Enabled())for(const auto& [key,name]:detail::settings.bindings)
+        if(key.character==character && key.palette==palette)result[key.target]=name;
+    return result;
+}
+
+void Replace(const std::string& character,int palette,const Choices& choices,unsigned generation) {
+    if(!Enabled() || generation!=Generation())return;
+    const auto previous=Snapshot(character,palette);
+    for(const auto& [target,name]:previous)
+        if(!choices.count(target))SetBinding(character,palette,target,"");
+    for(const auto& [target,name]:choices)SetBinding(character,palette,target,name);
 }
 
 void ClearAll() {
     using namespace detail;
     EnsureLoaded();
+    ++generation;
     settings.bindings.clear();
     ForgetAll();
-    Save();
 }
 
 void Rescan() {

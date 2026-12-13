@@ -10,6 +10,9 @@
 #include <array>
 #include <optional>
 #include <functional>
+#include <future>
+#include <memory>
+#include "LocalTextures/TextureCompanion.h"
 #include <algorithm>
 
 // Adapt the DLL's palette model to the shared native backend. The render
@@ -46,23 +49,76 @@ std::map<std::string,std::string> attemptResults;
 std::map<std::string,std::string> preparedColors;
 std::map<std::string,ULONGLONG> retryAfter;
 ULONGLONG nextCheck=0;
-// Parsed auto-load files keyed by path and modification time. Auto-load is checked every 250 ms
-// on the render thread; an entry that is waiting (fighter not visible yet) or failing would
-// otherwise re-read and re-parse its file on every check.
-struct ParsedFile {std::optional<PaletteData::Document> document;std::string error;};
-std::map<std::string,ParsedFile> parsedFiles;
-PaletteData::Document ReadCached(const std::filesystem::path& path,const std::string& fingerprint) {
-    auto found=parsedFiles.find(fingerprint);
-    if(found==parsedFiles.end()) {
-        ParsedFile parsed;
-        try {parsed.document=PaletteData::ReadFile(path);}
-        catch(const std::exception& e) {parsed.error=e.what();}
-        if(parsedFiles.size()>=64)parsedFiles.clear();
-        found=parsedFiles.emplace(fingerprint,std::move(parsed)).first;
-    }
-    if(!found->second.document)throw std::runtime_error(found->second.error);
-    return *found->second.document;
+// A packaged task avoids std::async's blocking future destructor when a match ends.
+// Only render-thread continuations touch actors, UI, or live bindings.
+namespace Companion=TextureCompanion;
+template<class Task> DWORD WINAPI RunFileTask(void* data) {
+    std::unique_ptr<Task> task(static_cast<Task*>(data));
+    (*task)();
+    return 0;
 }
+template<class F> auto FileWork(F fn) {
+    using Task=std::packaged_task<decltype(fn())()>;
+    auto task=std::make_unique<Task>(std::move(fn));
+    auto result=task->get_future();
+    auto* work=task.release();
+    if(!QueueUserWorkItem(RunFileTask<Task>,work,WT_EXECUTEDEFAULT)) {
+        delete work;
+        throw std::runtime_error("Could not schedule palette file operation.");
+    }
+    return result;
+}
+template<class T> bool Ready(std::future<T>& job) {
+    return job.valid() && job.wait_for(std::chrono::seconds(0))==std::future_status::ready;
+}
+struct AutoResult {
+    std::string fingerprint,error;
+    std::shared_ptr<const Companion::Loaded> loaded;
+};
+struct AutoFile {
+    std::future<AutoResult> pending;
+    AutoResult current;
+    ULONGLONG next=0;
+};
+std::map<std::string,AutoFile> parsedFiles;
+const AutoResult* PollFile(const std::string& path) {
+    if(parsedFiles.size()>=64 && !parsedFiles.count(path))parsedFiles.clear();
+    auto& file=parsedFiles[path];
+    if(Ready(file.pending))file.current=file.pending.get();
+    if(!file.pending.valid() && GetTickCount64()>=file.next) {
+        file.next=GetTickCount64()+500;
+        file.pending=FileWork([path,enabled=LocalTextures::Enabled(),previous=file.current] {
+            AutoResult result;
+            try {
+                auto p=std::filesystem::absolute(PaletteData::PathFromText(path));
+                auto stamp=[](const auto& file) {
+                    WIN32_FILE_ATTRIBUTE_DATA a{};
+                    if(!GetFileAttributesExW(file.c_str(),GetFileExInfoStandard,&a))return std::string(":missing");
+                    return ":"+std::to_string(a.ftLastWriteTime.dwHighDateTime)+":"+
+                        std::to_string(a.ftLastWriteTime.dwLowDateTime)+":"+std::to_string(a.nFileSizeLow);
+                };
+                result.fingerprint=path+stamp(p);
+                if(enabled)result.fingerprint+=stamp(Companion::Beside(p));
+                if(previous.loaded && previous.fingerprint==result.fingerprint)return previous;
+                result.loaded=std::make_shared<Companion::Loaded>(Companion::Load(p,enabled));
+            }catch(const std::exception& e){result.error=e.what();}
+            return result;
+        });
+    }
+    if(!file.current.error.empty())throw std::runtime_error(file.current.error);
+    return file.current.loaded?&file.current:nullptr;
+}
+std::future<Companion::Loaded> reading;
+std::future<void> writing;
+struct FileRequest {
+    std::string path,character;
+    int slot,number;
+    unsigned generation;
+    unsigned long long match;
+    bool assign=false,legacy=false;
+};
+FileRequest request;
+bool Filing(){return reading.valid() || writing.valid();}
 Character Model(int slot) {
     DWORD root=OverlayEditor::Word(OverlayEditor::base+0x85ea4c);
     DWORD actor=OverlayEditor::Word(root+0x5e8+4*slot);
@@ -236,8 +292,6 @@ void RestoreRetiredOverlays(const std::vector<DWORD>& match) {
 void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompletion report) {
     using namespace OverlayEditor;
     if(LiveOverlays::Busy())throw std::runtime_error("Wait for the current overlay operation.");
-    if(!std::filesystem::exists("overlay-shader/prototype.bin"))
-        throw std::runtime_error("Missing overlay-shader/prototype.bin. Install the shader included with the DLL.");
     ValidatePalette(c,document,true);
     const auto& primary=*document.overlay;
     const auto& secondary=*document.secondOverlay;
@@ -318,6 +372,7 @@ void ApplyDualOverlay(Character c,PaletteData::Document document,OverlayCompleti
 using namespace OverlayControls;
 void ForgetMatch() {
     ++MatchGeneration;
+    reading={};parsedFiles.clear();LocalTextures::ClearAll();
     SpriteViewer::ForgetMatch();
 #ifdef SGPE_DLL_VALIDATION
     CancelOverlayDrawPreview();
@@ -341,29 +396,71 @@ void PaletteChanged() {
 }
 bool Load(const std::string& path) {
     try {
-        auto c=Current();auto d=PaletteData::ReadFile(PaletteData::PathFromText(path));
+        if(Filing() || LiveOverlays::Busy())throw std::runtime_error("Wait for the current operation.");
+        auto c=Current();
+        request={path,c.Char_Name,c.ID,c.Current_Pallete_Num,LocalTextures::Generation(),MatchGeneration};
+        reading=FileWork([path,enabled=LocalTextures::Enabled()] {
+            return Companion::Load(PaletteData::PathFromText(path),enabled);
+        });
+        Status="Reading palette.";
+        return true;
+    }catch(const std::exception& e){Status=std::string("Load failed: ")+e.what();return false;}
+}
+bool Save(const std::string& path,bool legacy,bool assign) {
+    try {
+        if(Filing() || LiveOverlays::Busy())throw std::runtime_error("Wait for the current operation.");
+        auto c=Current();
+        request={path,c.Char_Name,c.ID,c.Current_Pallete_Num,LocalTextures::Generation(),MatchGeneration,assign,legacy};
+        writing=FileWork([path,legacy,d=OverlayEditor::CapturePalette(c),enabled=LocalTextures::Enabled(),
+                          choices=LocalTextures::Snapshot(c.Char_Name,c.Current_Pallete_Num)] {
+            Companion::Save(PaletteData::PathFromText(path),d,legacy,enabled,choices);
+        });
+        Status="Saving palette.";
+        return true;
+    }catch(const std::exception& e){Status=std::string("Save failed: ")+e.what();return false;}
+}
+void FinishFileWork() {
+    if(Ready(writing))try {
+        writing.get();
+        if(request.assign) {
+            bool found=false;
+            for(auto& entry:AutoPalette::Auto_Pals) {
+                if(entry.CharName!=request.character || entry.PalNum!=request.number)continue;
+                entry.PalPath=request.path;entry.Enabled=true;found=true;break;
+            }
+            if(!found)AutoPalette::Auto_Pals.push_back({request.character,request.number,request.path});
+            AutoPalette::save();
+        }
+        Status=request.legacy?"Legacy colors exported.":"Palette saved with applied shader settings.";
+    }catch(const std::exception& e){Status=std::string("Save failed: ")+e.what();}
+    if(!Ready(reading))return;
+    try {
+        auto loaded=reading.get();
+        auto c=Current();
+        if(request.match!=MatchGeneration || request.slot!=c.ID || request.character!=c.Char_Name ||
+           request.number!=c.Current_Pallete_Num)throw std::runtime_error("The selected fighter or palette changed.");
+        auto& d=loaded.document;
         if(d.secondOverlay) {
-            ApplyDualOverlay(c,d,[key=DraftKey(c)](const std::string& error) {
-                if(error.empty())overlayDrafts.erase(key);
-                Status=error.empty()?"Colors and both overlays applied.":"Load failed: "+error;
+            ApplyDualOverlay(c,d,[key=DraftKey(c),c,choices=loaded.choices,generation=request.generation,
+                                  warning=loaded.warning](const std::string& error) {
+                if(error.empty()){
+                    overlayDrafts.erase(key);
+                    LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,choices,generation);
+                }
+                Status=error.empty()?"Colors and both overlays applied."+warning:"Load failed: "+error;
             });
             Status="Preparing both overlays.";
-            return true;
+            return;
         }
-        OverlayEditor::ApplyPalette(c,d);Sync();
+        OverlayEditor::ApplyPalette(c,d);
+        LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,loaded.choices,request.generation);
+        Sync();
         overlayDrafts.erase(DraftKey(c));
-        Status=d.legacy?"Legacy colors loaded; existing advanced assignments preserved.":"Colors and applied shader settings loaded.";
-        return true;
-    } catch(const std::exception& e) {Status=std::string("Load failed: ")+e.what();return false;}
-}
-bool Save(const std::string& path,bool legacy) {
-    try {
-        auto c=Current();auto d=OverlayEditor::CapturePalette(c);
-        PaletteData::AtomicWrite(PaletteData::PathFromText(path),PaletteData::EncodePal(d,legacy));
-        Status=legacy?"Legacy colors exported.":"Palette saved with applied shader settings.";return true;
-    } catch(const std::exception& e) {Status=std::string("Save failed: ")+e.what();return false;}
+        Status=d.legacy?"Legacy colors loaded; existing advanced assignments preserved.":"Colors and applied shader settings loaded."+loaded.warning;
+    }catch(const std::exception& e){Status=std::string("Load failed: ")+e.what();}
 }
 void Tick() {
+    if(writing.valid())FinishFileWork();
     // The hook table never changes, so build it once instead of on every frame.
     static bool hostRegistered=false;
     if(!hostRegistered){MoveContextHost::Register();hostRegistered=true;}
@@ -383,6 +480,11 @@ void Tick() {
         if(selected>=0 && Model(selected).Current_Pallete_Num!=PlayableCharactersManager::GetCurrentCharacter().Current_Palette_Num) {
             PaletteChanged();
             Sync();
+        }
+        FinishFileWork();
+        static auto cachedGeneration=LocalTextures::Generation();
+        if(cachedGeneration!=LocalTextures::Generation()) {
+            parsedFiles.clear();cachedGeneration=LocalTextures::Generation();
         }
         const auto actors=ReadSlotActors(current);
         const auto names=ReadSlotNames(actors);
@@ -407,6 +509,7 @@ void Tick() {
             std::filesystem::remove("dll-smoke.request");RunDllSmoke();
         }
 #endif
+        if(Filing())return;
         std::set<std::pair<std::string,int>> entries;
         for(auto& entry:AutoPalette::Auto_Pals) {
             if(!entry.Enabled) {entry.Status="Disabled";continue;}
@@ -419,11 +522,15 @@ void Tick() {
                 auto key=std::to_string(current[2+2*slot])+":"+std::to_string(entry.PalNum);
                 try {
                     if(entry.PalPath.empty())throw std::runtime_error("Choose a .pal file.");
-                    auto path=std::filesystem::absolute(PaletteData::PathFromText(entry.PalPath));
-                    std::error_code error;auto time=std::filesystem::last_write_time(path,error);
-                    auto fingerprint=PaletteData::PathText(path)+(error?":missing":":"+std::to_string(time.time_since_epoch().count()));
+                    auto file=PollFile(entry.PalPath);
+                    if(!file){entry.Status="Reading palette.";continue;}
+                    const auto& fingerprint=file->fingerprint;
                     if(attempted.count(key) && attempted[key]==fingerprint){if(attemptResults.count(key))entry.Status=attemptResults[key];continue;}
-                    auto document=ReadCached(path,fingerprint);
+                    if(LiveOverlays::Busy())continue;
+                    auto document=file->loaded->document;
+                    const auto& choices=file->loaded->choices;
+                    const auto& warning=file->loaded->warning;
+                    const auto generation=LocalTextures::Generation();
                     if(document.secondOverlay) {
                         if(!preparedColors.count(key) || preparedColors[key]!=fingerprint) {
                             // Validate the complete assignment before any early color write.
@@ -449,10 +556,13 @@ void Tick() {
                         const auto character=entry.CharName;
                         const auto palette=entry.PalNum;
                         const auto savedPath=entry.PalPath;
-                        ApplyDualOverlay(c,std::move(document),[character,palette,savedPath,key,draftKey=DraftKey(c)](const std::string& failure) {
-                            if(failure.empty())overlayDrafts.erase(draftKey);
+                        ApplyDualOverlay(c,std::move(document),[character,palette,savedPath,key,draftKey=DraftKey(c),choices,generation,warning](const std::string& failure) {
+                            if(failure.empty()) {
+                                overlayDrafts.erase(draftKey);
+                                LocalTextures::Replace(character,palette,choices,generation);
+                            }
                             if(failure==LiveOverlays::WaitingForDraw){attempted.erase(key);retryAfter[key]=GetTickCount64()+1000;}
-                            attemptResults[key]=failure.empty()?"Loaded colors and both overlays.":
+                            attemptResults[key]=failure.empty()?"Loaded colors and both overlays."+warning:
                                 failure==LiveOverlays::WaitingForDraw?"Base colors loaded; waiting for fighter to be visible (tag in).":"Auto-load failed: "+failure;
                             for(auto& target:AutoPalette::Auto_Pals)
                                 if(target.CharName==character && target.PalNum==palette && target.PalPath==savedPath)
@@ -464,8 +574,9 @@ void Tick() {
                     if(LiveOverlays::Busy())continue;
                     attempted[key]=fingerprint;
                     OverlayEditor::ApplyPalette(c,document);
+                    LocalTextures::Replace(c.Char_Name,c.Current_Pallete_Num,choices,generation);
                     overlayDrafts.erase(DraftKey(c));
-                    if(slot==selected)Sync();entry.Status="Loaded colors and shader settings.";attemptResults[key]=entry.Status;
+                    if(slot==selected)Sync();entry.Status="Loaded colors and shader settings."+warning;attemptResults[key]=entry.Status;
                 } catch(const std::exception& e) {entry.Status=std::string("Auto-load failed: ")+e.what();attemptResults[key]=entry.Status;}
             }
             if(!found)entry.Status="Waiting for this character and palette number.";
@@ -474,7 +585,7 @@ void Tick() {
 }
 std::vector<int> PreviewLayout() { return OverlayEditor::CapturePalette(Current()).groupSizes; }
 std::set<int> PreviewBands(const ColorGroup& group) { return GroupBands(OverlayEditor::AppearanceData(Current()),group); }
-bool Busy() { return LiveOverlays::Busy(); }
+bool Busy() { return Filing() || LiveOverlays::Busy(); }
 namespace {
 PaletteData::Document PendingDocument() {
     auto c=Current(); auto document=OverlayEditor::CapturePalette(c); auto& draft=Draft(c);
@@ -731,13 +842,13 @@ void DrawCustomTextureChoice(const Character& c,LocalTextures::Target target,con
 void DrawCustomTextures(const Character& c) {
     if(!ImGui::CollapsingHeader("Custom textures (this PC only)"))return;
     ImGui::TextWrapped("Use your own PNG or DDS images in place of a palette's built-in overlay, line or trail texture. "
-        "They only show on this PC: saved and shared palettes keep the built-in texture, so everyone else sees that.");
+        "Save Palette stores choices beside the .pal in a .pal.textures.json file. Keep the pair together. The .pal alone uses built-in textures.");
     bool enabled=LocalTextures::Enabled();
     if(ImGui::Checkbox("Use custom textures",&enabled)) {
         LocalTextures::SetEnabled(enabled);
-        Status=enabled?"Custom textures turned on.":"Custom textures turned off. All custom texture choices were cleared.";
+        Status=enabled?"Custom textures turned on.":"Custom textures off. Saved companions are preserved.";
     }
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Turning this off clears every custom texture choice and unloads the images.");
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Turning this off clears active choices and unloads images. Saved companions are preserved.");
     if(!enabled)return;
     const auto folder=LocalTextureFiles::Utf8(LocalTextures::Folder());
     ImGui::TextWrapped("Folder: %s",folder.c_str());
@@ -775,7 +886,7 @@ void DrawCustomTextures(const Character& c) {
 void Draw() {
     if(!Status.empty())ImGui::TextWrapped("%s",Status.c_str());
     try {
-        auto c=Current();ImGui::BeginDisabled(LiveOverlays::Busy());
+        auto c=Current();ImGui::BeginDisabled(Busy());
         OverlayEditor::Draw(OverlayEditor::process,OverlayEditor::base,c);ImGui::EndDisabled();
         if(RevealNativeBands){ImGui::SetNextItemOpen(true);ImGui::SetScrollHereY(0.0f);RevealNativeBands=false;}
         OverlayControls::Draw(c,Status,LiveOverlays::Busy(),true,[&](PaletteData::Document document) {
@@ -789,7 +900,7 @@ void Draw() {
                 Status="Overlay applied.";
             }
         });
-        ImGui::BeginDisabled(LiveOverlays::Busy());
+        ImGui::BeginDisabled(Busy());
         // Own ID scopes: their labels (e.g. "Rainbow") must not collide with other Advanced panels.
         ImGui::PushID("SuperShadowTrail");DrawSuperShadow(c);ImGui::PopID();
         ImGui::PushID("LineEffects");DrawLineEffects(c);ImGui::PopID();

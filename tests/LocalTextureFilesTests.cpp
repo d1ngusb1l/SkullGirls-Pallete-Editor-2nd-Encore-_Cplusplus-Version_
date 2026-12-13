@@ -6,6 +6,7 @@
 #include <iostream>
 #include "LocalTextures/LocalTextureFiles.h"
 #include "UI/SpritePng.h"
+#include "LocalTextures/TextureCompanion.h"
 
 namespace fs=std::filesystem;
 using namespace LocalTextureFiles;
@@ -83,27 +84,60 @@ int main(int argc,char** argv) {try {
     const auto created=root/"created";
     Check(ScanFolder(created).names.empty() && fs::is_directory(created),"Missing folder not created");
 
-    // Local settings: round trip, invalid entries dropped, nothing but names stored.
-    Settings settings;settings.enabled=true;
-    settings.bindings[{"Beowulf",3,Target::Lines}]="Galaxy";
-    settings.bindings[{"Beowulf",3,Target::Trail}]="Stars";
-    settings.bindings[{"Beowulf",3,Target::Primary}]="Sky";
-    settings.bindings[{"Beowulf",3,Target::Secondary}]="Cloud";
-    const auto json=ToJson(settings);
-    const auto back=FromJson(json);
-    Check(back.enabled && back.bindings==settings.bindings,"Settings round trip");
-    auto edited=json;
-    edited["enabled"]=false;
-    Check(FromJson(edited).bindings.empty(),"Disabled settings retained bindings");
-    edited=json;
-    edited["bindings"].push_back({{"character","Filia"},{"palette",1},{"target","lines"},{"texture","D:\\textures\\a.png"}});
-    edited["bindings"].push_back({{"character","Filia"},{"palette",300},{"target","lines"},{"texture","a"}});
-    edited["bindings"].push_back({{"character","Filia"},{"palette",1},{"target","overlay"},{"texture","a"}});
-    edited["bindings"].push_back({{"character",""},{"palette",1},{"target","trail"},{"texture","a"}});
-    edited["bindings"].push_back("junk");
-    edited["bindings"].push_back({{"character","Filia"},{"palette","1"},{"target","trail"},{"texture","a"}});
-    Check(FromJson(edited).bindings==settings.bindings,"Invalid settings entries kept");
-    Check(!FromJson(nlohmann::json::array()).enabled && FromJson({{"enabled","yes"}}).bindings.empty(),"Malformed settings accepted");
+    // Runtime slot assignments never enter the global configuration.
+    Check(!FromJson(nlohmann::json::object()).enabled,"Default on");
+    Check(FromJson({{"enabled",true},{"bindings",{"old"}}}).bindings.empty(),"Stale slots restored");
+    {
+        namespace C=TextureCompanion;
+        PaletteData::Document d;
+        d.character="Peacock";d.colors={0,0xff343434,0xffababab};d.groupSizes={1,1,1};
+        d.overlay=PaletteData::Overlay{"Space",{1},1,0};
+        d.secondOverlay=PaletteData::Overlay{"Fire",{2},1,0};
+        d.lineEffects=PaletteData::LineEffects{"Water",85};
+        d.superShadow=PaletteData::SuperShadow{"Space"};
+        const auto bytes=PaletteData::EncodePal(d);
+        const auto path=root/"one.pal",side=C::Beside(path),copy=root/"two.pal";
+        const C::Choices choices={{Target::Primary,"Galaxy"},{Target::Secondary,"Stars"},
+            {Target::Lines,"Pink"},{Target::Trail,"Blue"}};
+        Check(C::Hash({'a','b','c'})=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","SHA-256");
+        C::Save(path,d,false,true,choices);
+        Check(C::ReadBytes(path)==bytes && C::Load(path,true).choices==choices,"Pair round trip");
+        Check(C::Load(path,false).choices.empty(),"Disabled load");
+        auto original=C::ReadText(side);
+        C::Save(path,d,false,false,{});
+        Check(C::ReadText(side)==original,"Disabled save changed companion");
+        C::Save(copy,d,false,true,choices);
+        auto fewer=choices;fewer.erase(Target::Secondary);
+        C::Save(copy,d,false,true,fewer);
+        Check(C::Load(copy,true).choices==fewer && C::ReadText(side)==original,"Save As / clear one");
+        C::Save(copy,d,false,true,{});
+        Check(!fs::exists(C::Beside(copy)) && C::Load(copy,true).choices.empty(),"Clear last");
+        C::Save(copy,d,true,true,choices);
+        Check(!fs::exists(C::Beside(copy)) && C::Load(copy,true).document.legacy,"Legacy export");
+        auto malformed=[&](std::string text){
+            PaletteData::AtomicWriteText(side,text);
+            const auto result=C::Load(path,true);
+            Check(!result.warning.empty() && result.choices.empty() && PaletteData::EncodePal(result.document)==bytes,
+                "Invalid companion changed palette");
+        };
+        for(auto [key,value]:std::map<std::string,std::string>{{"primary","../escape"},{"lines","C:bad"},
+            {"character","Filia"},{"sha256","wrong"},{"unknown","field"},{"trail","bad.png"}}) {
+            auto j=C::Json::parse(original);j[key]=value;malformed(j.dump());
+        }
+        malformed("{");malformed(std::string(4097,' '));malformed("{\"version\":1,"+original.substr(1));
+        for(auto value:{C::Json(2),C::Json(1.0),C::Json::array(),C::Json::object()}) {
+            auto j=C::Json::parse(original);j["version"]=value;malformed(j.dump());
+        }
+        Check(Rejects([&]{C::Save(path,d,false,true,{});}),"Unrecognized companion removed");
+        auto optional=C::Json::parse(original);optional.erase("sha256");
+        PaletteData::AtomicWriteText(side,optional.dump());
+        Check(C::Load(path,true).choices==choices,"Optional fingerprint");
+        PaletteData::AtomicWriteText(side,original);
+        d.lineColor=123;PaletteData::AtomicWrite(path,PaletteData::EncodePal(d));
+        Check(C::Load(path,true).choices.empty(),"Stale companion");
+        fs::remove(side);fs::create_directory(side);
+        Check(C::Load(path,true).choices.empty(),"Directory accepted");
+    }
 
     fs::remove_all(root);
     std::cout<<"Local texture file tests passed.\n";
