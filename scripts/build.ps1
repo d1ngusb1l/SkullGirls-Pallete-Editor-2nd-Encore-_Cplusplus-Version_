@@ -28,6 +28,10 @@ try {
     if($LASTEXITCODE -ne 0) { throw 'Battle stat test build failed.' }
     & (Join-Path $testOutput 'BattleStatTests.exe')
     if($LASTEXITCODE -ne 0) { throw 'Battle stat tests failed.' }
+    & $msbuild 'tests/RuleEditorModelTests.vcxproj' /p:Configuration=Release /p:Platform=Win32 "/p:OutDir=$testOutput" "/p:IntDir=$repoRoot/build/rule-editor-test-obj/" /m /v:minimal
+    if($LASTEXITCODE -ne 0) { throw 'Rule editor model test build failed.' }
+    & (Join-Path $testOutput 'RuleEditorModelTests.exe')
+    if($LASTEXITCODE -ne 0) { throw 'Rule editor model tests failed.' }
     & $msbuild 'tests/NativeRuleRuntimeTests.vcxproj' /p:Configuration=Release /p:Platform=Win32 "/p:OutDir=$testOutput" "/p:IntDir=$repoRoot/build/native-rule-test-obj/" /m /v:minimal
     if($LASTEXITCODE -ne 0) { throw 'Native rule runtime test build failed.' }
     & (Join-Path $testOutput 'NativeRuleRuntimeTests.exe')
