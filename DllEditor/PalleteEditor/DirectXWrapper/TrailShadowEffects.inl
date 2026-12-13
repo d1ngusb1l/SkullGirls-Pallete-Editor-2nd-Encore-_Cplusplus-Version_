@@ -21,6 +21,7 @@ constexpr UINT kTrailShaderSize=3256;
 constexpr const char* kTrailShader="bd9652e9a6b70540";
 inline std::array<SlotInput,6> slots;
 inline bool anyEffect=false;
+inline bool sharedConflict=false;
 struct Owner {ULONGLONG checked=0;std::optional<PaletteData::SuperShadow> effect;std::string localTexture;};
 inline std::map<IDirect3DBaseTexture9*,Owner> owners;       // identity only; rechecked every 250 ms
 inline std::map<IDirect3DPixelShader9*,bool> trailShaders;  // cleared with device resources
@@ -195,13 +196,19 @@ void Update(const std::array<SlotInput,6>& input) {
     }
     slots=input;
     if(changed)owners.clear();
-    anyEffect=false;
+    anyEffect=false;sharedConflict=false;
     for(const auto& slot:slots)if(slot.present && slot.effect)anyEffect=true;
+    for(size_t i=0;i<slots.size();i++)for(size_t j=i+1;j<slots.size();j++) {
+        const auto& a=slots[i];const auto& b=slots[j];
+        if(a.present && b.present && a.shadow1==b.shadow1 && a.shadow2==b.shadow2 &&
+           (a.effect!=b.effect || a.localTexture!=b.localTexture))sharedConflict=true;
+    }
 }
+bool SharedShadowConflict(){return detail::sharedConflict;}
 
 void Clear() {
     using namespace detail;
-    slots={};anyEffect=false;owners.clear();
+    slots={};anyEffect=false;sharedConflict=false;owners.clear();
 }
 
 // Device reset or loss: release every GPU resource this module created.
