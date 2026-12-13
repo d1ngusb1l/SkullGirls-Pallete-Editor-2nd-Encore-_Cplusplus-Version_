@@ -1,3 +1,3 @@
 #pragma once
-#define SGPE_VERSION "1.2.1"
-#define SGPE_VERSION_RESOURCE 1,2,1,0
+#define SGPE_VERSION "1.3.0"
+#define SGPE_VERSION_RESOURCE 1,3,0,0
