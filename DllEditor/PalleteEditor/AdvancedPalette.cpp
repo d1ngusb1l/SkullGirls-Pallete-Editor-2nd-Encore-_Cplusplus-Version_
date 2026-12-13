@@ -760,7 +760,7 @@ void Tick() {
                             OverlayEditor::ValidatePalette(c,document,true);
                             PaletteData::Document colors;
                             colors.character=document.character;colors.colors=document.colors;colors.groupSizes=document.groupSizes;
-                            colors.lineColor=document.lineColor;colors.shadow1=document.shadow1;colors.shadow2=document.shadow2;colors.legacy=true;
+                            colors.lineColor=document.lineColor;colors.shadow1=document.shadow1;colors.shadow2=document.shadow2;colors.legacy=true;colors.legacyKeepsLineAndShadows=document.legacyKeepsLineAndShadows;
                             OverlayEditor::ApplyPalette(c,colors,false,true);
                             preparedColors[key]=fingerprint;
                             if(slot==selected)Sync();
