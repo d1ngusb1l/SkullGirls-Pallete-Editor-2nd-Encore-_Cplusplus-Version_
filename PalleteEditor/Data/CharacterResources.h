@@ -96,12 +96,12 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             {{0,"Not ready"},{1,"Ready"}},
             "After a completed taunt, until the next fully charged Shadow of Impending Doom drops a Tenrai Ha."},
         // Big Band: flag 25 (Training scan 2026-12-12; flag 68 from the archive never set). Set when
-        // the completed taunt returns to stand, cleared when Horncrush_TubaTubaTuba (anim 207) starts.
+        // the completed taunt returns to stand, cleared when Horncrush_TubaTubaTuba (anim 207) starts. Rule checked in Training 2026-12-13.
         {"bigband/taunt-blockbuster","BigBand","Taunt buff (Lvl 1 Blockbusters)",ResourceEncoding::Flag,25,0,
             {{1,"Ready"}},
             "After a completed taunt, until the next Level 1 Blockbuster uses the extra hits."},
         // Robo-Fortune: flag 20 (Training scan 2026-12-12). Stays 0 when the taunt is hit out,
-        // set after a completed taunt, cleared when Headrone Salvo (anim 175) starts.
+        // set after a completed taunt, cleared when Headrone Salvo (anim 175) starts. Rule checked in Training 2026-12-13.
         {"robofortune/taunt-salvo","RoboFortune","Taunt buff (Headrone Salvo)",ResourceEncoding::Flag,20,0,
             {{1,"Ready"}},
             "After a completed taunt, until the next Headrone Salvo fires the doubled missiles."},
