@@ -37,6 +37,7 @@ struct GroupColorGroup {
 #include "DirectXWrapper/TrailShadowEffects.h"
 #include "DirectXWrapper/LineEffects.h"
 #include "DirectXWrapper/ColorFills.h"
+#include "DirectXWrapper/StarOutline.h"
 #include "LocalTextures/LocalTextures.h"
 #ifdef SGPE_DLL_VALIDATION
 void CancelOverlayDrawPreview();
@@ -174,10 +175,13 @@ std::string LocalTexture(const SlotNames& names,const SlotActors& actors,int slo
     if(names[slot].empty())return {};
     return LocalTextureFiles::Lower(LocalTextures::Binding(names[slot],actors[slot].number,target));
 }
+// Per slot: an outline rule is active (read with the trail triggers, drawn by StarOutline).
+std::array<bool,6> outlineActive{};
 // Trail emission follows the fighter entity, independent of shadow color matching.
 void PushTrailTriggers(DWORD root,const SlotActors& actors) {
     using namespace OverlayEditor;
     std::array<uintptr_t,6> active{};
+    outlineActive={};
     for(int slot=0;slot<6;++slot) {
         const auto& fighter=actors[slot];
         if(!fighter.valid || colorAssignments.empty())continue;
@@ -185,7 +189,7 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         const auto found=colorAssignments.find(header);
         if(found==colorAssignments.end())continue;
         const auto& binding=found->second;
-        if(binding.trailOffsets.empty() || binding.original.actor!=fighter.actor ||
+        if((binding.trailOffsets.empty() && binding.outlineOffsets.empty()) || binding.original.actor!=fighter.actor ||
            binding.original.slot!=slot || binding.original.palette!=fighter.palette ||
            binding.paletteIndex!=fighter.number || Read(header,12)!=binding.installedHeader)continue;
         DWORD entity=0;
@@ -200,10 +204,15 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         const auto side=MoveContextHost::Sample(entity,0x19);
         if(!side || !std::isfinite(*side))continue;
         const DWORD begin=Word(header),end=Word(header+4);
-        for(auto offset:binding.trailOffsets) {
-            if(!begin || end<=begin || offset+1>=end-begin)break;
-            if(Read(begin+offset+(*side!=1.f),1)[0]==1){active[slot]=entity;break;}
-        }
+        auto any=[&](const std::vector<size_t>& offsets) {
+            for(auto offset:offsets) {
+                if(!begin || end<=begin || offset+1>=end-begin)return false;
+                if(Read(begin+offset+(*side!=1.f),1)[0]==1)return true;
+            }
+            return false;
+        };
+        if(any(binding.trailOffsets))active[slot]=entity;
+        outlineActive[slot]=any(binding.outlineOffsets);
     }
     NativePaletteObserver::SetTrails(base,MainThread::b_DisplaySuperShadows.load(),active);
 }
@@ -292,6 +301,9 @@ void PushLineEffects(const SlotActors& actors,const SlotNames& names) {
         }catch(...) {input[slot]=::LineEffects::SlotInput{};}
     }
     ::LineEffects::Update(input);
+    std::array<StarOutline::SlotInput,6> outlines{};
+    for(int slot=0;slot<6;slot++)outlines[slot]={input[slot].present,input[slot].colors,outlineActive[slot]};
+    StarOutline::Update(outlines);
 }
 }
 // Stable backing storage for the draw hook. Never copy vectors through Tick.
@@ -507,6 +519,7 @@ void ForgetMatch() {
     NativePaletteObserver::ClearTrails();
     TrailShadowEffects::Clear();
     ::LineEffects::Clear();
+    StarOutline::Clear();
     ::ColorFills::Clear();
     for(auto& [address,entry]:nativeDualOverlays)
         retiredDualOverlays.insert_or_assign(address,std::move(entry));
@@ -617,7 +630,7 @@ void Tick() {
         const auto actors=ReadSlotActors(current);
         const auto names=ReadSlotNames(actors);
         try {PushTrailTriggers(root,actors);}
-        catch(const std::exception& e){NativePaletteObserver::ClearTrails();Status=e.what();}
+        catch(const std::exception& e){NativePaletteObserver::ClearTrails();outlineActive={};Status=e.what();}
         PushTrailEffects(actors,names);
         PushLineEffects(actors,names);
         PushColorFills(actors);
@@ -778,7 +791,7 @@ std::string GroupEffects(const ColorGroup& group) {
 namespace {
 // Super-shadow trail: an effect on the afterimages only. Edits are staged until Apply.
 void DrawSuperShadow(const Character& c) {
-    if(!ImGui::CollapsingHeader("Super shadow trail"))return;
+    SectionUi::Section section("Super shadow trail");if(!section)return;
     static std::pair<int,int> key{-1,-1};
     static PaletteData::SuperShadow draft{"Space",1,0,0,0};
     static int groupCount=0;
@@ -811,10 +824,10 @@ void DrawSuperShadow(const Character& c) {
     }
     ImGui::EndDisabled();
     ImGui::SliderInt("Hue shift",&draft.hueDegrees,0,359,"%d deg");
-    if(ImGui::Button("Star Power-style preset")) {
+    if(ImGui::Button("Rainbow trail preset")) {
         draft=PaletteData::SuperShadow{"",1,0,0,120,true};
     }
-    ImGui::Checkbox("Star Power-style rainbow (spread hue across shadows)",&draft.rainbowTrail);
+    ImGui::Checkbox("Rainbow trail (spread hue across afterimages)",&draft.rainbowTrail);
     if(draft.rainbowTrail)ImGui::TextWrapped("Use saturated shadow colors. Gray shadows have no hue to rotate.");
     ImGui::SliderInt("Hue cycle speed",&draft.hueSpeed,-720,720,"%d deg/s");
     const bool changed=!applied || *applied!=draft;
@@ -849,7 +862,7 @@ void DrawSuperShadow(const Character& c) {
 }
 // Line effects: texture, rainbow, opacity and pulse on the fighter's line art. Staged until Apply.
 void DrawLineEffects(const Character& c) {
-    if(!ImGui::CollapsingHeader("Line effects"))return;
+    SectionUi::Section section("Line effects");if(!section)return;
     static std::pair<int,int> key{-1,-1};
     static std::string target,seenTarget;   // empty: base effect; otherwise a transformation rule ID
     static std::optional<PaletteData::LineEffects> seen;
@@ -979,7 +992,7 @@ void DrawCustomTextureChoice(const Character& c,LocalTextures::Target target,con
     ImGui::PopID();
 }
 void DrawCustomTextures(const Character& c) {
-    if(!ImGui::CollapsingHeader("Custom textures (this PC only)"))return;
+    SectionUi::Section section("Custom textures (this PC only)");if(!section)return;
     ImGui::TextWrapped("Use your own PNG or DDS images in place of a palette's built-in overlay, line or trail texture. "
         "Save Palette stores choices beside the .pal in a .pal.textures.json file. Keep the pair together. The .pal alone uses built-in textures.");
     bool enabled=LocalTextures::Enabled();

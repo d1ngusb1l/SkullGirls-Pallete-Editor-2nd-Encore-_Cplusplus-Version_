@@ -144,7 +144,7 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             "After a completed taunt, until the next Headrone Salvo fires the doubled missiles."},
         // Found from game data without a capture (2026-12-13, behavior catalog of the move
         // scripts: the taunt sets the flag and the buffed move tests and clears it; the same
-        // method finds Big Band's flag 25 on Horncrush_EndBranch). Awaiting in-game checks.
+        // method finds Big Band's flag 25 on Horncrush_EndBranch). All five checked in Training 2026-12-13.
         // Squigly: neutral states may enter s.RagingDragon only while flag 30 is set; it clears it.
         {"squigly/taunt-raging-dragon","Squigly","Taunt buff (Shun Goku Satsu)",ResourceEncoding::Flag,30,0,
             {{1,"Ready"}},
@@ -153,14 +153,14 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         {"cerebella/taunt-cat","Cerebella","Taunt buff (cat chance)",ResourceEncoding::Flag,25,0,
             {{1,"Ready"}},
             "After a completed taunt, until the next rush punch uses the raised cat chance."},
-        // Parasoul: flag 30, read and cleared through the owner by a soldier helper state.
+        // Parasoul: flag 30, read and cleared through the owner by a soldier helper; ends with Egret Call.
         {"parasoul/taunt-egret","Parasoul","Taunt buff (Egret line)",ResourceEncoding::Flag,30,0,
             {{1,"Ready"}},
-            "After a completed taunt, until the next Egret soldier uses the alternate line."},
-        // Eliza: flag 23 gates s.SekhVampireSuper_From_Eliza, which clears it.
-        {"eliza/taunt-buff","Eliza","Taunt buff (Lady of Slaughter)",ResourceEncoding::Flag,23,0,
+            "After a completed taunt, until the next Egret Call ends."},
+        // Eliza: flag 23 gates s.SekhVampireSuper_From_Eliza (the DHC into Bite), which clears it.
+        {"eliza/taunt-buff","Eliza","Taunt buff (DHC into Bite)",ResourceEncoding::Flag,23,0,
             {{1,"Ready"}},
-            "After a completed taunt, until Lady of Slaughter uses the boosted version."},
+            "After a completed taunt, until she uses it to DHC into Bite."},
         // Marie: Taunt_End sets flag 16; DustBunnyToss_ForReal passes it to the bunny and clears it.
         {"marie/taunt-bunny","Marie","Taunt buff (Dust Bunny)",ResourceEncoding::Flag,16,0,
             {{1,"Ready"}},

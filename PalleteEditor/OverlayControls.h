@@ -1,5 +1,6 @@
 // An overlay assignment is staged until Apply overlays is clicked.
 #pragma once
+#include "SectionHeader.h"
 
 namespace OverlayControls {
 struct DualOverlayDraft {
@@ -93,7 +94,7 @@ inline void DrawDraftOverlay(PaletteData::Overlay& assignment,const OverlayEdito
 
 template<class Apply>
 void Draw(Character& c,std::string& Status,bool busy,bool liveSecond,Apply apply) {
-    if(!ImGui::CollapsingHeader("Overlay textures"))return;
+    SectionUi::Section section("Overlay textures");if(!section)return;
     if(!liveSecond)ImGui::TextWrapped("The standalone EXE can preview only one overlay texture at a time. The second slot is saved in the .pal file for the in-game DLL, which can show both textures together.");
     auto data=OverlayEditor::AppearanceData(c);
     auto& draft=Draft(c);

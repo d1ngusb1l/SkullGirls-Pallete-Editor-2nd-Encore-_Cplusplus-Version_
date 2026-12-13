@@ -400,3 +400,9 @@ The optional `effects.superShadow.rainbowTrail` boolean spreads hue by afterimag
 opacity and can be the only styling effect. Both fields default to false.
 Saving omits false fields and uses the lowest applicable previous schema when
 neither feature is enabled. The legacy color prefix is unchanged.
+
+## V14 Star Power outline rules
+
+A transformation can carry `"outline": true`, alone (with `"links": []`) or with any other
+action. While the rule holds, the DLL draws the game's SuperOutline pass (Annie's colour-cycling
+Star Power outline) around that fighter. Older schemas reject the field. Saving omits it when false.

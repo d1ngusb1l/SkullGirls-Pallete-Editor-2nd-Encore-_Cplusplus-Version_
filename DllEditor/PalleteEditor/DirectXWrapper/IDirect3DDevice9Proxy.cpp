@@ -6,6 +6,7 @@
 #include "TrailShadowEffects.inl"
 #include "LineEffects.inl"
 #include "ColorFills.inl"
+#include "StarOutline.inl"
 #ifdef SGPE_DLL_VALIDATION
 #include "TrailBindingValidation.h"
 #include "LineEffectsValidation.h"
@@ -146,6 +147,7 @@ HRESULT IDirect3DDevice9Proxy::Reset(D3DPRESENT_PARAMETERS* pPresentationParamet
     TrailShadowEffects::ReleaseDevice();
     LineEffects::ReleaseDevice();
     ColorFills::ReleaseDevice();
+    StarOutline::ReleaseDevice();
     LocalTextures::ReleaseDevice();
 	if (callbacks[PRERESET])
 		((D3D9DevicePreResetFunc)callbacks[PRERESET])();
@@ -454,7 +456,8 @@ HRESULT IDirect3DDevice9Proxy::DrawPrimitive(D3DPRIMITIVETYPE PrimitiveType,UINT
 #else
 	auto overlays=[&]{return RendererTrace::OverlayDrawValidation::Run(origIDirect3DDevice9,lines);};
 #endif
-	auto trails=[&]{return TrailShadowEffects::Run(origIDirect3DDevice9,overlays);};
+	auto outlines=[&]{return StarOutline::Run(origIDirect3DDevice9,overlays);};
+	auto trails=[&]{return TrailShadowEffects::Run(origIDirect3DDevice9,outlines);};
 #ifdef SGPE_DLL_VALIDATION
 	HRESULT result=RendererTrace::TrailBindingValidation::Run(origIDirect3DDevice9,trails);
 #else
@@ -600,7 +603,9 @@ HRESULT IDirect3DDevice9Proxy::GetIndices(IDirect3DIndexBuffer9** ppIndexData)
 
 HRESULT IDirect3DDevice9Proxy::CreatePixelShader(CONST DWORD* pFunction,IDirect3DPixelShader9** ppShader)
 {
-	return(origIDirect3DDevice9->CreatePixelShader(pFunction,ppShader));
+	const HRESULT result=origIDirect3DDevice9->CreatePixelShader(pFunction,ppShader);
+	if(SUCCEEDED(result) && ppShader)try {StarOutline::OnPixelShaderCreated(*ppShader);} catch(...) {}
+	return result;
 }
 
 HRESULT IDirect3DDevice9Proxy::SetPixelShader(IDirect3DPixelShader9* pShader)
