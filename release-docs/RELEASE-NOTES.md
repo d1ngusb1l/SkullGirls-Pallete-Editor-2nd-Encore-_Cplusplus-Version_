@@ -1,3 +1,38 @@
+# Skullgirls Palette Editor V1 — 1.3.0 draft
+
+## Build rules with When and Then
+
+Start from a common event or a character state. Search for conditions, combine them, or use a toggle to keep a change active. The rule list shows which rules are on and what they change. Duplicate a rule to try a variation. The in-game editor defaults to mouse controls. To use the keyboard, turn on **Options > Controls > Keyboard navigation in the editor**. (#22, #37)
+
+## Choose what activates a rule
+
+- React to Annie’s Star Power, Painwheel’s Hatred Install or Robo-Fortune’s Det Mode. Check head, chair, head-drone and empowered states. (#19, #21)
+- Use Umbrella’s Hunger state while keeping Hungern’s native shaders. Check Parasoul’s tear count or detonation and Peacock’s Item Drop charge level. (#20, #26, #27)
+- Set thresholds for health, meter, undizzy and combo stats, or check remaining air dashes and double jumps. (#24, #34)
+- Keep effects active while a taunt buff lasts for Peacock, Big Band, Robo-Fortune, Squigly, Cerebella, Parasoul, Eliza or Marie. (#23, #36)
+
+## Choose what changes
+
+- **Set colors** gives a group its own colors while a rule is active. Edit the ramp in Color Studio and choose Off, Primary or Secondary on the group’s Shader row. (#29, #31, #33)
+- In the DLL, replace overlay, line and trail textures with local PNG or DXT5 DDS images. Keep the .pal.textures.json companion beside the .pal to retain your choices. The .pal alone uses built-in textures. (#30)
+- Trigger a super shadow trail or a native Star Power outline without changing any colors. The **Rainbow trail preset** colors afterimages. The outline cycles around the fighter, with **No offset** available. On Annie it follows Star Power and flickers near the end. (#35, #38)
+
+## Smoother in-game editing
+
+- The Advanced tab groups its controls by task. Loading and saving presets in the DLL no longer pauses the game while files are read or written. (#39)
+- The DLL does less work each frame when no effect is active and reuses buffers instead of allocating them. Line shaders and built-in textures load in the background, so the first use of an effect can show the native look for a moment. (#41)
+- **Legacy only** (Options > Palette mode, off by default, needs a restart) keeps color editing, line and shadow colors, Color Studio and Autoload and turns off every advanced effect. Advanced settings stay saved in your files. (#41)
+
+## Compatibility and known limitations
+
+- Open December 2025 colors-only .pal files, including ones saved without line or shadow colors and ones written in text mode. (#42)
+- Palettes made when a character had a different number of colors (for example, 225-color Annie files from before she had 239) are skipped by Autoload and manual loads. Recolor them in the current editor.
+- Keep a backup before editing older palettes. Use the current editor for palettes with new rule actions. Colors-only saves omit advanced effects.
+- Umbrella’s veins and cracks can bleed onto overlay bands in Hunger states 1 and 2.
+- If two fighters share both shadow colors but use different trail effects, neither trail gets styled. Change one shadow color on one fighter to distinguish them.
+
+---
+
 # Skullgirls Palette Editor V1 — 1.2.1
 
 ## Highlights
