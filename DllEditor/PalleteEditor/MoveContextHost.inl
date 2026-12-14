@@ -78,6 +78,8 @@ inline void Observe(uintptr_t palette,int index,uintptr_t,uintptr_t entity) {
         }
         if(computed) {
             PaletteData::ResourceFrame frame;
+            if(moves && motionValid)frame.activeMove=service.ActiveMove(slot);
+            if(motionValid)frame.animation=static_cast<int>(motion[0]);
             frame.actor=actor;frame.palette=palette;frame.entity=entity;frame.slot=slot;frame.character=name;frame.paletteIndex=index;
             // Helper counts and held charges: a bounded walk of the shared entity pool, only for this fighter's kinds.
             std::array<uintptr_t,6> fighters{};bool tableRead=true;

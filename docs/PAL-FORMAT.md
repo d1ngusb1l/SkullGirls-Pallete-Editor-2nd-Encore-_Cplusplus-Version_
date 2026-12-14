@@ -291,8 +291,8 @@ same allowlists apply.
 A rule is active when its toggle is on (if it has one), its primary trigger holds and
 every entry of `conditions` holds. Within one rule (primary plus `conditions`, and each
 toggle list separately) at most one move, at most one tag and one value per resource
-or Hype are allowed, and no entry may repeat. Toggle lists accept Hype, character
-resources and moves without shared phases; tags are rejected there. A combined rule
+or Hype are allowed, and no entry may repeat. In versions 9–14, toggles accept Hype, character
+resources and moves without shared phases. See V15 for extended conditions. A combined rule
 cannot use `legacyTrigger` or a non-automatic `previewMode`. Unknown providers, extra
 fields, other characters' entries and V1–V8 files carrying either key are rejected.
 Legacy transformation presets cannot carry them.
@@ -313,7 +313,7 @@ host. Details and checks: COMBINED-CONDITIONS.md.
 A document containing a battle-stat rule saves as schema **10**; documents without
 one keep their earlier versions, and a V10 document without one is rejected. A V10
 document may also hold combined and toggle rules (V9), but a battle-stat rule itself
-cannot carry `conditions` or `toggle` yet. A rule carries:
+requires V15 to carry `conditions` or `toggle`. A rule carries:
 
 ```json
 "predicate": {"provider": "battle-stat", "stat": "hp", "subject": "self", "compare": "<=", "value": 30}
@@ -408,3 +408,34 @@ action. While the rule holds, the DLL draws the game's SuperOutline pass (Annie'
 Star Power outline) around that fighter. Older schemas reject the field. Saving omits it when false.
 Optional `"outlineStatic": true` (only with `"outline": true`) draws a plain ring around the
 fighter instead of the native copy that drifts behind and above it.
+
+## V15 extended conditions
+
+A palette uses V15 when a toggle starts or stops on an animation tag, a shared-phase
+move or a battle stat, or when a primary battle stat is combined with another condition
+or a toggle. Other palettes keep the lowest applicable earlier version. Older editors
+cannot load V15. Back up palettes before editing.
+
+Each start and stop list accepts one to four conditions. All entries in a list
+must match. Stop wins on simultaneous matches. The optional **Only while** row
+limits the visible effect without resetting the latch. A missing sample closes
+the effect for that evaluation and preserves the previous latch.
+
+For example, Filia can turn on a hair color during an air dash and keep it
+until her air dash refreshes. A separate **While these hold** rule with
+**Air dash** and **Super shadow trail** limits afterimages to the dash itself.
+
+```json
+{
+  "toggle": {
+    "start": [{"provider":"animation-tag","tag":"AIRDASH"}],
+    "stop": [{"provider":"character-resource","resource":"filia/air-dash","value":1}]
+  }
+}
+```
+
+Battle stats in either list use the same five fields as a V10 predicate.
+Shared phases use the DLL's move tracker. Tag tests use build 26588330's
+authored animation membership, generated with `scripts/build-toggle-tags.py`
+from the metadata output of `scripts/prepare-move-catalog.py`. No external
+catalog is required. Toggle evaluation requires the in-game DLL.

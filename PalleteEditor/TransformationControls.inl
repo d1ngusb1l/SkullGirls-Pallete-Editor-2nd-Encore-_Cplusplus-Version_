@@ -191,6 +191,7 @@ inline void OpenConditionPicker(PickList list,int index) {
 }
 // Live value and notes for one condition, shown when hovering its chip.
 inline std::string ConditionNote(const Character& c,const AppearanceContext& data,const PaletteData::Condition& condition) {
+    if(condition.stat)return ReadStatProvider(c,data,*condition.stat).message;
     if(!condition.tag.empty())return "Follows the game's own animation tags. Check it on your fighter.";
     if(condition.hypeLevel>=0)return "Completed Hype amount only. Fractional progress stays in the lower level.\nNow: "+ReadHypeProvider(c,data).message;
     if(const auto misc=PaletteData::FindMiscMoveCondition(condition.moveId))return misc->note;
@@ -243,7 +244,19 @@ inline void DrawToggleList(const Character& c,const AppearanceContext& data,Pick
         ImGui::PushID(i);
         const auto label=RuleEditor::ConditionText(list[i],RuleTags());
         row.Next(ButtonWidth(label)+(list.size()>1?ButtonWidth("x")+4:0));
-        if(ImGui::Button(label.c_str()))OpenConditionPicker(which,i);
+        if(ImGui::Button(label.c_str())) {
+            if(list[i].stat)ImGui::OpenPopup("Edit toggle stat");
+            else OpenConditionPicker(which,i);
+        }
+        if(list[i].stat && ImGui::BeginPopup("Edit toggle stat")) {
+            auto edited=*list[i].stat;
+            if(DrawStatConditionEditor(edited))list[i].stat=edited;
+            ImGui::TextWrapped("%s",ReadStatProvider(c,data,*list[i].stat).message.c_str());
+            const bool replace=ImGui::Button("Use a different condition");ImGui::SameLine();
+            if(ImGui::Button("Done") || replace)ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            if(replace)OpenConditionPicker(which,i);
+        }
         if(ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))WrappedTooltip(ConditionNote(c,data,list[i])+"\nClick to change.");
         if(list.size()>1){ImGui::SameLine(0,4);if(ImGui::SmallButton("x"))erase=i;ImGui::SetItemTooltip("Remove");}
         ImGui::PopID();
@@ -322,7 +335,7 @@ inline void DrawWhen(const Character& c,const AppearanceContext& data,TransformS
     SectionUi::Title("When");
     rulePickerId=ImGui::GetID("Choose condition");
     int mode=rule.toggle?1:0;
-    if(ImGui::RadioButton("While these hold",&mode,0) && rule.toggle){RuleEditor::SetToggle(rule,false);rule.mode=TransformMode::Automatic;ruleNotice.clear();}
+    if(ImGui::RadioButton("While these hold",&mode,0) && rule.toggle){RuleEditor::SetToggle(rule,false);rule.mode=TransformMode::Automatic;ruleNotice=rule.toggle?"Keep one battle stat in Turn on when before switching modes.":"";}
     ImGui::SameLine();
     ImGui::BeginDisabled(!rule.toggle && !ContextSupported());
     if(ImGui::RadioButton("Toggle on and off",&mode,1) && !rule.toggle){RuleEditor::SetToggle(rule,true);rule.mode=TransformMode::Automatic;ruleNotice.clear();}
@@ -332,7 +345,7 @@ inline void DrawWhen(const Character& c,const AppearanceContext& data,TransformS
         ImGui::TextUnformatted("Turn on when");DrawToggleList(c,data,PickList::Start,rule.toggle->start);
         ImGui::TextUnformatted("Turn off when");RuleHelp("If both lists hold at once, off wins.");
         DrawToggleList(c,data,PickList::Stop,rule.toggle->stop);
-        ImGui::TextUnformatted("Only while (optional)");RuleHelp("Leave empty to show the colors whenever the toggle is on. Game-state tags can only go here.");
+        ImGui::TextUnformatted("Only while (optional)");RuleHelp("Leave empty to show the colors whenever the toggle is on.");
         DrawWhenRow(c,data,rule);
         if(rule.toggle->start.empty() || rule.toggle->stop.empty())ImGui::TextDisabled("Add a condition to turn on and one to turn off.");
     } else DrawWhenRow(c,data,rule);
@@ -516,13 +529,25 @@ inline void DrawTransformationEditor(const Character& c,const std::set<int>& sou
         }
         ImGui::Separator();
         const int pending=RuleEditor::PendingRules(ruleDraft,ruleObserved);
+        const auto incomplete=std::find_if(ruleDraft.begin(),ruleDraft.end(),[](const auto& draft){
+            return draft.toggle && (draft.toggle->start.empty() || draft.toggle->stop.empty());
+        });
+        if(incomplete!=ruleDraft.end())
+            ImGui::TextWrapped("%s needs both a Turn on and a Turn off condition.",incomplete->name.c_str());
+        ImGui::BeginDisabled(!pending || incomplete!=ruleDraft.end());
+        const bool apply=ImGui::Button("Apply rules");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
         ImGui::BeginDisabled(!pending);
-        if(ImGui::Button("Apply rules")) {
+        const bool discard=ImGui::Button("Discard");
+        ImGui::EndDisabled();
+        // Validation can throw. Finish the ImGui scope first so recovery cannot
+        // restore an uninitialized disabled alpha and hide the entire editor.
+        if(apply) {
             auto assignment=CurrentColorAssignment(c,data);assignment.transformations=ruleDraft;
             CommitRuleDraft(c,data,assignment);
         }
-        ImGui::SameLine();if(ImGui::Button("Discard")){ruleDraft=ruleObserved;ruleIndex=0;transformStatus.clear();ruleNotice.clear();}
-        ImGui::EndDisabled();
+        if(discard){ruleDraft=ruleObserved;ruleIndex=0;transformStatus.clear();ruleNotice.clear();}
         ImGui::SameLine();
         if(pending)ImGui::TextColored(ImVec4(1.0f,0.75f,0.3f,1.0f),"%d rule%s not applied yet",pending,pending==1?"":"s");
         else ImGui::TextDisabled("All rules applied");

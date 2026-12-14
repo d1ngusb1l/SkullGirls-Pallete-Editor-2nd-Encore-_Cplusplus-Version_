@@ -1,6 +1,7 @@
 #pragma once
 #include "CharacterResources.h"
 #include "RuleConditions.h"
+#include "ToggleTags.h"
 #include "HelperCount.h"
 #include "BattleStats.h"
 #include <algorithm>
@@ -38,6 +39,8 @@ struct ResourceFrame {
     // Live helper counts by HelperKinds() index, filled by the host for this fighter.
     // Nullopt (or not filled) closes ComputedHelperCount gates.
     std::array<std::optional<int>,4> helperCounts{};
+    int animation=-1;
+    std::optional<std::string_view> activeMove;
 };
 // Computes gates at the appearance evaluator entry, immediately before the native
 // predicates read them. Reads only the evaluating fighter's own entity; writes only
@@ -63,10 +66,17 @@ public:
                 if(gate.toggle) {
                     if(!gate.address || !gate.resource.empty() || gate.stat)throw std::runtime_error("Invalid toggle gate.");
                     ValidateToggle(*gate.toggle);
-                    for(const auto* list:{&gate.toggle->start,&gate.toggle->stop})for(const auto& condition:*list)ValidateCondition(condition,binding.character);
+                    for(const auto* list:{&gate.toggle->start,&gate.toggle->stop})for(const auto& condition:*list) {
+                        ValidateCondition(condition,binding.character);
+                        if(condition.stat && !BattleStatLocated(*condition.stat))throw std::runtime_error("Unavailable toggle stat.");
+                        if(!condition.tag.empty() && (!TagsFor(binding.character).count || !ToggleTagBit(condition.tag)))
+                            throw std::runtime_error("Unavailable toggle animation tag.");
+                    }
                     gate.known=false;gate.latched=false;
                     for(const auto& old:bindings)for(const auto& previous:old.gates)
-                        if(previous.toggle && previous.address==gate.address && previous.toggle==gate.toggle && old.actor==binding.actor)gate.latched=previous.latched;
+                        if(previous.toggle && previous.address==gate.address && previous.toggle==gate.toggle && old.actor==binding.actor &&
+                           old.slot==binding.slot && old.palette==binding.palette && old.paletteIndex==binding.paletteIndex &&
+                           old.character==binding.character && old.headerAddress==binding.headerAddress && old.header==binding.header)gate.latched=previous.latched;
                     continue;
                 }
                 if(gate.stat) {
@@ -109,7 +119,33 @@ public:
                     auto helper=[&](int kind)->std::optional<float>{
                         if(kind<0 || kind>=(int)frame.helperCounts.size() || !frame.helperCounts[kind])return std::nullopt;
                         return static_cast<float>(*frame.helperCounts[kind]);};
-                    const auto start=EvaluateAll(gate.toggle->start,variable,bit,helper),stop=EvaluateAll(gate.toggle->stop,variable,bit,helper);
+                    auto evaluate=[&](const Condition& condition)->std::optional<bool> {
+                        if(condition.stat) {
+                            const auto value=stat(frame,*condition.stat);
+                            if(!value)return std::nullopt;
+                            return StatConditionHolds(*condition.stat,*value);
+                        }
+                        if(!condition.tag.empty()) {
+                            const auto tags=TagsFor(binding.character);
+                            if(frame.animation<0 || frame.animation>=tags.count)return std::nullopt;
+                            return (tags.masks[frame.animation]&ToggleTagBit(condition.tag))!=0;
+                        }
+                        if(const auto move=FindCharacterMove(condition.moveId);move && move->contextual) {
+                            if(!frame.activeMove)return std::nullopt;
+                            return *frame.activeMove==move->id;
+                        }
+                        return EvaluateCondition(condition,variable,bit,helper);
+                    };
+                    auto matches=[&](const auto& list)->std::optional<bool>{
+                        bool all=true;
+                        for(const auto& condition:list) {
+                            const auto value=evaluate(condition);
+                            if(!value)return std::nullopt;
+                            all=all && *value;
+                        }
+                        return all;
+                    };
+                    const auto start=matches(gate.toggle->start),stop=matches(gate.toggle->stop);
                     // Unreadable: close the gate this evaluation but keep the latch.
                     if(start && stop){gate.latched=NextLatch(gate.latched,*start,*stop);active=gate.latched;}
                 } else if(valid && gate.stat) {

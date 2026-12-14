@@ -34,8 +34,18 @@ int main() {try {
     Require(Find(beowulf,"Health") && !Find(beowulf,"Health")->disabled,"Stats are offered in game");
     Require(!Find(Catalog("Annie",tags,true,Slot::When),"Hype level 0"),"Other characters get no Hype entries");
     Require(Find(Catalog("Beowulf",tags,false,Slot::When),"Health")->disabled,"Stats are greyed out in the standalone editor");
-    for(const auto& option:Catalog("Beowulf",tags,true,Slot::ToggleStart))
-        Require(!option.stat && option.condition.tag.empty(),"Toggles never offer tags or stats");
+    for(auto slot:{Slot::ToggleStart,Slot::ToggleStop}) {
+        for(const auto& name:{"Filia","Cerebella","Peacock","Parasoul","MsFortune","Painwheel","Valentine","Double",
+            "Squigly","BigBand","Eliza","Fukua","Beowulf","RoboFortune","Annie","Umbrella","BlackDahlia","Marie"}) {
+            const auto regular=Catalog(name,tags,true,Slot::When),options=Catalog(name,tags,true,slot);
+            Require(regular.size()==options.size(),"Toggle catalog omitted conditions");
+            for(size_t i=0;i<regular.size();++i) {
+                std::vector<PaletteData::Condition> list;
+                Require(regular[i].condition==options[i].condition && regular[i].stat==options[i].stat &&
+                    AddToggleCondition(list,options[i]).empty(),"Toggle condition not selectable");
+            }
+        }
+    }
     int contextual=0;
     for(const auto& move:PaletteData::CharacterMoves())if(move.contextual) {
         ++contextual;
@@ -43,7 +53,7 @@ int main() {try {
         const auto found=std::find_if(when.begin(),when.end(),[&](const Option& o){return o.condition.moveId==move.id;});
         Require(found!=when.end() && found->disabled && found->reason==kInGameOnly,"Shared-phase moves say they need the in-game editor");
         const auto toggle=Catalog(move.character,tags,true,Slot::ToggleStop);
-        Require(std::none_of(toggle.begin(),toggle.end(),[&](const Option& o){return o.condition.moveId==move.id;}),"Toggles skip shared-phase moves");
+        Require(std::any_of(toggle.begin(),toggle.end(),[&](const Option& o){return o.condition.moveId==move.id;}),"Toggles include shared-phase moves");
         break;
     }
     // Search: every word must match, case-insensitive, section names count.
@@ -96,8 +106,8 @@ int main() {try {
     Require(!HasPrimary(toggle) && WhenChips(toggle,tags).empty(),"Toggle without a While row");
     const auto hype3=*Find(Catalog("Beowulf",tags,true,Slot::ToggleStart),"Hype level 3");
     Require(AddToggleCondition(toggle.toggle->start,hype3).empty() && AddToggleCondition(toggle.toggle->start,hype3)!="","Toggle start list refuses duplicates");
-    Require(AddToggleCondition(toggle.toggle->stop,Tag("SUPER"))!="","Toggles refuse tags");
-    Require(WhenSummary(toggle,tags)=="On at Hype level 3, off at ?","Toggle summary");
+    Require(AddToggleCondition(toggle.toggle->stop,Tag("SUPER")).empty(),"Toggles accept tags");
+    Require(WhenSummary(toggle,tags)=="On at Hype level 3, off at Super move","Toggle summary");
     SetToggle(toggle,false);
     Require(!toggle.toggle && toggle.hypeLevel==3 && !LegacyTrigger(toggle),"Leaving toggle mode keeps a trigger");
     Rule emptyToggle;emptyToggle.toggle=PaletteData::Toggle{};SetToggle(emptyToggle,false);

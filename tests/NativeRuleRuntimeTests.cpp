@@ -368,7 +368,7 @@ int main(){try {
         auto contradictory=both;contradictory.conditions.push_back(PaletteData::ResourceCondition("valentine/vial-count",3));Reject([&]{ApplyTransformation(c,contradictory);});
         auto stance=rule("stance","valentine/vial-count",3,{{3,4}});stance.resourceId.clear();stance.resourceValue=-1;
         stance.toggle=PaletteData::Toggle{{PaletteData::ResourceCondition("valentine/vial-count",3)},{PaletteData::ResourceCondition("valentine/vial-count",0)}};
-        auto tagToggle=stance;tagToggle.toggle->start={PaletteData::TagCondition("SUPER")};Reject([&]{ApplyTransformation(c,tagToggle);});
+        auto tagToggle=stance;tagToggle.toggle->start={PaletteData::TagCondition("SUPER")};ApplyTransformation(c,tagToggle);Check(observerInstalled,"Tag toggle missing observer");ResetTransformation(c,"stance");
         ApplyTransformation(c,stance);Check(observerInstalled,"Toggle did not install the evaluator observer");
         const DWORD latchNode=Word(Word(address)+44+12);
         Check(Read(latchNode,1)[0]==0 && Read(latchNode+32,1)[0]==0x13 && floatAt(latchNode+20)==1.f && !Word(latchNode+28) && floatAt(latchNode+4)==0.f,"Toggle gate is not a closed literal >= 1 node");

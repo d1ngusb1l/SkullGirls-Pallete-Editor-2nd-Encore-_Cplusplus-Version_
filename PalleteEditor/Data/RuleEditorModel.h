@@ -52,10 +52,10 @@ inline std::vector<Option> Catalog(const std::string& character,const std::vecto
     std::vector<Option> out;
     const bool when=slot==Slot::When;
     auto add=[&](Option option) {
-        if(!when && !option.stat && !PaletteData::DllEvaluable(option.condition))return;
+        if(!when && !context){option.disabled=true;option.reason=kInGameOnly;}
         out.push_back(std::move(option));
     };
-    if(when)for(const auto& entry:tags)if(CommonTag(entry.tag))add({"Common",entry.label,"",PaletteData::TagCondition(entry.tag)});
+    for(const auto& entry:tags)if(CommonTag(entry.tag))add({"Common",entry.label,"",PaletteData::TagCondition(entry.tag)});
     if(character=="Beowulf")for(int level=0;level<4;++level)add({character,"Hype level "+std::to_string(level),"",PaletteData::HypeCondition(level)});
     for(const auto& resource:PaletteData::CharacterResources())if(character==resource.character) {
         const bool off=PaletteData::ComputedResource(resource) && !context;
@@ -64,16 +64,16 @@ inline std::vector<Option> Catalog(const std::string& character,const std::vecto
     }
     for(const auto& misc:PaletteData::MiscMoveConditions())if(character==misc.character) {
         const auto move=PaletteData::FindCharacterMove(misc.moveId);if(!move)continue;
-        if(!when && move->contextual)continue;
+
         const bool off=move->contextual && !context;
         add({character,misc.label,"",PaletteData::MoveCondition(misc.moveId),std::nullopt,off,off?kInGameOnly:""});
     }
     for(const auto& move:PaletteData::CharacterMoves())if(move.character==character) {
-        if(!when && move.contextual)continue;
+
         const bool off=move.contextual && !context;
         add({"Moves",move.label,move.category,PaletteData::MoveCondition(move.id),std::nullopt,off,off?kInGameOnly:""});
     }
-    if(when) {
+    {
         for(const auto& stat:PaletteData::BattleStats()) {
             Option option{"Battle stats",stat.label};option.stat=DefaultStat(stat);
             option.disabled=!context;option.reason=context?"":"Battle stats need the in-game (DLL) editor.";
@@ -115,7 +115,7 @@ template<class R> std::optional<PaletteData::Condition> PrimaryAsCondition(const
     return c;
 }
 template<class R> void SetPrimary(R& r,const PaletteData::Condition& c) {
-    ClearPrimary(r);r.activationTag=c.tag;r.hypeLevel=c.hypeLevel;r.moveId=c.moveId;r.resourceId=c.resourceId;r.resourceValue=c.resourceValue;
+    ClearPrimary(r);r.stat=c.stat;r.activationTag=c.tag;r.hypeLevel=c.hypeLevel;r.moveId=c.moveId;r.resourceId=c.resourceId;r.resourceValue=c.resourceValue;
 }
 inline std::string ConditionText(const PaletteData::Condition& c,const std::vector<TagName>& tags) {
     if(!c.tag.empty())return TagLabel(tags,c.tag);
@@ -191,20 +191,32 @@ template<class R> std::string ReplaceChip(R& r,int index,const Option& option) {
 }
 inline std::string AddToggleCondition(std::vector<PaletteData::Condition>& list,const Option& option) {
     if(option.disabled)return option.reason;
-    if(option.stat || !PaletteData::DllEvaluable(option.condition))return "Toggles start and stop on Hype, character states and moves.";
-    if(std::find(list.begin(),list.end(),option.condition)!=list.end())return "This condition is already in the list.";
     if(list.size()>=PaletteData::MaxRuleConditions)return "Up to 4 conditions each.";
-    list.push_back(option.condition);return "";
+    auto next=list;
+    next.push_back(option.stat?PaletteData::StatTrigger(*option.stat):option.condition);
+    try {
+        PaletteData::ValidateCondition(next.back());
+        PaletteData::ValidateConditionSet(next,"This list");
+    } catch(const std::exception& error){return error.what();}
+    list=std::move(next);return "";
 }
 // Switches between "while these hold" and a latched toggle without leaving a rule empty.
 template<class R> void SetToggle(R& r,bool on) {
     if(on){if(!r.toggle)r.toggle=PaletteData::Toggle{};return;}
     if(!r.toggle)return;
-    auto start=r.toggle->start;r.toggle.reset();
+    auto start=r.toggle->start;
     if(HasPrimary(r) || !r.conditions.empty()) {
+        r.toggle.reset();
         if(!HasPrimary(r)){SetPrimary(r,r.conditions.front());r.conditions.erase(r.conditions.begin());}
         return;
     }
+    // A regular rule has one primary stat slot. Preserve it when leaving toggle mode.
+    auto stat=std::find_if(start.begin(),start.end(),[](const auto& c){return c.stat.has_value();});
+    if(stat!=start.end()) {
+        std::rotate(start.begin(),stat,stat+1);
+        if(std::any_of(start.begin()+1,start.end(),[](const auto& c){return c.stat.has_value();}))return;
+    }
+    r.toggle.reset();
     if(!start.empty()){SetPrimary(r,start.front());start.erase(start.begin());r.conditions=start;}
     else r.activationTag="SUPER";
 }

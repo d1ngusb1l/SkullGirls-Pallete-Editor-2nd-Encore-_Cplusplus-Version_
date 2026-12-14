@@ -4,6 +4,12 @@
 
 Start from a common event or a character state. Search for conditions, combine them, or use a toggle to keep a change active. The rule list shows which rules are on and what they change. Duplicate a rule to try a variation. The in-game editor defaults to mouse controls. To use the keyboard, turn on **Options > Controls > Keyboard navigation in the editor**. (#22, #37)
 
+### Toggle rules
+
+- Both **Turn on when** and **Turn off when** now include animation tags, moves with shared phases and battle stats. Each list accepts up to four conditions. If both lists match, Off wins.
+- **Apply rules** stays disabled until both lists have a condition. Invalid rules show an error and leave the editor visible so you can correct them.
+- Palettes using the new toggle conditions or combined battle stats require version 1.3.0 or later (palette schema V15). Other palettes keep their previous format.
+
 ## Choose what activates a rule
 
 - React to Annie’s Star Power, Painwheel’s Hatred Install or Robo-Fortune’s Det Mode. Check head, chair, head-drone and empowered states. (#19, #21)
