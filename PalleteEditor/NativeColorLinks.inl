@@ -70,7 +70,7 @@ inline void ClearColorAssignments() {
 inline bool ContextSupported(){return moveContextHooks.supported && moveContextHooks.supported();}
 inline std::vector<PaletteData::MoveContextBinding> ContextBindings() {
     std::vector<PaletteData::MoveContextBinding> bindings;
-    for(const auto& [address,assignment]:colorAssignments)if(assignment.contextTable && !assignment.contextGates.empty()) {
+    for(const auto& [address,assignment]:colorAssignments)if(assignment.contextTable) {
         try{if(!Valid(assignment.original))continue;}catch(...){continue;}
         if(assignment.installedHeader.size()!=12)throw std::runtime_error("Invalid context table header.");
         PaletteData::MoveContextBinding binding;
@@ -221,6 +221,12 @@ inline void ValidateCharacterMoveSupport(const Character& c,const AppearanceCont
 // Runtime availability of one condition of a combined or toggle rule.
 inline void ValidateRuntimeCondition(const Character& c,const AppearanceContext& data,const PaletteData::Condition& condition) {
     PaletteData::ValidateCondition(condition,c.Char_Name);
+    if(condition.stat) {
+        if(!ContextSupported())throw std::runtime_error("Battle stats require the synchronized DLL host.");
+        const auto sample=ReadStatProvider(c,data,*condition.stat);
+        if(sample.availability!=HypeAvailability::Available)throw std::runtime_error(sample.message);
+        return;
+    }
     if(!condition.tag.empty()){if(!KnownNativeTrigger(condition.tag))throw std::runtime_error("Unknown native animation trigger.");return;}
     if(!condition.moveId.empty()){ValidateCharacterMoveSupport(c,data,condition.moveId);return;}
     if(condition.hypeLevel>=0) {
@@ -390,7 +396,11 @@ inline DWORD CombinedCondition(const Character& c,const TransformSettings& setti
     DWORD next=0;
     for(auto it=set.rbegin();it!=set.rend();++it) {
         const auto& condition=*it;
-        if(!condition.tag.empty()) {
+        if(condition.stat) {
+            next=GateNode(next);
+            PaletteData::ResourceGate gate;gate.address=next+4;gate.stat=condition.stat;
+            installing.resourceGates.push_back(gate);
+        } else if(!condition.tag.empty()) {
             auto node=NativeTagCondition(condition.tag);Put(node,28,next);next=ConditionNode(node);
         } else if(condition.hypeLevel>=0) {
             std::vector<std::pair<int,float>> comparisons;
@@ -423,6 +433,15 @@ inline DWORD CombinedCondition(const Character& c,const TransformSettings& setti
         }
     }
     if(settings.toggle) {
+        // A toggle can need route tracking even without a separate native move gate.
+        for(const auto* list:{&settings.toggle->start,&settings.toggle->stop})for(const auto& condition:*list) {
+            const auto move=PaletteData::FindCharacterMove(condition.moveId);
+            if(!move || !move->contextual)continue;
+            if(!moveContextHooks.table)throw std::runtime_error("Move context table provider missing.");
+            if(!installing.contextTable)installing.contextTable=moveContextHooks.table(c.Char_Name);
+            if(!installing.contextTable || installing.contextTable->Find(condition.moveId)<0)
+                throw std::runtime_error("Toggle move is absent from its context table.");
+        }
         next=GateNode(next);PaletteData::ResourceGate gate;gate.address=next+4;gate.toggle=settings.toggle;installing.resourceGates.push_back(gate);
     }
     if(!next)throw std::runtime_error("Combined rule has no condition.");

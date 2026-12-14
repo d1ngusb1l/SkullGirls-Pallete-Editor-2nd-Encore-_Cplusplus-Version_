@@ -106,9 +106,13 @@ int main() {
         combinedStats.character="MsFortune";combinedStats.transformations.push_back(combined);
         Require(Encode(DecodePal(EncodePal(combinedStats)))==Encode(combinedStats),"Stat and toggle rules in one document did not round-trip.");
         mixed=d;mixed.transformations[0].conditions={TagCondition("ATTACK")};
-        Reject([&]{Encode(mixed);},"A stat rule accepted combined conditions.");
-        mixed=d;mixed.transformations[0].toggle=combined.toggle;
-        Reject([&]{Encode(mixed);},"A stat rule accepted a toggle.");
+        Require(Encode(mixed)["version"]==15 && Encode(DecodePal(EncodePal(mixed)))==Encode(mixed),"Combined stat round trip");
+        mixed=d;mixed.character="MsFortune";mixed.transformations[0].toggle=combined.toggle;
+        Require(Encode(DecodePal(EncodePal(mixed)))==Encode(mixed),"Stat while toggled round trip");
+        mixed.transformations[0].toggle=Toggle{{TagCondition("AIRDASH")},{StatTrigger(*mixed.transformations[0].stat)}};
+        auto extended=Encode(mixed);
+        Require(extended["version"]==15 && Encode(DecodePal(EncodePal(mixed)))==extended,"Tag and stat toggle round trip");
+        extended["version"]=14;Reject([&]{Decode(extended);},"Downgraded extended toggle accepted");
         auto plain=Base();Transformation tagged;tagged.links={{1,2}};tagged.activationTag="SUPER";plain.transformations={tagged};
         auto upgraded=Encode(plain);Require(upgraded["version"]==3,"A document without stats was upgraded.");upgraded["version"]=10;
         Reject([&]{Decode(upgraded);},"Schema 10 without a battle stat rule decoded.");
@@ -175,6 +179,22 @@ int main() {
         auto noFlag=[](uintptr_t,int)->std::optional<bool>{return std::nullopt;};
         auto stat=[&](const ResourceFrame& frame,const StatCondition& condition){return read(frame.slot,condition);};
         ResourceFrame frame{0x50000,0x9000,fighter(0),0,3,"Filia"};
+        {
+            ResourceGateService toggleService;
+            auto b=binding;ResourceGate gate;gate.address=0x5600;
+            gate.toggle=Toggle{{TagCondition("AIRDASH")},{StatTrigger({"hp","self","<=",30})}};
+            b.gates={gate};toggleService.Replace({b});
+            float state=-1;double hp=50;
+            auto step=[&](int animation,double health,float expected) {
+                frame.animation=animation;hp=health;
+                toggleService.Observe(frame,noVariable,noFlag,[&](const auto&,const auto&){return std::optional<double>(hp);},
+                    live,[&](uintptr_t,float value){state=value;return true;});
+                Require(state==expected,"Filia air dash / health toggle transition");
+            };
+            step(36,90,0);step(88,90,1);step(61,90,1);step(-1,90,0);step(61,90,1);
+            step(61,30,0);step(88,30,0);step(89,31,1);
+            frame.animation=-1;
+        }
         service.Observe(frame,noVariable,noFlag,stat,live,write);
         Require(gates[0x5000]==1 && gates[0x5100]==1 && writes==2,"Stat gates did not open.");
         service.Observe(frame,noVariable,noFlag,stat,live,write);Require(writes==2,"Unchanged stat gates were rewritten.");

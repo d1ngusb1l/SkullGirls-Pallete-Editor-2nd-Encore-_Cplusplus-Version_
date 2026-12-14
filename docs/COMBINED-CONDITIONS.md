@@ -53,15 +53,29 @@ using the same bounds as the native encodings:
   the palette again (new nodes) starts its toggles off. A new match clears them.
 - While a fighter is tagged out its palette is not evaluated, so the latch holds.
 
-Tags (and shared-phase moves) cannot start or stop a toggle: the DLL cannot evaluate
-an animation tag itself. Possible follow-up: read the game's own result for a probe
-chain after the evaluator runs, which needs a read-only trace of where the updater
-caches condition results. A tag can still be added to a toggle rule's `conditions` to
-show the toggled colors only during that tag.
+## Extended toggles (V15)
 
-The numeric battle-stat conditions (HP, meter, undizzy, combo) being added separately
-plug in as one more `Condition` field with a DLL-computed gate; they are DLL-evaluable,
-so they will also work as toggle start/stop.
+The in-game editor offers the same condition catalog for both toggle lists as for
+ordinary rules. Each list accepts up to four conditions. An empty list disables
+Apply but leaves Discard available. If a complete rule fails validation, the
+message stays visible and the draft remains editable. ImGui button scopes must
+end before any operation that may throw.
+
+- For animation tags, the DLL looks up the current root animation in the
+  build-specific masks in `ToggleTags.h`. Ordinary tag predicates still use the
+  native comparison. The masks cover 18 fighters and 10,460 root states.
+- Shared animations use the move tracker's resolved route. An unavailable origin
+  closes the gate for that sample without discarding the latch.
+- Battle stats use the regular stat reader. Click the stat chip to change its
+  subject, comparison and threshold. A combined rule may also have a primary
+  stat as a separate **Only while** condition.
+
+A condition left in **Only while** continues to restrict the visible effect.
+Remove it if the latch alone should determine visibility. To keep Filia's hair
+cyan until landing, use **Air dash** for On and **Air dash remaining → Unspent**
+for Off. A simpler equivalent for the usual case is a single non-toggle rule
+using **Air dash remaining → Spent**. Use a second independent rule for a trail
+during the dash animation.
 
 ## Offline checks
 
@@ -83,16 +97,16 @@ groups green with a rule-linked rainbow line effect for the whole span, and a se
 rule (same toggle plus `ATTACK`) turned the odd groups magenta only on attacks while
 the toggle was on. This covers steps 5 and 7 below and step 4 except the tag out and
 back. A second pass passed steps 2 (green only when attacking at 3 vials, not at
-0–2) and 3 (including a tag out and back in at Hype 2). Not yet run: step 1, step 6 for
+0â€“2) and 3 (including a tag out and back in at Hype 2). Not yet run: step 1, step 6 for
 hand-saved files (Autoload of generated V9 test files worked). A third pass confirmed by
 eye that a Hype 3 to Hype 0 toggle stayed on through a tag out at Hype 2 and back in,
 then released at Hype 0.
 
 Suggested order:
 
-1. Load a V3–V8 palette with rules and Autoload: unchanged behavior.
+1. Load a V3â€“V8 palette with rules and Autoload: unchanged behavior.
 2. Combined, native only: Valentine rule `ATTACK` + "Loaded vials: 3". Recolor only
-   when attacking with 3 vials; not at 0–2 vials; not idle at 3 vials. Mirror match:
+   when attacking with 3 vials; not at 0â€“2 vials; not idle at 3 vials. Mirror match:
    each side independent.
 3. Combined with a tag not first: Beowulf `JUMPING` primary + Hype 2 condition. Only
    air states at Hype 2. This confirms the AND chain with the tag node last.

@@ -45,6 +45,7 @@ struct Transformation { Links links; int shadeMask=255,previewMode=0; std::strin
 inline bool Combined(const Transformation& rule){return !rule.conditions.empty() || rule.toggle.has_value();}
 // The primary trigger as a condition, when it is a typed predicate or a tag.
 inline std::optional<Condition> PrimaryCondition(const Transformation& rule) {
+    if(rule.stat)return StatTrigger(*rule.stat);
     if(!rule.resourceId.empty())return ResourceCondition(rule.resourceId,rule.resourceValue);
     if(!rule.moveId.empty())return MoveCondition(rule.moveId);
     if(rule.hypeLevel>=0)return HypeCondition(rule.hypeLevel);
@@ -61,9 +62,17 @@ inline std::string RuleMoveId(const Transformation& rule) {
     for(const auto& c:RuleConditionSet(rule))if(!c.moveId.empty())return c.moveId;
     return {};
 }
+inline bool ExtendedConditions(const Transformation& rule) {
+    if(rule.stat && Combined(rule))return true;
+    if(rule.toggle)for(const auto* list:{&rule.toggle->start,&rule.toggle->stop})for(const auto& c:*list) {
+        if(c.stat || !c.tag.empty())return true;
+        if(const auto move=FindCharacterMove(c.moveId);move && move->contextual)return true;
+    }
+    return false;
+}
 inline void ValidateCombinedRule(const Transformation& rule) {
     if(!Combined(rule))return;
-    if(rule.stat)throw std::runtime_error("Battle stat conditions cannot be combined or toggled yet.");
+    for(const auto& extra:rule.conditions)if(extra.stat)throw std::runtime_error("Use the primary slot for a battle stat.");
     if(rule.previewMode!=0 || !rule.legacyTrigger.empty())throw std::runtime_error("Combined and toggle conditions cannot use a legacy trigger or live override.");
     if(rule.conditions.size()>MaxRuleConditions)throw std::runtime_error("A rule can have at most 4 extra conditions.");
     for(const auto& c:rule.conditions)ValidateCondition(c);
@@ -232,7 +241,7 @@ inline Json WriteLineEffects(const LineEffects& l) {
 inline Document Decode(const Json& j) {
     if(!j.is_object() || j.at("format")!="skullgirls-palette")
         throw std::runtime_error("Unsupported palette file format or version.");
-    const int version=Integer(j.at("version"),1,14,"palette version");
+    const int version=Integer(j.at("version"),1,15,"palette version");
     Document d; d.character=j.at("character").get<std::string>();
     if(d.character.empty() || d.character.size()>32 || !std::all_of(d.character.begin(),d.character.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');}))
         throw std::runtime_error("Invalid character identifier.");
@@ -394,6 +403,8 @@ inline Document Decode(const Json& j) {
         throw std::runtime_error("Palette schema version 9 requires a combined or toggle rule.");
     if(version==10 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.stat.has_value();}))
         throw std::runtime_error("Palette schema version 10 requires a battle stat rule.");
+    if((version==15)!=std::any_of(d.transformations.begin(),d.transformations.end(),ExtendedConditions))
+        throw std::runtime_error("Extended toggle conditions and combined battle stats require palette version 15.");
     if(version==14 && std::none_of(d.transformations.begin(),d.transformations.end(),[](const auto& rule){return rule.outline;}))
         throw std::runtime_error("Palette schema version 14 requires an outline rule.");
     if(version==13 && !(d.superShadow && d.superShadow->rainbowTrail) &&
@@ -461,7 +472,7 @@ inline Json Encode(const Document& d) {
         if(s.rainbowTrail){trails=true;effects["superShadow"]["rainbowTrail"]=true;}
     }
     if(d.lineEffects) effects["lineEffects"]=WriteLineEffects(*d.lineEffects);
-    Json j={{"format","skullgirls-palette"},{"version",outlines?14:trails?13:fillShaders?12:fills?11:stats?10:combined?9:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
+    Json j={{"format","skullgirls-palette"},{"version",std::any_of(d.transformations.begin(),d.transformations.end(),ExtendedConditions)?15:outlines?14:trails?13:fillShaders?12:fills?11:stats?10:combined?9:characterResources?8:d.lineEffects || lineRules?7:d.superShadow?6:moves?5:resources?4:3},{"character",d.character},{"groupSizes",d.groupSizes},
         {"colors",d.colors},{"lineColor",d.lineColor},{"superShadowColors",{d.shadow1,d.shadow2}},{"effects",effects}};
     Decode(j); return j;
 }

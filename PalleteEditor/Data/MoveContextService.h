@@ -1,6 +1,8 @@
 #pragma once
 #include "MoveRouteTracker.h"
 #include <array>
+#include <optional>
+#include <string_view>
 
 namespace PaletteData {
 struct MoveContextGate {
@@ -54,6 +56,13 @@ public:
         return std::any_of(bindings.begin(),bindings.end(),[&](const auto& binding){return binding.actor==actor && binding.palette==palette;});
     }
     MoveRouteResult Status(int slot) const {return slot>=0 && slot<6?slots[slot].result:MoveRouteResult{};}
+    // A known inactive route is distinct from an unreadable shared phase.
+    std::optional<std::string_view> ActiveMove(int slot) const {
+        const auto result=Status(slot);
+        if(result.status==MoveRouteStatus::Inactive)return std::string_view{};
+        if(result.status!=MoveRouteStatus::Active || !slots[slot].table)return std::nullopt;
+        return slots[slot].table->Id(result.route);
+    }
     template<class Writer>void Invalidate(int slot,Writer write) {
         if(slot>=0 && slot<6)slots[slot]=Slot{};else for(auto& state:slots)state=Slot{};
         for(auto& binding:bindings)if(slot<0 || binding.slot==slot)for(auto& gate:binding.gates)Gate(gate,false,write);

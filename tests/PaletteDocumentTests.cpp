@@ -482,7 +482,7 @@ int main() {
             bad=combinedJson;for(int i=0;i<4;++i)bad["effects"]["transformations"][0]["conditions"].push_back(Json{{"provider","character-resource"},{"resource","valentine/loaded-vial"},{"value",1+i%3}});
             Reject([&]{Decode(bad);},"More than four conditions accepted.");
             bad=combinedJson;bad["effects"]["transformations"][0]["previewMode"]=2;Reject([&]{Decode(bad);},"Combined rule with a live override accepted.");
-            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["start"][0]={{"provider","animation-tag"},{"tag","SUPER"}};Reject([&]{Decode(bad);},"Tag toggle start accepted without a DLL evaluator.");
+            bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["start"][0]={{"provider","animation-tag"},{"tag","SUPER"}};Reject([&]{Decode(bad);},"Extended toggle start accepted as V9.");
             bad=combinedJson;bad["effects"]["transformations"][1]["toggle"].erase("stop");Reject([&]{Decode(bad);},"Toggle without stop accepted.");
             bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["stop"]=bad["effects"]["transformations"][1]["toggle"]["start"];Reject([&]{Decode(bad);},"Identical toggle start and stop accepted.");
             bad=combinedJson;bad["effects"]["transformations"][1]["toggle"]["extra"]=1;Reject([&]{Decode(bad);},"Extra toggle field accepted.");
@@ -500,6 +500,16 @@ int main() {
             Require(multiRange!=nullptr,"No multi-range move to test.");
             Transformation moveRule{{{1,2}},255,0,"ATTACK","","move","Move",true};moveRule.conditions={MoveCondition(multiRange->id)};
             Require(BuildRedirectPlan({},{},255,{moveRule}).size()==multiRange->ranges.size(),"Move ranges in extra conditions lost their records.");
+            auto extended=combined;
+            extended.character="Filia";
+            auto filia=toggled;filia.conditions.clear();
+            filia.toggle=Toggle{{MoveCondition("filia/fenrir")},{TagCondition("AIRDASH")}};
+            extended.transformations={filia};
+            Require(Encode(extended)["version"]==15 && Encode(DecodePal(EncodePal(extended)))==Encode(extended),
+                    "Context move / air dash V15 toggle did not round trip.");
+            auto reordered=Toggle{{TagCondition("SUPER"),ResourceCondition("filia/air-dash",0)},
+                                  {ResourceCondition("filia/air-dash",0),TagCondition("SUPER")}};
+            Reject([&]{ValidateToggle(reordered);},"Reordering identical toggle lists bypassed validation.");
             // DLL toggle evaluation matches the native encodings.
             std::map<int,float> vars;std::set<int> flags;
             auto variable=[&](int id)->std::optional<float>{auto found=vars.find(id);if(found==vars.end())return std::nullopt;return found->second;};

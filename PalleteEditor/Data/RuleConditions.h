@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "BattleStats.h"
 #include "BeowulfHype.h"
 #include "CharacterMoves.h"
 #include "CharacterResources.h"
@@ -38,6 +39,7 @@ struct Condition {
     std::string moveId;
     std::string resourceId;
     int resourceValue=-1;
+    std::optional<StatCondition> stat;
     bool operator==(const Condition&) const=default;
 };
 struct Toggle {
@@ -49,8 +51,9 @@ inline Condition TagCondition(const std::string& tag){Condition c;c.tag=tag;retu
 inline Condition HypeCondition(int level){Condition c;c.hypeLevel=level;return c;}
 inline Condition MoveCondition(const std::string& id){Condition c;c.moveId=id;return c;}
 inline Condition ResourceCondition(const std::string& id,int value){Condition c;c.resourceId=id;c.resourceValue=value;return c;}
+inline Condition StatTrigger(const StatCondition& stat){Condition c;c.stat=stat;return c;}
 inline int ConditionFields(const Condition& c) {
-    return int(!c.tag.empty())+int(c.hypeLevel!=-1)+int(!c.moveId.empty())+int(!c.resourceId.empty() || c.resourceValue!=-1);
+    return int(c.stat.has_value())+int(!c.tag.empty())+int(c.hypeLevel!=-1)+int(!c.moveId.empty())+int(!c.resourceId.empty() || c.resourceValue!=-1);
 }
 // Character the condition is restricted to, or empty when any character may use it.
 inline std::string ConditionCharacter(const Condition& c) {
@@ -62,6 +65,7 @@ inline std::string ConditionCharacter(const Condition& c) {
 // Throws unless the condition is well formed and allowed for `character` (empty: skip that check).
 inline void ValidateCondition(const Condition& c,const std::string& character={}) {
     if(ConditionFields(c)!=1)throw std::runtime_error("Each rule condition needs exactly one trigger.");
+    if(c.stat)ValidateStatCondition(*c.stat);
     if(!c.tag.empty() && !SupportedTag(c.tag))throw std::runtime_error("Unsupported condition tag.");
     if(c.hypeLevel!=-1 && (c.hypeLevel<0 || c.hypeLevel>3))throw std::runtime_error("Unsupported Beowulf Hype level.");
     if(!c.moveId.empty() && !FindCharacterMove(c.moveId))throw std::runtime_error("Unknown character move condition.");
@@ -74,15 +78,16 @@ inline void ValidateCondition(const Condition& c,const std::string& character={}
 }
 // Never true together, so rules guarded by them may share a source and shades.
 inline bool ConditionsExclusive(const Condition& a,const Condition& b) {
+    if(a.stat && b.stat)return StatConditionsExclusive(*a.stat,*b.stat);
     if(a.hypeLevel>=0 && b.hypeLevel>=0)return a.hypeLevel!=b.hypeLevel;
     if(!a.moveId.empty() && !b.moveId.empty())return ExclusiveCharacterMoves(a.moveId,b.moveId);
     if(!a.resourceId.empty() && a.resourceId==b.resourceId)return a.resourceValue!=b.resourceValue;
     return false;
 }
-// The DLL can evaluate it from the fighter's own entity, without the game's tag lookup.
+// Toggle inputs are sampled by the synchronized DLL host.
 inline bool DllEvaluable(const Condition& c) {
-    if(c.hypeLevel>=0 || !c.resourceId.empty())return true;
-    if(const auto move=FindCharacterMove(c.moveId))return !move->contextual;
+    if(c.stat || !c.tag.empty() || c.hypeLevel>=0 || !c.resourceId.empty())return true;
+    if(FindCharacterMove(c.moveId))return true;
     return false;
 }
 inline bool NeedsDllHost(const Condition& c) {
@@ -113,11 +118,11 @@ inline void ValidateToggle(const Toggle& toggle) {
         if(list->empty() || list->size()>MaxRuleConditions)throw std::runtime_error(std::string(what)+" needs 1 to 4 conditions.");
         for(const auto& c:*list) {
             ValidateCondition(c);
-            if(!DllEvaluable(c))throw std::runtime_error(std::string(what)+" supports Hype, character resources and moves without shared phases. Use tags as rule conditions instead.");
+            if(!DllEvaluable(c))throw std::runtime_error(std::string(what)+" contains an unsupported condition.");
         }
         ValidateConditionSet(*list,what);
     }
-    if(toggle.start==toggle.stop)throw std::runtime_error("Toggle start and stop are identical.");
+    if(std::is_permutation(toggle.start.begin(),toggle.start.end(),toggle.stop.begin(),toggle.stop.end()))throw std::runtime_error("Toggle start and stop are identical.");
 }
 
 using ConditionJson=nlohmann::json;
@@ -136,11 +141,14 @@ inline Condition ReadCondition(const ConditionJson& j,const std::string& charact
     else if(provider=="beowulf-hype" && j.size()==2)c.hypeLevel=ConditionInteger(j.at("level"),0,3,"Beowulf Hype level");
     else if(provider=="character-move" && j.size()==2)c.moveId=text("move");
     else if(provider=="character-resource" && j.size()==3){c.resourceId=text("resource");c.resourceValue=ConditionInteger(j.at("value"),0,64,"character resource value");}
+    else if(provider=="battle-stat" && j.size()==5)
+        c.stat=StatCondition{text("stat"),text("subject"),text("compare"),ConditionInteger(j.at("value"),0,999,"battle stat value")};
     else throw std::runtime_error("Unsupported rule condition provider.");
     ValidateCondition(c,character);
     return c;
 }
 inline ConditionJson WriteCondition(const Condition& c) {
+    if(c.stat)return {{"provider","battle-stat"},{"stat",c.stat->stat},{"subject",c.stat->subject},{"compare",c.stat->compare},{"value",c.stat->value}};
     if(!c.tag.empty())return {{"provider","animation-tag"},{"tag",c.tag}};
     if(c.hypeLevel>=0)return {{"provider","beowulf-hype"},{"level",c.hypeLevel}};
     if(!c.moveId.empty())return {{"provider","character-move"},{"move",c.moveId}};
@@ -155,6 +163,7 @@ inline ConditionJson WriteConditionList(const std::vector<Condition>& list) {
     auto result=ConditionJson::array();for(const auto& c:list)result.push_back(WriteCondition(c));return result;
 }
 inline std::string ConditionLabel(const Condition& c) {
+    if(c.stat)return StatConditionLabel(*c.stat);
     if(!c.tag.empty())return "Tag "+c.tag;
     if(c.hypeLevel>=0)return "Hype level "+std::to_string(c.hypeLevel);
     if(const auto move=FindCharacterMove(c.moveId))return move->label;
