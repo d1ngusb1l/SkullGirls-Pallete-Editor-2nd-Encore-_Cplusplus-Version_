@@ -22,6 +22,7 @@ Start from a common event or a character state. Search for conditions, combine t
 - **Set colors** gives a group its own colors while a rule is active. Edit the ramp in Color Studio and choose Off, Primary or Secondary on the group’s Shader row. (#29, #31, #33)
 - In the DLL, replace overlay, line and trail textures with local PNG or DXT5 DDS images. Keep the .pal.textures.json companion beside the .pal to retain your choices. The .pal alone uses built-in textures. (#30)
 - Trigger a super shadow trail or a native Star Power outline without changing any colors. The **Rainbow trail preset** colors afterimages. The outline cycles around the fighter, with **No offset** available. On Annie it follows Star Power and flickers near the end. (#35, #38)
+- Annie’s Star Power rules and outline now stay on through a Star Cancel instead of switching off for the rest of the install.
 
 ## Smoother in-game editing
 

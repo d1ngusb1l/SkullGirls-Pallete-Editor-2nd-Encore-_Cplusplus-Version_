@@ -213,8 +213,10 @@ void PushTrailTriggers(DWORD root,const SlotActors& actors) {
         for(const auto& [offset,still]:binding.outlineOffsets)
             if(on(offset)){outline.active=true;outline.still=still;break;}
         // Annie's own Star Power timer (var 0x63, 100 down to 0) drives the native-style motion
-        // while her install is on, so a rule on Star Power stays in step with the game's outline.
-        if(outline.active && MoveContextHost::Flag(entity,25).value_or(false)) {
+        // while her install is on (0x8F bit 64; Star Cancel clears flag 25 mid-install), so a
+        // rule on Star Power stays in step with the game's outline.
+        const auto install=outline.active?MoveContextHost::Sample(entity,0x8F):std::nullopt;
+        if(install && std::isfinite(*install) && (static_cast<int>(*install)&64)) {
             const auto name=SampleValue<std::array<char,6>>(fighter.actor+0x310);
             if(!memcmp(name.data(),"Annie",6))
                 if(const auto timer=MoveContextHost::Sample(entity,0x63);timer && std::isfinite(*timer))outline.timer=*timer;

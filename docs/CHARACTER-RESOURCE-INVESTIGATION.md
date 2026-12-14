@@ -432,7 +432,7 @@ persistent state, like the resources above.
 
 | Character | Install | Archive lead | Catalog entry |
 | --- | --- | --- | --- |
-| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, flag 25 ≠ 0 (runtime, below) |
+| Annie | Star Power | `s.StarPower` sets flag 14; `s.StarPowerDeactivate`/`j.StarPowerDeactivate` exist; child `StarPower_Manager` | `annie/star-power`, own `0x8F` = 64 (flag 25 is cleared by `s/j.StarCancel` mid-install) |
 | Painwheel | Hatred Install | `s.HatredInstall` sets flag 24; child `Hatred_Loop/End` | `painwheel/hatred-install`, flag 25 ≠ 0 (runtime, below) |
 | Robo-Fortune | Lvl 3 Det Mode | `DetMode_Explode_ForReal` sets flags 29/30 (value not decoded); `s.DetMode_Recharge_L/M/H` | `robofortune/det-mode`, flag 29 ≠ 0 (runtime, below) |
 

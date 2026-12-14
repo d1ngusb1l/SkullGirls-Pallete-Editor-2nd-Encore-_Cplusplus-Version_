@@ -95,8 +95,9 @@ inline const std::vector<CharacterResource>& CharacterResources() {
             {{1,"State 1 (emptiest)"},{2,"State 2"},{3,"State 3"},{4,"State 4 (fullest)"}},
             "Hungern's Hunger state (1-4), set by the Hunger meter. Rises when she feeds and drains over time."},
         // Install supers (docs/CHARACTER-RESOURCE-INVESTIGATION.md "Install supers").
-        // Annie: flag 25 is set for the whole install (flag 14 covers only the activation move).
-        {"annie/star-power","Annie","Star Power",ResourceEncoding::Flag,25,0,
+        // Annie: StarPower_Manager ORs 64 into her 0x8F for the whole install and clears it when
+        // the 0x63 timer ends. Flag 25 is not usable: s/j.StarCancel clear it mid-install.
+        {"annie/star-power","Annie","Star Power",ResourceEncoding::Count,0x8F,64,
             {{1,"Active"}},
             "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
         // Painwheel: the same flag 25 (flag 24 from the archive was never set in game).
