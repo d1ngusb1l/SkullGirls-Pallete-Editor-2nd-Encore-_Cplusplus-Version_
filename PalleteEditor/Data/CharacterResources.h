@@ -38,6 +38,8 @@ struct CharacterResource {
     bool misc=false;
     int requiredFlag=-1;
     bool requiredFlagSet=true;
+    // Count only: a 0 sample reads as "none" without 0 being a selectable value.
+    bool zeroIsNone=false;
 };
 inline const std::vector<CharacterResource>& CharacterResources() {
     // Only fighters whose root dash scripts spend kind-1 slot 0x7D.
@@ -99,7 +101,7 @@ inline const std::vector<CharacterResource>& CharacterResources() {
         // the 0x63 timer ends. Flag 25 is not usable: s/j.StarCancel clear it mid-install.
         {"annie/star-power","Annie","Star Power",ResourceEncoding::Count,0x8F,64,
             {{1,"Active"}},
-            "While the Star Power install is active. Ends with its timer or Star Power Deactivate."},
+            "While the Star Power install is active. Ends with its timer or Star Power Deactivate.",false,-1,true,true},
         // Painwheel: the same flag 25 (flag 24 from the archive was never set in game).
         {"painwheel/hatred-install","Painwheel","Hatred Install",ResourceEncoding::Flag,25,0,
             {{1,"Active"}},
@@ -213,6 +215,7 @@ inline std::optional<int> ResourceCountValue(const CharacterResource& resource,f
     const float level=sample/resource.scale+0.f;  // +0 turns -0 into 0
     if(level<0 || (std::floor(level)!=level && std::fabs(resource.scale)==1))return std::nullopt;
     const int value=static_cast<int>(std::floor(level));
+    if(!value && resource.zeroIsNone)return 0;
     return FindResourceValue(resource,value)?std::optional<int>(value):std::nullopt;
 }
 // Gate value for a computed resource: true only for a valid sample whose value is `value`

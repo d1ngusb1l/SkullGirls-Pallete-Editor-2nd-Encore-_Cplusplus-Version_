@@ -424,7 +424,7 @@ int main() {
         // reads the 0x8F install bit (64), because Star Cancel clears her flag 25 mid-install.
         {
             const auto star=FindCharacterResource("annie/star-power");
-            Require(star && star->encoding==ResourceEncoding::Count && star->variable==0x8F && ResourceCountValue(*star,64)==1 && !ResourceCountValue(*star,0).value_or(0),"Star Power is not the 0x8F install bit.");
+            Require(star && star->encoding==ResourceEncoding::Count && star->variable==0x8F && ResourceCountValue(*star,64)==1 && ResourceCountValue(*star,0)==0 && !ResourceCountValue(*star,128) && !FindResourceValue(*star,0),"Star Power is not the 0x8F install bit.");
         }
         for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
             const auto install=FindCharacterResource(id);
