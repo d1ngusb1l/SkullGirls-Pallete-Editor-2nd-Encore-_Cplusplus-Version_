@@ -420,10 +420,15 @@ int main() {
             observe(std::nullopt);Require(latch[0x6000]==0,"Unreadable helper count left the toggle gate open.");
             observe(0);Require(latch[0x6000]==0,"Helper toggle did not stop at zero tears.");
         }
-        // Install supers: single-value flags owned by their own fighter.
+        // Install supers: single-value resources owned by their own fighter. Annie's Star Power
+        // reads the 0x8F install bit (64), because Star Cancel clears her flag 25 mid-install.
+        {
+            const auto star=FindCharacterResource("annie/star-power");
+            Require(star && star->encoding==ResourceEncoding::Count && star->variable==0x8F && ResourceCountValue(*star,64)==1 && ResourceCountValue(*star,0)==0 && !ResourceCountValue(*star,128) && !FindResourceValue(*star,0),"Star Power is not the 0x8F install bit.");
+        }
         for(const auto& [character,id]:std::vector<std::pair<std::string,std::string>>{{"Annie","annie/star-power"},{"Painwheel","painwheel/hatred-install"},{"RoboFortune","robofortune/det-mode"}}) {
             const auto install=FindCharacterResource(id);
-            Require(install && install->encoding==ResourceEncoding::Flag && install->values.size()==1 && install->values[0].value==1,"Install super is not a single flag value.");
+            Require(install && (install->encoding==ResourceEncoding::Flag || id=="annie/star-power") && install->values.size()==1 && install->values[0].value==1,"Install super is not a single flag value.");
             auto active=multiple;active.character=character;active.transformations={resourceRule("install",id.c_str(),1,{{1,2}})};
             Require(Encode(DecodePal(EncodePal(active)))==Encode(active) && Encode(active)["version"]==8,"Install super did not round-trip.");
             auto wrongCharacter=Encode(active);wrongCharacter["character"]="Squigly";
